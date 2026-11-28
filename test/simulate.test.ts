@@ -18,4 +18,21 @@ describe("simulator", () => {
     const flows = await DB.prepare("SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ?").bind(cid).first<any>();
     expect(flows.n).toBe(1);
   });
+
+  it("a test person in another account with the same name never answers for mine (follower known → content is sent)", async () => {
+    const now = Date.now();
+    const t2 = (await DB.prepare("INSERT INTO tenants (name, is_owner, status, created_at, updated_at) VALUES ('other', 0, 'active', ?, ?) RETURNING id").bind(now, now).first<any>()).id as number;
+    // Another account simulates a stranger called «sim_user» (never messaged: no consent).
+    await simulate(TEST_ENV, t2, simulateSchema.parse({ event: "comment", text: "أبغى الكورس", participant: "sim_user", reset: true }));
+    // My account: «sim_user» messaged me before and follows me → the content goes straight away.
+    const cid = await seedCampaign({ require_follow: true } as any);
+    const r: any = await simulate(
+      TEST_ENV,
+      1,
+      simulateSchema.parse({ campaign_id: cid, event: "comment", text: "أبغى الكورس", participant: "sim_user", reset: true, script: { follow: ["following"], known: true } }),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.flows[0].state).toBe("content_sent");
+    expect(r.flows[0].last_follow_result).toBe("following");
+  });
 });

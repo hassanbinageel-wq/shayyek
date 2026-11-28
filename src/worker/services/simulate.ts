@@ -40,7 +40,9 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
     return { ok: false, error: "الحملة غير موجودة" };
   }
   const accountId = await ensureDemoAccount(db, tenantId);
-  const igsid = `demo_${input.participant}`;
+  // Per account: the demo Meta client finds the test person by this id, so two accounts that both test with
+  // «sim_user» must not share (or read) each other's consent and follow script.
+  const igsid = `demo_t${tenantId}_${input.participant}`;
 
   if (input.reset) {
     await db.batch([
