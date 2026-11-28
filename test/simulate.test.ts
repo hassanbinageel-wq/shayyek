@@ -35,4 +35,34 @@ describe("simulator", () => {
     expect(r.flows[0].state).toBe("content_sent");
     expect(r.flows[0].last_follow_result).toBe("following");
   });
+
+  // The four «حالة الشخص» choices on the simulator page, played to the end like a person would (tapping the buttons).
+  const SCENARIOS: Record<string, { follow: string[]; known?: boolean }> = {
+    non_follower_then_follow: { follow: ["not_following", "following"] },
+    follower: { follow: ["following"] },
+    known_follower: { follow: ["following"], known: true },
+    known_non_follower: { follow: ["not_following", "following"], known: true },
+  };
+  for (const [name, script] of Object.entries(SCENARIOS)) {
+    it(`scenario ${name}: the person ends up with the content`, async () => {
+      const cid = await seedCampaign({ require_follow: true } as any);
+      const base = { campaign_id: cid, text: "أبغى الكورس", participant: `p_${name}` };
+      let r: any = await simulate(TEST_ENV, 1, simulateSchema.parse({ ...base, event: "comment", reset: true, script }));
+      const taps: string[] = [];
+      for (let i = 0; i < 4 && r.flows[0].state !== "content_sent"; i++) {
+        const tap = r.flows[0].state === "awaiting_user_interaction" ? "start_button" : "verify_button";
+        taps.push(tap);
+        r = await simulate(TEST_ENV, 1, simulateSchema.parse({ ...base, event: tap }));
+        expect(r.ok).toBe(true);
+      }
+      expect(r.flows[0].state).toBe("content_sent");
+      const expected: Record<string, string[]> = {
+        non_follower_then_follow: ["start_button", "verify_button"],
+        follower: ["start_button"],
+        known_follower: [],
+        known_non_follower: ["verify_button"],
+      };
+      expect(taps).toEqual(expected[name]);
+    });
+  }
 });
