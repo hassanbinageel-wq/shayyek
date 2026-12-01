@@ -9,6 +9,7 @@ import type { Catalog } from "../components/PlansShowcase";
 // The plans page (cards, payment accounts, receipt form) loads only when someone opens it.
 const PlansShowcase = lazy(() => import("../components/PlansShowcase").then((m) => ({ default: m.PlansShowcase })));
 import { AppDownloadBox, DesktopBanner, MobileBanner, type Branding } from "../components/LoginBanner";
+import { Landing } from "./Landing";
 import { bioCredentials, bioUser, disableBio, offerBioLater } from "../lib/biometric";
 import { Spinner } from "../components/ui";
 import { RecoveryPage } from "./Recovery";
@@ -27,6 +28,11 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
   // Self sign-up with an activation code (#/register); public plans page (#/plans).
   const [register, setRegister] = useState(() => location.hash.startsWith("#/register"));
   const [plans, setPlans] = useState(() => location.hash.startsWith("#/plans"));
+  const [loginOpen, setLoginOpen] = useState(() => location.hash.startsWith("#/login"));
+  const openLogin = (open: boolean) => {
+    setLoginOpen(open);
+    if (!open && location.hash.startsWith("#/login")) history.replaceState(null, "", "#/");
+  };
   // Account recovery: «forgot password» and the emailed reset link.
   const recoveryOf = () => (location.hash.startsWith("#/forgot") ? "forgot" : location.hash.startsWith("#/reset") ? "reset" : null);
   const [recovery, setRecovery] = useState<"forgot" | "reset" | null>(recoveryOf);
@@ -34,6 +40,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
     const on = () => {
       setPlans(location.hash.startsWith("#/plans"));
       setRegister(location.hash.startsWith("#/register"));
+      if (location.hash.startsWith("#/login")) setLoginOpen(true);
       setRecovery(recoveryOf());
     };
     window.addEventListener("hashchange", on);
@@ -174,6 +181,8 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
       // Sign-in is done here; fingerprint sign-in is offered afterwards in the app (never blocks this step).
       offerBioLater(username, password);
       setPassword("");
+      // Signed in from the box (#/login): land on the home page, not on a «login» route inside the app.
+      if (location.hash.startsWith("#/login")) history.replaceState(null, "", "#/");
       onDone();
     } catch (err) {
       const e2 = err as ApiError;
@@ -192,11 +201,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
   // Not shown inside the Android app itself (it is already installed).
   const download = !isNative && brand?.app_download_url ? { url: brand.app_download_url, icon: brand.app_icon ?? null } : null;
 
-  return (
-    <div className="flex min-h-screen flex-col lg:flex-row">
-      <MobileBanner className="lg:hidden" image={abs(brand?.login_banner_mobile ?? brand?.login_banner)} texts={brand?.texts ?? null} logo={brand?.logo ?? null} />
-      {/* Top-aligned on phones: boxes that appear after loading (download, fingerprint) never push the form. */}
-      <div className="flex flex-1 items-start justify-center p-5 lg:items-center">
+  const form = (
         <form onSubmit={submit} className="w-full max-w-[400px] space-y-4">
           <div className="mb-6">
             <BrandLogo className="h-10" />
@@ -287,7 +292,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
           {!status?.needs_setup &&
             (register ? (
               <p className="text-center text-sm">
-                <button type="button" className="inline-flex min-h-10 items-center font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => { setRegister(false); setError(null); location.hash = "#/"; }}>عندي حساب — تسجيل الدخول</button>
+                <button type="button" className="inline-flex min-h-10 items-center font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => { setRegister(false); setError(null); location.hash = isNative ? "#/" : "#/login"; }}>عندي حساب — تسجيل الدخول</button>
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -311,6 +316,17 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
             <a className="inline-block py-1 underline" href={`${API_BASE || ""}/privacy`} target="_blank" rel="noopener">الخصوصية</a> · <a className="inline-block py-1 underline" href={`${API_BASE || ""}/terms`} target="_blank" rel="noopener">الشروط</a> · <a className="inline-block py-1 underline" href={`${API_BASE || ""}/refund`} target="_blank" rel="noopener">الاسترجاع</a>
           </p>
         </form>
+  );
+  // The web front page (visitors): the same sign-in form opens in a box over it. The Android app, sign-up,
+  // and first-time setup keep the full-screen form.
+  if (!isNative && !register && !status?.needs_setup) return <Landing loginForm={form} loginOpen={loginOpen} setLoginOpen={openLogin} />;
+
+  return (
+    <div className="flex min-h-screen flex-col lg:flex-row">
+      <MobileBanner className="lg:hidden" image={abs(brand?.login_banner_mobile ?? brand?.login_banner)} texts={brand?.texts ?? null} logo={brand?.logo ?? null} />
+      {/* Top-aligned on phones: boxes that appear after loading (download, fingerprint) never push the form. */}
+      <div className="flex flex-1 items-start justify-center p-5 lg:items-center">
+        {form}
       </div>
       <DesktopBanner className="hidden w-[44%] max-w-[640px] lg:flex" image={abs(brand?.login_banner)} texts={brand?.texts ?? null} logo={brand?.logo ?? null} download={download} />
     </div>
@@ -335,7 +351,7 @@ function PublicPlansPage() {
           <a href="#/" className="flex items-center" aria-label="شيّك Shayyek">
             <BrandLogo className="h-10" />
           </a>
-          <a href="#/" className="btn btn-ghost min-h-10 text-xs">تسجيل الدخول</a>
+          <a href="#/login" className="btn btn-ghost min-h-10 text-xs">تسجيل الدخول</a>
         </div>
       </header>
       <main className="mx-auto max-w-5xl space-y-8 px-4 py-8">
