@@ -177,6 +177,41 @@ export async function subscribeWebhooks(env: Env, accountId: number, token?: str
 }
 
 /**
+ * Daily: asks Meta which webhook fields each live account is subscribed to and re-subscribes when any is missing,
+ * so comments and messages keep arriving without the customer doing anything. Tells the customer only when
+ * the automatic fix fails. An auth error is left to the token refresh / re-connect path.
+ */
+export async function ensureWebhookSubscriptions(env: Env): Promise<{ checked: number; fixed: number; failed: number }> {
+  const rows = await env.DB.prepare(
+    "SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL",
+  ).all<AccountRow & { webhook_status: string | null }>();
+  const meta = metaClient(env);
+  const out = { checked: 0, fixed: 0, failed: 0 };
+  for (const acc of rows.results ?? []) {
+    const token = await getAccessToken(env, env.DB, acc);
+    if (!token) continue;
+    const subs = await meta.getSubscriptions(token);
+    if (!subs.ok) continue;
+    out.checked++;
+    const fields = subs.data.data?.[0]?.subscribed_fields ?? [];
+    if (WEBHOOK_FIELDS.every((f) => fields.includes(f))) {
+      if (acc.webhook_status !== "subscribed") await run(env.DB, "UPDATE instagram_accounts SET webhook_status = 'subscribed', updated_at = ? WHERE id = ?", Date.now(), acc.id);
+      continue;
+    }
+    const r = await subscribeWebhooks(env, acc.id, token);
+    if (r.ok) {
+      out.fixed++;
+      await audit(env.DB, acc.tenant_id, "system", "webhook_resubscribed", `instagram_account:${acc.id}`, { missing: WEBHOOK_FIELDS.filter((f) => !fields.includes(f)) }).catch(() => undefined);
+    } else {
+      out.failed++;
+      const who = acc.username ? `@${acc.username}` : "حسابك";
+      await notify(env, acc.tenant_id, "reauth", `⚠️ استقبال التعليقات والرسائل متوقف لـ ${who}\nحاولنا نرجّعه تلقائيًا وما نجح — افتح «الربط» وأعد ربط الحساب.`);
+    }
+  }
+  return out;
+}
+
+/**
  * Re-reads the connected account's profile (username, name, picture). Instagram profile-picture URLs are signed
  * CDN links that expire, so the stored one is refreshed daily and whenever the app sees it broken.
  */

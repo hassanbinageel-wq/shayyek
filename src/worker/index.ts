@@ -6,7 +6,7 @@ import { dailyProductResync, refreshStoreTokens } from "./services/salla";
 import type { Env } from "./env";
 import { all, getSetting, OWNER_TENANT, run } from "./lib/db";
 import { runQueue } from "./engine/executor";
-import { engineContext, refreshAccountProfiles, refreshExpiringTokens } from "./services/account";
+import { engineContext, ensureWebhookSubscriptions, refreshAccountProfiles, refreshExpiringTokens } from "./services/account";
 import { sanitize } from "./meta/client";
 import { remindExpiringSubscriptions, runNotifications, runPlanAlerts } from "./services/notify";
 import { autoRecover } from "./services/recover";
@@ -100,6 +100,7 @@ export default {
       ctx.waitUntil(
         (async () => {
           await refreshExpiringTokens(env).catch((e) => console.error("token refresh", sanitize(String(e))));
+          await ensureWebhookSubscriptions(env).catch((e) => console.error("webhook check", sanitize(String(e))));
           await refreshAccountProfiles(env).catch((e) => console.error("profile refresh", sanitize(String(e))));
           await cleanup(env.DB).catch((e) => console.error("cleanup", sanitize(String(e))));
           await refreshStoreTokens(env).catch((e) => console.error("store tokens", sanitize(String(e))));

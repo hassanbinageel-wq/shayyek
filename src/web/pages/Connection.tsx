@@ -57,9 +57,8 @@ export function ConnectionPage() {
             </div>
             <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
               <div><dt className="muted">حالة التفويض</dt><dd><Badge value={a.status} label={a.status === "active" ? "فعّال" : a.status === "needs_reauth" ? "يحتاج إعادة ربط" : a.status} /></dd></div>
-              <div><dt className="muted">انتهاء التفويض</dt><dd>{a.token_expires_at ? fmtTime(a.token_expires_at) : "غير متاح"}</dd></div>
+              <div><dt className="muted">التفويض</dt><dd>{a.status === "active" ? <span className="font-semibold text-emerald-600 dark:text-emerald-400">يتجدد تلقائيًا ✓</span> : "أعد الربط ليرجع يتجدد"}</dd></div>
               <div><dt className="muted">آخر حدث وصل</dt><dd>{fmtTime(a.last_webhook_at)}</dd></div>
-              <div><dt className="muted">آخر تجديد للتوكن</dt><dd>{fmtTime(a.token_refreshed_at)}</dd></div>
             </dl>
             {a.follow_check_note && <Alert tone="warn">سبب تعذر التحقق من المتابعة: {a.follow_check_note}</Alert>}
             {me?.is_owner && <div className="rounded-2xl border border-amber-300/60 px-4 py-1 dark:border-amber-800/60">
