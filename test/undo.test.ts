@@ -49,7 +49,7 @@ describe("undo of recent operations", () => {
   });
 
   it("restores a deleted campaign with its previous status, re-activated from now", async () => {
-    const { body: c } = await req("/api/campaigns", "POST", campaign("حملة"));
+    const { body: c } = await req("/api/campaigns", "POST", campaign("أتمتة"));
     await req(`/api/campaigns/${c.id}/status`, "POST", { status: "active" });
     await DB.prepare("UPDATE campaigns SET activated_at = 1 WHERE id = ?").bind(c.id).run();
     await req(`/api/campaigns/${c.id}`, "DELETE");
@@ -63,7 +63,7 @@ describe("undo of recent operations", () => {
   });
 
   it("restores a deleted draw with its entries and winners", async () => {
-    const { body: c } = await req("/api/campaigns", "POST", campaign("حملة"));
+    const { body: c } = await req("/api/campaigns", "POST", campaign("أتمتة"));
     const now = Date.now();
     const d = await DB.prepare(
       `INSERT INTO draws (campaign_id, name, source_type, media_id, winners_count, exclude_own, excluded_accounts, entry_mode, created_at, updated_at)

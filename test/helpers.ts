@@ -253,7 +253,7 @@ export async function seedCampaign(c: CampaignSeed = {}) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
   )
     .bind(
-      c.name ?? "حملة",
+      c.name ?? "أتمتة",
       c.type ?? "comment",
       c.status ?? "active",
       c.priority ?? 100,

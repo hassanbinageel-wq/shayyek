@@ -8,10 +8,10 @@ export type StaffPerm =
 
 export const STAFF_PERMS: Array<{ key: StaffPerm; label: string; hint: string; ownerOnly?: boolean }> = [
   { key: "inbox", label: "الرسائل", hint: "يقرأ المحادثات ويرد عليها، والردود الجاهزة والتصنيفات" },
-  { key: "campaigns", label: "الحملات والقوالب", hint: "ينشئ ويعدّل الحملات والقوالب، والمحاكاة، والمنشورات" },
+  { key: "campaigns", label: "الأتمتة والقوالب", hint: "ينشئ ويعدّل الأتمتة والقوالب، والمحاكاة، والمنشورات" },
   { key: "schedule", label: "الجدولة والنشر", hint: "يجدول المنشورات والريلز والستوري" },
   { key: "draws", label: "السحوبات", hint: "السحوبات وبطاقات التهنئة" },
-  { key: "analytics", label: "التحليلات والتقارير", hint: "يشوف أرقام الحملات والتقرير الأسبوعي (قراءة)" },
+  { key: "analytics", label: "التحليلات والتقارير", hint: "يشوف أرقام الأتمتة والتقرير الأسبوعي (قراءة)" },
   { key: "store", label: "تحليل المتجر", hint: "يشوف مبيعات المتجر وتكلفة المنتجات" },
   { key: "logs", label: "السجل", hint: "سجل الأحداث والتشخيص واسترجاع العمليات" },
   { key: "owner_customers", label: "إدارة العملاء", hint: "العملاء وصحتهم والرسائل والإشعارات لهم والتشخيص", ownerOnly: true },

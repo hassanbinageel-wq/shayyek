@@ -112,7 +112,7 @@ const REMINDER_OPTIONS: Array<[number, string]> = [
 ];
 
 const STEPS = [
-  "اسم الحملة",
+  "اسم الأتمتة",
   "نوع الحدث",
   "نطاق التشغيل",
   "الكلمات والشروط",
@@ -322,7 +322,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const labels = quick ? QUICK_LABELS : menuMode ? MENU_LABELS : ids.map((i) => STEPS[i]);
   // Quick setup does not ask for a name: it is derived from the first keyword (editable later).
   const firstKeyword = form.keywords.find((k) => k.kind === "include")?.keyword;
-  const autoName = firstKeyword ? `حملة «${firstKeyword}»` : `حملة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
+  const autoName = firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
 
   const payload = () => ({
     ...form,
@@ -415,12 +415,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
     switch (ids[step]) {
       case 0:
         return (
-          <Field label="اسم الحملة" hint="اسم داخلي يساعدك على التمييز بين الحملات.">
+          <Field label="اسم الأتمتة" hint="اسم داخلي يساعدك على التمييز بين الأتمتة.">
             <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} />
           </Field>
         );
       case 1:
-        if (forPost) return <Alert tone="info">حملة تعليقات على المنشور المجدول.</Alert>;
+        if (forPost) return <Alert tone="info">أتمتة تعليقات على المنشور المجدول.</Alert>;
         return (
           <div className="space-y-2">
             {(["comment", "story_reply", "story_mention"] as const).map((t) => (
@@ -442,10 +442,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
         if (forPost)
           return (
             <Alert tone="info">
-              هذي الحملة مربوطة بـ<b>منشور مجدول</b>{forPost.publish_at ? ` (${fmtTime(forPost.publish_at)})` : ""}. أول ما ينتشر، تنربط فيه وتتفعّل تلقائيًا — والتعليقات من أول لحظة تنحسب. ما تحتاج تختار منشور.
+              هذي الأتمتة مربوطة بـ<b>منشور مجدول</b>{forPost.publish_at ? ` (${fmtTime(forPost.publish_at)})` : ""}. أول ما ينتشر، تنربط فيه وتتفعّل تلقائيًا — والتعليقات من أول لحظة تنحسب. ما تحتاج تختار منشور.
             </Alert>
           );
-        if (form.type === "story_mention") return <Alert tone="info">حملات المنشن تعمل على جميع إشعارات المنشن المؤهلة — لا يوجد نطاق عناصر.</Alert>;
+        if (form.type === "story_mention") return <Alert tone="info">أتمتة المنشن تعمل على جميع إشعارات المنشن المؤهلة — لا يوجد نطاق عناصر.</Alert>;
         return (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
@@ -467,8 +467,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
                   label="اربط تلقائيًا كل منشور/ريل جديد أنشره"
                   description={
                     form.auto_new_media && form.auto_new_since
-                      ? `أي منشور تنشره بعد ${fmtTime(form.auto_new_since)} يدخل الحملة تلقائيًا عند أول تعليق عليه — بدون تعديل.`
-                      : "أي منشور جديد تنشره من الآن يدخل الحملة تلقائيًا عند أول تعليق عليه. يمكنك أيضًا اختيار منشورات حالية بالأسفل."
+                      ? `أي منشور تنشره بعد ${fmtTime(form.auto_new_since)} يدخل الأتمتة تلقائيًا عند أول تعليق عليه — بدون تعديل.`
+                      : "أي منشور جديد تنشره من الآن يدخل الأتمتة تلقائيًا عند أول تعليق عليه. يمكنك أيضًا اختيار منشورات حالية بالأسفل."
                   }
                 />
                 {form.auto_new_media && (
@@ -509,7 +509,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               </div>
               {form.match_all && <p className="muted mt-2 text-[13px]">أي نص يطابق، مع احترام كلمات الاستثناء.</p>}
             </div>
-            {!form.match_all && <div className="font-display -mb-1 inline-flex items-center gap-1 text-[15px] font-bold">كلمات التشغيل <InfoDot text="الكلمات اللي إذا كتبها العميل في تعليقه (أو رده على الستوري) تشتغل الحملة وترد عليه. اكتب الكلمة واضغط «إضافة»، وتقدر تضيف أكثر من كلمة، مثل: بكم، السعر، رابط. واختر طريقة المطابقة: «يحتوي» يكفي إن العبارة موجودة داخل التعليق، «كلمة كاملة» لازم تكون كلمة مستقلة، و«مطابق تمامًا» لازم يكون التعليق هو الكلمة نفسها." /></div>}
+            {!form.match_all && <div className="font-display -mb-1 inline-flex items-center gap-1 text-[15px] font-bold">كلمات التشغيل <InfoDot text="الكلمات اللي إذا كتبها العميل في تعليقه (أو رده على الستوري) تشتغل الأتمتة وترد عليه. اكتب الكلمة واضغط «إضافة»، وتقدر تضيف أكثر من كلمة، مثل: بكم، السعر، رابط. واختر طريقة المطابقة: «يحتوي» يكفي إن العبارة موجودة داخل التعليق، «كلمة كاملة» لازم تكون كلمة مستقلة، و«مطابق تمامًا» لازم يكون التعليق هو الكلمة نفسها." /></div>}
             {!form.match_all && <KeywordEditor kind="include" keywords={form.keywords} onChange={(k) => set("keywords", k)} />}
             <p className="muted text-[13px]">المطابقة تتجاهل التشكيل والتطويل والإيموجي والمسافات الزائدة وحالة الأحرف الإنجليزية.</p>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
@@ -522,7 +522,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       case 4:
         return (
           <div className="space-y-2">
-            <p className="muted text-sm">إذا احتوى النص على أي كلمة استثناء لن تعمل الحملة، حتى في وضع «جميع التعليقات».</p>
+            <p className="muted text-sm">إذا احتوى النص على أي كلمة استثناء لن تعمل الأتمتة، حتى في وضع «جميع التعليقات».</p>
             <KeywordEditor kind="exclude" keywords={form.keywords} onChange={(k) => set("keywords", k)} />
           </div>
         );
@@ -622,7 +622,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
             </Field>
             {storeItems.length > 0 && (
               <Field
-                label={<span className="inline-flex items-center gap-1">كود خصم الحملة في متجرك (اختياري) <InfoDot text="أنشئ كود خصم في متجرك (سلة) خاص بهذي الحملة واكتبه هنا، وحطه في نص الرسالة. أي طلب يستخدم الكود ينحسب لهذي الحملة في «تحليل المتجر» — وهذي أدق طريقة تعرف فيها كم طلب ومبيعات جابت الحملة." /></span>}
+                label={<span className="inline-flex items-center gap-1">كود خصم الأتمتة في متجرك (اختياري) <InfoDot text="أنشئ كود خصم في متجرك (سلة) خاص بهذي الأتمتة واكتبه هنا، وحطه في نص الرسالة. أي طلب يستخدم الكود ينحسب لهذي الأتمتة في «تحليل المتجر» — وهذي أدق طريقة تعرف فيها كم طلب ومبيعات جابت الأتمتة." /></span>}
                 hint="مثال: REEL18 — حروف إنجليزية وأرقام."
               >
                 <input className="input" dir="ltr" value={form.store_coupon} onChange={(e) => set("store_coupon", e.target.value.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase())} placeholder="REEL18" maxLength={60} />
@@ -630,15 +630,15 @@ export function CampaignWizard({ id }: { id: number | null }) {
             )}
             {storeItems.some((p) => p.url && p.url === form.final_url) && (
               <Field
-                label={<span className="inline-flex items-center gap-1">لو خلص المنتج من المخزون <InfoDot text="النظام يعرف من متجرك لما ينفد المنتج أو يرجع، ويبلغك على تيليجرام. «قائمة انتظار»: بدل الرابط ترد الحملة إن المنتج خلص وتطلب منه يكتب «بلغني» — ولما يرجع نرسل له رسالة واحدة، بشرط إنه كتب لنا خلال آخر 24 ساعة (قاعدة إنستقرام: ما نقدر نراسل أحد بعد 24 ساعة من آخر رسالة منه)." /></span>}
+                label={<span className="inline-flex items-center gap-1">لو خلص المنتج من المخزون <InfoDot text="النظام يعرف من متجرك لما ينفد المنتج أو يرجع، ويبلغك على تيليجرام. «قائمة انتظار»: بدل الرابط ترد الأتمتة إن المنتج خلص وتطلب منه يكتب «بلغني» — ولما يرجع نرسل له رسالة واحدة، بشرط إنه كتب لنا خلال آخر 24 ساعة (قاعدة إنستقرام: ما نقدر نراسل أحد بعد 24 ساعة من آخر رسالة منه)." /></span>}
               >
                 <div className="seg grid w-full grid-cols-3 !overflow-visible" role="group" aria-label="لو خلص المنتج">
-                  {([["notify", "أبلغني بس"], ["pause", "أوقف الحملة"], ["waitlist", "قائمة انتظار"]] as const).map(([k, l]) => (
+                  {([["notify", "أبلغني بس"], ["pause", "أوقف الأتمتة"], ["waitlist", "قائمة انتظار"]] as const).map(([k, l]) => (
                     <button key={k} type="button" aria-pressed={form.stock_action === k} className={`text-center ${form.stock_action === k ? "on" : ""}`} onClick={() => set("stock_action", k)}>{l}</button>
                   ))}
                 </div>
                 <p className="muted mt-1.5 text-xs">
-                  {form.stock_action === "notify" ? "الحملة تكمل ترسل الرابط عادي، ويوصلك تنبيه." : form.stock_action === "pause" ? "الحملة تتوقف مؤقتًا لما ينفد، وترجع تشتغل لحالها لما يتوفر." : "الحملة ترد إن المنتج خلص وتعرض التنبيه، ولما يرجع نرسل لمن كتب «بلغني» (خلال 24 ساعة من رسالته)."}
+                  {form.stock_action === "notify" ? "الأتمتة تكمل ترسل الرابط عادي، ويوصلك تنبيه." : form.stock_action === "pause" ? "الأتمتة تتوقف مؤقتًا لما ينفد، وترجع تشتغل لحالها لما يتوفر." : "الأتمتة ترد إن المنتج خلص وتعرض التنبيه، ولما يرجع نرسل لمن كتب «بلغني» (خلال 24 ساعة من رسالته)."}
                 </p>
                 {form.stock_action === "waitlist" && (
                   <textarea className="input mt-2" value={form.out_of_stock_text} onChange={(e) => set("out_of_stock_text", e.target.value)} maxLength={1000}
@@ -656,13 +656,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
               checked={form.utm}
               onChange={(v) => set("utm", v)}
               label="وسوم Google Analytics (UTM)"
-              description="نضيف لآخر الرابط اسم المصدر (instagram) واسم الحملة، فتعرف من Google Analytics أو تقارير متجرك كم زائر وطلب جابت هذي الحملة — حتى اللي اشتروا بدون كود الخصم. المتابع يفتح نفس الصفحة بدون أي فرق. (حسب باقتك — إذا ما كانت تشملها ما تنضاف الوسوم)"
+              description="نضيف لآخر الرابط اسم المصدر (instagram) واسم الأتمتة، فتعرف من Google Analytics أو تقارير متجرك كم زائر وطلب جابت هذي الأتمتة — حتى اللي اشتروا بدون كود الخصم. المتابع يفتح نفس الصفحة بدون أي فرق. (حسب باقتك — إذا ما كانت تشملها ما تنضاف الوسوم)"
             />
             <div className="muted text-xs">المتغيرات المتاحة: {Object.entries(TEMPLATE_VARIABLES).map(([k, v]) => `{{${k}}} — ${v}`).join(" · ")}. مثال بديل: {"{{username|يا غالي}}"}</div>
           </div>
         );
       case 9:
-        if (!isComment) return <Alert tone="info">الرد العام متاح لحملات التعليقات فقط.</Alert>;
+        if (!isComment) return <Alert tone="info">الرد العام متاح لأتمتة التعليقات فقط.</Alert>;
         return (
           <div className="space-y-3">
             <Toggle checked={form.public_reply_enabled} onChange={(v) => set("public_reply_enabled", v)} label="رد عام على التعليق" description="يُنشر فقط بعد قبول Meta للرد الخاص." />
@@ -717,34 +717,34 @@ export function CampaignWizard({ id }: { id: number | null }) {
             </div>
             <p className="surface-2 rounded-xl px-3 py-2.5 text-sm text-[var(--text-2)]">
               {!form.schedule_start && !form.schedule_end
-                ? "ما حددت تاريخ: الحملة تشتغل طول ما هي «نشطة»، من لحظة تفعيلها لين توقفها بنفسك."
+                ? "ما حددت تاريخ: الأتمتة تشتغل طول ما هي «نشطة»، من لحظة تفعيلها لين توقفها بنفسك."
                 : form.schedule_start && form.schedule_end
-                  ? `الحملة ترد على التعليقات من ${fmtTime(form.schedule_start, form.timezone)} إلى ${fmtTime(form.schedule_end, form.timezone)} فقط. خارج هالفترة ما ترد على أحد.`
+                  ? `الأتمتة ترد على التعليقات من ${fmtTime(form.schedule_start, form.timezone)} إلى ${fmtTime(form.schedule_end, form.timezone)} فقط. خارج هالفترة ما ترد على أحد.`
                   : form.schedule_start
-                    ? `الحملة ترد على التعليقات من ${fmtTime(form.schedule_start, form.timezone)}، وتستمر لين توقفها أنت.`
-                    : `الحملة ترد من لحظة تفعيلها لين ${fmtTime(form.schedule_end!, form.timezone)}، وبعدها ما ترد على أحد.`}
+                    ? `الأتمتة ترد على التعليقات من ${fmtTime(form.schedule_start, form.timezone)}، وتستمر لين توقفها أنت.`
+                    : `الأتمتة ترد من لحظة تفعيلها لين ${fmtTime(form.schedule_end!, form.timezone)}، وبعدها ما ترد على أحد.`}
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label={<span className="inline-flex items-center gap-1">فاصل لكل شخص <InfoDot text="بعد ما يستلم الشخص رد الحملة، كم لازم ينتظر قبل ما ترد عليه نفس الحملة مرة ثانية. يفرق لما تختار «مرتين» في أقصى تسليم: 24 ساعة = المرة الثانية بعد يوم على الأقل، 3 أيام = أأمن لحسابك." /></span>}>
+              <Field label={<span className="inline-flex items-center gap-1">فاصل لكل شخص <InfoDot text="بعد ما يستلم الشخص رد الأتمتة، كم لازم ينتظر قبل ما ترد عليه نفس الأتمتة مرة ثانية. يفرق لما تختار «مرتين» في أقصى تسليم: 24 ساعة = المرة الثانية بعد يوم على الأقل، 3 أيام = أأمن لحسابك." /></span>}>
                 <select className="input" value={clampCooldown(form.per_user_cooldown_hours)} onChange={(e) => set("per_user_cooldown_hours", Number(e.target.value))}>
                   <option value={24}>24 ساعة</option>
                   <option value={72}>3 أيام</option>
                 </select>
               </Field>
-              <Field label={<span className="inline-flex items-center gap-1">أقصى تسليم لكل شخص <InfoDot text="كم مرة يقدر نفس الشخص يستلم رد هذي الحملة. الحد مفعّل دائمًا (مرة أو مرتين) عشان ما يتكرر الإرسال لنفس الشخص — يحمي حسابك من شكل الرسائل المزعجة ويوفّر رسائل باقتك." /></span>}>
+              <Field label={<span className="inline-flex items-center gap-1">أقصى تسليم لكل شخص <InfoDot text="كم مرة يقدر نفس الشخص يستلم رد هذي الأتمتة. الحد مفعّل دائمًا (مرة أو مرتين) عشان ما يتكرر الإرسال لنفس الشخص — يحمي حسابك من شكل الرسائل المزعجة ويوفّر رسائل باقتك." /></span>}>
                 <select className="input" value={Math.min(2, Math.max(1, form.max_deliveries_per_user || 1))} onChange={(e) => set("max_deliveries_per_user", Number(e.target.value))}>
                   <option value={1}>مرة واحدة</option>
                   <option value={2}>مرتين</option>
                 </select>
               </Field>
             </div>
-            <Toggle checked={form.process_old_events} onChange={(v) => set("process_old_events", v)} label={<span className="inline-flex items-center gap-1.5">معالجة الأحداث الأقدم من وقت التفعيل<InfoDot text="افتراضيًا الحملة ترد فقط على التعليقات اللي انكتبت بعد ما فعّلتها. لو فعّلت هذا الخيار، ترد أيضًا على تعليقات انكتبت قبل التفعيل إذا وصلت للنظام متأخرة (مثلًا عبر «استرجاع التعليقات الفائتة»). Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط من كتابته. خلّه مطفأ إلا لو تبغى الحملة تلحق تعليقات قديمة." /></span>} description="افتراضيًا تُتجاهل." />
+            <Toggle checked={form.process_old_events} onChange={(v) => set("process_old_events", v)} label={<span className="inline-flex items-center gap-1.5">معالجة الأحداث الأقدم من وقت التفعيل<InfoDot text="افتراضيًا الأتمتة ترد فقط على التعليقات اللي انكتبت بعد ما فعّلتها. لو فعّلت هذا الخيار، ترد أيضًا على تعليقات انكتبت قبل التفعيل إذا وصلت للنظام متأخرة (مثلًا عبر «استرجاع التعليقات الفائتة»). Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط من كتابته. خلّه مطفأ إلا لو تبغى الأتمتة تلحق تعليقات قديمة." /></span>} description="افتراضيًا تُتجاهل." />
           </div>
         );
       case 13:
         return (
           <div className="space-y-3">
-            <p className="muted text-sm">لما يعلّق الشخص بالكلمة يوصله في الخاص أول رسالة مع أزرارها، وكل زر يرسل رده وأزراره. هذي القائمة خاصة بهالحملة وما تأثر على «القائمة التلقائية» في الرسائل.</p>
+            <p className="muted text-sm">لما يعلّق الشخص بالكلمة يوصله في الخاص أول رسالة مع أزرارها، وكل زر يرسل رده وأزراره. هذي القائمة خاصة بهالأتمتة وما تأثر على «القائمة التلقائية» في الرسائل.</p>
             <CampaignMenuEditor root={form.menu_root ?? firstRoot()} onChange={(r) => set("menu_root", r)} />
             <p className="muted text-xs">Meta تسمح برسالة خاصة واحدة لكل تعليق خلال 7 أيام؛ التنقل بعدها يكمل لما يضغط الشخص زر. كل رسالة ينحسب من رسائل باقتك.</p>
           </div>
@@ -753,8 +753,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
         return (
           <div className="space-y-3">
             {(quick || menuMode) && (
-              <Field label="اسم الحملة (اختياري)" hint="اسم داخلي تشوفه أنت فقط.">
-                <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="حملة ..." />
+              <Field label="اسم الأتمتة (اختياري)" hint="اسم داخلي تشوفه أنت فقط.">
+                <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="أتمتة ..." />
               </Field>
             )}
             {(quick || menuMode) && (
@@ -771,14 +771,14 @@ export function CampaignWizard({ id }: { id: number | null }) {
             {!account || account.status !== "active" ? <Alert tone="warn">لا يوجد حساب متصل ونشط — يمكنك الحفظ كمسودة، لكن التفعيل لن يعالج أحداثًا حقيقية قبل الربط.</Alert> : null}
             {forPost ? (
               <>
-                <Alert tone="info">الحملة تنحفظ الحين وتتفعّل تلقائيًا أول ما ينتشر المنشور المجدول. بعد الحفظ نرجعك للمنشور عشان تكمل جدولته.</Alert>
+                <Alert tone="info">الأتمتة تنحفظ الحين وتتفعّل تلقائيًا أول ما ينتشر المنشور المجدول. بعد الحفظ نرجعك للمنشور عشان تكمل جدولته.</Alert>
                 <button
                   className="btn btn-primary"
                   disabled={saving}
                   onClick={async () => {
                     const cid = await save();
                     if (!cid) return;
-                    toast("تم حفظ الحملة وربطها بالمنشور ✅");
+                    toast("تم حفظ الأتمتة وربطها بالمنشور ✅");
                     navigate(`/schedule?post=${forPost.id}`);
                   }}
                 >
@@ -796,7 +796,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
                   const cid = await save();
                   if (!cid) return;
                   await api(`/api/campaigns/${cid}/status`, { body: { status: "active" } });
-                  toast("تم تفعيل الحملة ✅");
+                  toast("تم تفعيل الأتمتة ✅");
                   navigate("/campaigns");
                 }}
               >
@@ -882,15 +882,15 @@ export function CampaignWizard({ id }: { id: number | null }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <nav className="muted flex items-center gap-1.5 text-sm" aria-label="المسار">
-            <button className="hover:underline" onClick={() => navigate("/campaigns")}>الحملات</button>
+            <button className="hover:underline" onClick={() => navigate("/campaigns")}>الأتمتة</button>
             <Icon name="chev" size={14} className="rotate-90" />
-            <span>{id ? "تعديل حملة" : "حملة جديدة"}</span>
+            <span>{id ? "تعديل أتمتة" : "أتمتة جديدة"}</span>
           </nav>
-          <h1 className="mt-1 truncate text-2xl font-extrabold leading-tight sm:text-[28px]">{form.name.trim() || (id ? "تعديل حملة" : "حملة جديدة")}</h1>
+          <h1 className="mt-1 truncate text-2xl font-extrabold leading-tight sm:text-[28px]">{form.name.trim() || (id ? "تعديل أتمتة" : "أتمتة جديدة")}</h1>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn btn-ghost" onClick={save} disabled={saving}>{saving ? "جارٍ الحفظ…" : "حفظ كمسودة"}</button>
-          <span className="inline-flex items-center gap-1"><button className="btn btn-ghost" onClick={tryInSimulator} disabled={saving}><Icon name="flask" size={18} />جرّب في المحاكاة</button><InfoDot text="يحفظ الحملة أولًا، ثم يفتح المحاكاة: تكتب تعليقًا تجريبيًا وتشوف بالضبط شكل الرد العلني والرسالة الخاصة اللي بتوصل للعميل — بدون ما يوصل شي حقيقي لأي أحد." /></span>
+          <span className="inline-flex items-center gap-1"><button className="btn btn-ghost" onClick={tryInSimulator} disabled={saving}><Icon name="flask" size={18} />جرّب في المحاكاة</button><InfoDot text="يحفظ الأتمتة أولًا، ثم يفتح المحاكاة: تكتب تعليقًا تجريبيًا وتشوف بالضبط شكل الرد العلني والرسالة الخاصة اللي بتوصل للعميل — بدون ما يوصل شي حقيقي لأي أحد." /></span>
           {step < labels.length - 1 ? (
             <button className="btn btn-primary max-lg:!hidden" onClick={next}>التالي<Icon name="arrowL" size={18} /></button>
           ) : null}

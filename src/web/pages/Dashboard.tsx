@@ -90,7 +90,7 @@ export function DashboardPage() {
                 </button>
               ))}
             </div>
-            {hasPerm("campaigns") && <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />حملة جديدة</Link>}
+            {hasPerm("campaigns") && <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />أتمتة جديدة</Link>}
           </>
         }
       />
@@ -100,9 +100,9 @@ export function DashboardPage() {
 
       {!fresh && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {[
-          { label: "تفاعلات مستلمة", value: received, hint: "تعليقات وردود ومنشن ستوري", info: "كل تعليق أو رد على ستوري أو منشن في ستوري وصل للنظام خلال المدة المختارة، ومعها المكرر واللي ما طابق كلمات الحملات.", icon: "msg", accent: "violet", s: series?.comments, c: "#7c3aed" },
+          { label: "تفاعلات مستلمة", value: received, hint: "تعليقات وردود ومنشن ستوري", info: "كل تعليق أو رد على ستوري أو منشن في ستوري وصل للنظام خلال المدة المختارة، ومعها المكرر واللي ما طابق كلمات الأتمتة.", icon: "msg", accent: "violet", s: series?.comments, c: "#7c3aed" },
           { label: "رسائل وصلت", value: sent, hint: "قبلتها Meta (≠ قُرئت)", info: "عدد الرسائل الخاصة اللي أرسلها النظام وقبلتها Meta. القبول يعني إنها انرسلت، مو بالضرورة إن الشخص قرأها.", icon: "send", accent: "pink", s: undefined, c: "#db2777" },
-          { label: "محتوى سُلِّم", value: delivered, hint: "وصل الرابط النهائي", info: "عدد الأشخاص اللي وصلتهم الرسالة الأخيرة فيها المحتوى أو الرابط، يعني أكملوا خطوات الحملة.", icon: "check", accent: "green", s: series?.delivered, c: "#10b981" },
+          { label: "محتوى سُلِّم", value: delivered, hint: "وصل الرابط النهائي", info: "عدد الأشخاص اللي وصلتهم الرسالة الأخيرة فيها المحتوى أو الرابط، يعني أكملوا خطوات الأتمتة.", icon: "check", accent: "green", s: series?.delivered, c: "#10b981" },
           { label: "متابعون جدد", value: newFollowers, hint: "تابعوا حسابك بعد تفاعلهم", info: "عدد الأشخاص اللي كانوا مو متابعين لحسابك وقت تفاعلهم، وتأكد النظام من Meta إنهم صاروا متابعين خلال المدة. اللي كانوا متابعين من قبل ما ينحسبون.", icon: "userplus", accent: "orange", s: undefined, c: "#f97316" },
         ].map((k) => (
           <div key={k.label} className="relative">
@@ -114,7 +114,7 @@ export function DashboardPage() {
 
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${fresh ? "" : "lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]"}`}>
         {!fresh && <Card
-          title="نشاط الحملات"
+          title="نشاط الأتمتة"
           action={
             <div className="flex items-center gap-2 text-xs font-bold">
               <span className="chip bg-violet-500/10 text-violet-600 dark:text-violet-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />تفاعلات</span>
@@ -162,7 +162,7 @@ export function DashboardPage() {
               ].map(([l, v, c]) => (
                 <Link key={l as string} to="/campaigns" className="rounded-xl border border-[var(--border)] p-2">
                   <div className={`font-display text-xl font-extrabold ${c}`}>{v as number}</div>
-                  <div className="muted text-[11px]">حملات {l}</div>
+                  <div className="muted text-[11px]">أتمتة {l}</div>
                 </Link>
               ))}
             </div>
@@ -171,7 +171,7 @@ export function DashboardPage() {
       </div>
 
       {!fresh && <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-        <Card title="أفضل الحملات" action={<Link to="/campaigns" className="btn btn-ghost min-h-9 px-3 text-xs">عرض الكل</Link>}>
+        <Card title="أفضل الأتمتة" action={<Link to="/campaigns" className="btn btn-ghost min-h-9 px-3 text-xs">عرض الكل</Link>}>
           {!(d.top_campaigns as any[])?.length ? (
             <p className="muted py-6 text-center text-sm">لا توجد تفاعلات في هذه المدة بعد.</p>
           ) : (
@@ -179,7 +179,7 @@ export function DashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="muted bg-[var(--surface-2)] text-right text-xs">
-                    <th className="px-4 py-2.5 font-semibold">الحملة</th>
+                    <th className="px-4 py-2.5 font-semibold">الأتمتة</th>
                     <th className="px-3 py-2.5 font-semibold">تفاعلات</th>
                     <th className="px-3 py-2.5 font-semibold">سُلِّم</th>
                     <th className="hidden px-4 py-2.5 font-semibold sm:table-cell">التحويل</th>
@@ -276,18 +276,18 @@ function GettingStarted({ connected, total, active }: { connected: boolean; tota
   const storeConnected = !!stores?.stores?.some((s: any) => s.status === "active");
   const steps: Array<{ done: boolean; title: string; text: string; to: string; cta: string }> = [
     { done: connected, title: "اربط حساب إنستقرام حقك", text: "دقيقة وحدة عبر Meta الرسمي، بدون كلمة مرور إنستقرام. لازم يكون الحساب «احترافي» (أعمال أو صانع محتوى) — التحويل مجاني من إعدادات إنستقرام.", to: "/connection", cta: "اربط حسابي" },
-    { done: total > 0, title: "أنشئ أول حملة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: "/campaigns/new", cta: "حملة جديدة" },
-    { done: active > 0, title: "جرّبها ثم فعّلها", text: "المحاكاة تبيّن لك وش يصير بالضبط، بدون إرسال أي رسالة حقيقية.", to: total > 0 ? "/campaigns" : "/simulator", cta: total > 0 ? "الحملات" : "المحاكاة" },
+    { done: total > 0, title: "أنشئ أول أتمتة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: "/campaigns/new", cta: "أتمتة جديدة" },
+    { done: active > 0, title: "جرّبها ثم فعّلها", text: "المحاكاة تبيّن لك وش يصير بالضبط، بدون إرسال أي رسالة حقيقية.", to: total > 0 ? "/campaigns" : "/simulator", cta: total > 0 ? "الأتمتة" : "المحاكاة" },
   ];
   // Optional: the store, for orders and profit per campaign (only when the plan includes it).
-  if (stores?.plan) steps.push({ done: storeConnected, title: "اربط متجرك (اختياري)", text: "سلة: تعرف كم طلب وربح جابت كل حملة، بصلاحيات قراءة فقط.", to: "/connection", cta: "اربط المتجر" });
+  if (stores?.plan) steps.push({ done: storeConnected, title: "اربط متجرك (اختياري)", text: "سلة: تعرف كم طلب وربح جابت كل أتمتة، بصلاحيات قراءة فقط.", to: "/connection", cta: "اربط المتجر" });
   const next = steps.findIndex((s) => !s.done);
   return (
     <section className="card border-violet-500/30 p-4 sm:p-5" aria-labelledby="start-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="start-title" className="font-display text-lg font-extrabold">ابدأ هنا</h2>
         <span className="muted text-xs">{steps.filter((s) => s.done).length} من {steps.length} خطوات</span>
-        <p className="muted w-full text-xs">ابدأ بربط إنستقرام (أساسي)، بعدها أنشئ حملتك، وإذا عندك متجر اربطه عشان تشوف المبيعات والربح.</p>
+        <p className="muted w-full text-xs">ابدأ بربط إنستقرام (أساسي)، بعدها أنشئ أتمتتك، وإذا عندك متجر اربطه عشان تشوف المبيعات والربح.</p>
       </div>
       <ol className={`mt-3 grid gap-2 ${steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
         {steps.map((s, i) => (

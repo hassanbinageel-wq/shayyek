@@ -5,16 +5,16 @@ import { Icon } from "../components/Icon";
 import { Alert, Card, Empty, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
 
 export const REASONS: Record<string, string> = {
-  campaign_matched: "طابق حملة",
+  campaign_matched: "طابق أتمتة",
   no_keyword_match: "لا توجد كلمة مطابقة",
   excluded_keyword: "كلمة استثناء",
   threaded_reply_excluded: "رد متفرع غير مشمول",
   own_account: "من حسابك نفسه",
   message_echo: "صدى رسالة مرسلة (echo)",
   event_before_activation: "أقدم من وقت التفعيل",
-  media_not_in_scope: "المنشور خارج نطاق الحملة",
-  no_active_campaign: "لا توجد حملة نشطة لهذا النوع",
-  no_matching_campaign: "لم تطابق أي حملة",
+  media_not_in_scope: "المنشور خارج نطاق الأتمتة",
+  no_active_campaign: "لا توجد أتمتة نشطة لهذا النوع",
+  no_matching_campaign: "لم تطابق أي أتمتة",
   max_deliveries_reached: "بلغ حد التسليم للمستخدم",
   user_cooldown: "ضمن فترة الانتظار للمستخدم",
   user_hourly_limit: "تجاوز حد الساعة للمستخدم",
@@ -66,8 +66,8 @@ function UndoPanel() {
   return (
     <Card title="آخر 10 عمليات" action={<span className="chip surface-2 muted">إضافة · تعديل · حذف</span>}>
       <p className="muted mb-3 text-sm">
-        تقدر ترجع أي عملية من آخر 10 عمليات على الحملات والقوالب وتصاميم التهنئة والسحوبات والإعدادات. إذا كان على نفس العنصر عملية أحدث، استرجع الأحدث أولًا.
-        الرسائل المرسلة لإنستقرام لا يمكن سحبها، والحملة المسترجَعة النشطة تبدأ من الآن ولا تعيد معالجة التعليقات القديمة.
+        تقدر ترجع أي عملية من آخر 10 عمليات على الأتمتة والقوالب وتصاميم التهنئة والسحوبات والإعدادات. إذا كان على نفس العنصر عملية أحدث، استرجع الأحدث أولًا.
+        الرسائل المرسلة لإنستقرام لا يمكن سحبها، والأتمتة المسترجَعة النشطة تبدأ من الآن ولا تعيد معالجة التعليقات القديمة.
       </p>
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : !data!.length ? <Empty title="لا توجد عمليات بعد" /> : (
         <ul className="divide-y divide-[var(--border)]">

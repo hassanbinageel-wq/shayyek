@@ -271,7 +271,7 @@ export async function buildDailyReport(db: D1Database, tenantId: number, now = D
     `🔗 ضغطوا الرابط: ${t?.clicked ?? 0}`,
   ];
   if (top.length) {
-    lines.push("", "🏆 أنشط الحملات:");
+    lines.push("", "🏆 أنشط الأتمتة:");
     for (const r of top) lines.push(`• ${r.name}: ${r.people} شخص · ${r.delivered} استلموا`);
   }
   if ((failed?.n ?? 0) > 0) lines.push("", `⚠️ مهام فشلت أو غير مؤكدة: ${failed!.n} (راجع السجل)`);
@@ -557,6 +557,6 @@ async function runTenantNotifications(env: Env, tenantId: number, now: number): 
   }
   if (s.alert_spike) {
     const c = await first<{ n: number }>(env.DB, `SELECT COUNT(*) AS n FROM conversation_flows WHERE account_id IN ${ACC} AND is_demo = 0 AND created_at >= ?`, tenantId, now - 3_600_000);
-    if ((c?.n ?? 0) >= s.spike_per_hour) await notify(env, tenantId, "spike", `🔥 تفاعل كبير: ${c!.n} شخص تفاعلوا مع حملاتك خلال الساعة الأخيرة.`);
+    if ((c?.n ?? 0) >= s.spike_per_hour) await notify(env, tenantId, "spike", `🔥 تفاعل كبير: ${c!.n} شخص تفاعلوا مع أتمتتك خلال الساعة الأخيرة.`);
   }
 }

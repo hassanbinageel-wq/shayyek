@@ -38,7 +38,7 @@ function RecoveredList({ onClose }: { onClose: () => void }) {
                   <div className="mt-0.5">💬 «<span className="break-words">{i.text}</span>»</div>
                   <div className="muted text-xs">
                     {i.caption ? `على: ${i.caption.slice(0, 60)}${i.caption.length > 60 ? "…" : ""}` : `منشور ${i.media_id ?? ""}`}
-                    {i.campaign_name ? ` · حملة «${i.campaign_name}»` : ""} · علّق {fmtTime(i.event_time)} · استُرجع {fmtTime(i.received_at)}
+                    {i.campaign_name ? ` · أتمتة «${i.campaign_name}»` : ""} · علّق {fmtTime(i.event_time)} · استُرجع {fmtTime(i.received_at)}
                   </div>
                   {i.sent?.length > 0 && (
                     <div className="mt-2 space-y-1">
@@ -142,7 +142,7 @@ export function UsageCard() {
         <div className={u ? "border-t border-[var(--border)] pt-3" : ""}>
           {u && <div className="mb-2 font-semibold">استرجاع التعليقات الفائتة</div>}
           <p className="muted mb-2 text-xs">
-            يقرأ آخر التعليقات على منشورات حملاتك النشطة ويرد على أي تعليق مطابق ما وصله رد (خلال 7 أيام، وبعد تفعيل الحملة). لا يرد على نفس التعليق مرتين.
+            يقرأ آخر التعليقات على منشورات أتمتتك النشطة ويرد على أي تعليق مطابق ما وصله رد (خلال 7 أيام، وبعد تفعيل الأتمتة). لا يرد على نفس التعليق مرتين.
           </p>
           <p className="muted mb-2 text-xs">
             💡 انتهى اشتراكك أو خلصت رسائلك وعلّق ناس على منشوراتك وما وصلهم رد؟ بعد ما تجدد اشتراكك أو تشحن رسائل، اضغط «استرجع الآن» ويوصلهم الرد
@@ -167,7 +167,7 @@ export function UsageCard() {
 const REASON: Record<string, string> = {
   no_account: "الحساب غير مربوط",
   automation_paused: "الأتمتة متوقفة",
-  no_active_comment_campaign: "لا توجد حملة تعليقات نشطة",
+  no_active_comment_campaign: "لا توجد أتمتة تعليقات نشطة",
   no_media: "لا توجد منشورات للفحص",
   no_token: "التفويض غير متاح — أعد الربط",
 };

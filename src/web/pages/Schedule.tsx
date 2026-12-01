@@ -49,7 +49,7 @@ export function SchedulePage() {
   const ready = meta && meta.plan && meta.granted && meta.storage;
   return (
     <div className="space-y-5">
-      <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الحملات." />
+      <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />
       {!meta ? <Spinner /> : ready ? <Planner meta={meta} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
       <ScheduledCampaigns />
     </div>
@@ -61,7 +61,7 @@ function PublishSetup({ meta, onChanged }: { meta: any; onChanged: () => void })
   return (
     <Card title="جدولة نشر المحتوى" action={<span className="chip bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">غير مفعّلة بعد</span>}>
       <div className="space-y-3 text-sm">
-        <p>نشر بوست بصورة، أو منشور متعدد، أو ريل، أو ستوري في وقت تحدده — والنظام ينشره عبر واجهة Meta الرسمية، ويقدر يشغّل حملة على المنشور أول ما ينتشر.</p>
+        <p>نشر بوست بصورة، أو منشور متعدد، أو ريل، أو ستوري في وقت تحدده — والنظام ينشره عبر واجهة Meta الرسمية، ويقدر يشغّل أتمتة على المنشور أول ما ينتشر.</p>
         {!meta.plan ? (
           <Alert tone="warn">باقتك لا تشمل جدولة النشر{PLAY_BUILD ? "." : " — رقِّ باقتك من صفحة «اشتراكي»."}</Alert>
         ) : !meta.connected ? (
@@ -222,7 +222,7 @@ function PostRowItem({ p, off, onClick }: { p: any; off: number; onClick: () => 
       <Thumb mediaId={p.thumb_id} mime={p.thumb_mime} published={p.published_thumb} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm">{p.caption || <span className="muted">بدون وصف</span>}</div>
-        <div className="muted text-xs">{KIND_LABEL[p.kind as Kind]} · {fmtTime(p.publish_at)}{p.campaign_name ? ` · حملة: ${p.campaign_name}` : ""}</div>
+        <div className="muted text-xs">{KIND_LABEL[p.kind as Kind]} · {fmtTime(p.publish_at)}{p.campaign_name ? ` · أتمتة: ${p.campaign_name}` : ""}</div>
         {p.status === "failed" && p.last_error && <div className="text-xs text-red-600 dark:text-red-400">{p.last_error}</div>}
       </div>
       <StatusChip s={p.status} />
@@ -472,20 +472,20 @@ function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: numb
 
             {kind !== "STORY" && (
               <Field
-                label={<span className="inline-flex items-center gap-1">تشغيل حملة على هذا المنشور (اختياري) <InfoDot text="تختار حملة رد تلقائي (أو تسوي وحدة جديدة) — وأول ما ينتشر المنشور، النظام يربطها فيه ويفعّلها بنفسه، فأي تعليق فيه الكلمة يوصله الرد من أول لحظة. بدون حملة: المنشور ينتشر عادي بدون ردود تلقائية." /></span>}
-                hint="أول ما ينتشر المنشور، تنربط الحملة فيه وتتفعّل تلقائيًا — والتعليقات من أول لحظة تنحسب."
+                label={<span className="inline-flex items-center gap-1">تشغيل أتمتة على هذا المنشور (اختياري) <InfoDot text="تختار أتمتة رد تلقائي (أو تسوي وحدة جديدة) — وأول ما ينتشر المنشور، النظام يربطها فيه ويفعّلها بنفسه، فأي تعليق فيه الكلمة يوصله الرد من أول لحظة. بدون أتمتة: المنشور ينتشر عادي بدون ردود تلقائية." /></span>}
+                hint="أول ما ينتشر المنشور، تنربط الأتمتة فيه وتتفعّل تلقائيًا — والتعليقات من أول لحظة تنحسب."
               >
                 <select className="input" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
-                  <option value="">بدون حملة</option>
+                  <option value="">بدون أتمتة</option>
                   {(campaigns ?? []).filter((c: any) => c.type === "comment").map((c: any) => <option key={c.id} value={c.id}>{c.name}{c.status === "active" ? " (نشطة)" : ""}</option>)}
                 </select>
                 <button
                   type="button"
                   className="btn btn-ghost mt-2 min-h-9 text-xs"
                   disabled={!!busy}
-                  onClick={() => save(false, (pid) => { toast("حفظنا المنشور كمسودة — كمّل إعداد الحملة"); navigate(`/campaigns/new?for_post=${pid}`); })}
+                  onClick={() => save(false, (pid) => { toast("حفظنا المنشور كمسودة — كمّل إعداد الأتمتة"); navigate(`/campaigns/new?for_post=${pid}`); })}
                 >
-                  <Icon name="plus" size={15} />حملة جديدة خاصة بهذا المنشور
+                  <Icon name="plus" size={15} />أتمتة جديدة خاصة بهذا المنشور
                 </button>
               </Field>
             )}
@@ -527,7 +527,7 @@ const STEP_LABEL: Record<string, string> = {
   verify: "التحقق من النتيجة",
   publish: "طلب النشر",
   published: "نُشر",
-  campaign: "الحملة",
+  campaign: "الأتمتة",
   failed: "فشل",
 };
 
@@ -569,7 +569,7 @@ function PostDetail({ id, off, onClose, onChanged, onEdit }: { id: number; off: 
           </div>
           {items.length > 0 && <p className="muted text-xs">اضغط على الصورة أو الفيديو لعرضه بالحجم الكامل مع تفاصيل المنشور.</p>}
           <dl className="surface-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-xl p-3 text-xs">
-            <dt className="muted">الحملة</dt><dd>{p.campaign_name ?? "بدون حملة"}</dd>
+            <dt className="muted">الأتمتة</dt><dd>{p.campaign_name ?? "بدون أتمتة"}</dd>
             {p.kind === "REELS" && <><dt className="muted">شبكة الحساب</dt><dd>{p.share_to_feed ? "يظهر في الشبكة والريلز" : "تبويب الريلز فقط"}</dd></>}
             <dt className="muted">الملفات</dt><dd>{items.length} · {fmtSize(items.reduce((a: number, m: any) => a + m.size, 0))}</dd>
           </dl>
@@ -645,7 +645,7 @@ function MediaViewer({ items, start, post, onClose }: { items: any[]; start: num
         <dl className="surface-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-xl p-3 text-xs">
           <dt className="muted">وقت النشر</dt><dd>{fmtTime(post.publish_at)}</dd>
           <dt className="muted">الحالة</dt><dd><StatusChip s={post.status} /></dd>
-          <dt className="muted">الحملة</dt><dd>{post.campaign_name ?? "بدون حملة"}</dd>
+          <dt className="muted">الأتمتة</dt><dd>{post.campaign_name ?? "بدون أتمتة"}</dd>
         </dl>
         {post.kind !== "STORY" && (
           <div>
@@ -664,10 +664,10 @@ function ScheduledCampaigns() {
   const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
   const scheduled = (campaigns ?? []).filter((c) => c.schedule_start || c.schedule_end);
   return (
-    <Card title="الحملات المجدولة" action={<Link to="/campaigns/new" className="btn btn-ghost min-h-9 text-xs"><Icon name="plus" size={15} />حملة جديدة</Link>}>
-      <p className="muted mb-3 text-sm">حدد بداية ونهاية أي حملة من محرر الحملة ← خطوة «الجدول والأولوية والتكرار». الحملة ترد فقط داخل الفترة، والرسائل تلتزم بنوافذ Meta وقت التنفيذ.</p>
+    <Card title="الأتمتة المجدولة" action={<Link to="/campaigns/new" className="btn btn-ghost min-h-9 text-xs"><Icon name="plus" size={15} />أتمتة جديدة</Link>}>
+      <p className="muted mb-3 text-sm">حدد بداية ونهاية أي أتمتة من محرر الأتمتة ← خطوة «الجدول والأولوية والتكرار». الأتمتة ترد فقط داخل الفترة، والرسائل تلتزم بنوافذ Meta وقت التنفيذ.</p>
       {!scheduled.length ? (
-        <p className="muted py-4 text-center text-sm">ما فيه حملات بموعد محدد. الحملات بدون موعد تشتغل طول ما هي «نشطة».</p>
+        <p className="muted py-4 text-center text-sm">ما فيه أتمتة بموعد محدد. الأتمتة بدون موعد تشتغل طول ما هي «نشطة».</p>
       ) : (
         <div className="divide-y divide-[var(--border)]">
           {scheduled.map((c) => {

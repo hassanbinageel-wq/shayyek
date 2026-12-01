@@ -246,7 +246,7 @@ describe("scheduled publishing", () => {
     await call("/api/auth/setup", {}, "POST", { setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" });
     const OWNER = await login("admin", "a-very-strong-password");
     const created = await call("/api/campaigns", OWNER, "POST", {
-      name: "حملة المنشور", type: "comment", scope: "selected", media_ids: [], for_scheduled_post: id,
+      name: "أتمتة المنشور", type: "comment", scope: "selected", media_ids: [], for_scheduled_post: id,
       keywords: [{ keyword: "سعر", kind: "include", match_type: "contains" }], final_text: "السعر في الرابط https://example.com/p",
     });
     expect(created.status).toBe(200);

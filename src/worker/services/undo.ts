@@ -155,7 +155,7 @@ const CAMPAIGN_KEEP = new Set(["id", "status", "activated_at", "created_at", "de
 async function restoreCampaignContent(db: D1Database, snap: CampaignSnapshot, now: number) {
   const id = Number(snap.row.id);
   const exists = await first(db, "SELECT id FROM campaigns WHERE id = ?", id);
-  if (!exists) throw new UndoError("gone", "الحملة لم تعد موجودة");
+  if (!exists) throw new UndoError("gone", "الأتمتة لم تعد موجودة");
   const cols = Object.keys(snap.row).filter((k) => COL.test(k) && !CAMPAIGN_KEEP.has(k) && k !== "updated_at");
   await db.batch([
     db.prepare(`UPDATE campaigns SET ${cols.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...cols.map((k) => snap.row[k] ?? null), now, id),

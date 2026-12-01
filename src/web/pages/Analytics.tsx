@@ -65,7 +65,7 @@ export function AnalyticsPage() {
     <div className="space-y-5">
       <PageHeader
         title="التحليلات"
-        subtitle="أداء حملاتك ومنشوراتك من البيانات اللي سجّلها النظام فعليًا. إحصاءات إنستقرام نفسها (المشاهدات والوصول والإعجابات) تحتاج صلاحية إضافية."
+        subtitle="أداء أتمتتك ومنشوراتك من البيانات اللي سجّلها النظام فعليًا. إحصاءات إنستقرام نفسها (المشاهدات والوصول والإعجابات) تحتاج صلاحية إضافية."
         actions={<div className="flex gap-2"><Link to="/report" className="btn btn-ghost"><Icon name="cal" size={17} />التقرير الأسبوعي</Link><button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button></div>}
       />
 
@@ -78,8 +78,8 @@ export function AnalyticsPage() {
               <button key={k} type="button" aria-pressed={period === k} className={`text-center ${period === k ? "on" : ""}`} onClick={() => setPeriod(k)}>{l}</button>
             ))}
           </div>
-          <select className="input !w-auto max-w-full" aria-label="الحملة" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
-            <option value="">كل الحملات</option>
+          <select className="input !w-auto max-w-full" aria-label="الأتمتة" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+            <option value="">كل الأتمتة</option>
             {(data?.campaigns ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <select className="input !w-auto max-w-full" aria-label="المنشور" value={media} onChange={(e) => setMedia(e.target.value)}>
@@ -114,9 +114,9 @@ export function AnalyticsPage() {
           {/* KPIs */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="تعليقات وتفاعلات" value={fmt(o.events.total)} hint={`من ${fmt(o.events.people)} حساب مختلف`} icon={<Icon name="msg" size={18} />} info="عدد الأحداث (كل تعليق أو رد ستوري أو منشن مرة). الرقم الصغير تحته هو عدد الحسابات المختلفة اللي سوّتها — الشخص اللي علّق 3 مرات ينحسب حساب واحد. ردودك أنت ما تنحسب." />
-            <Stat label="دخلوا مسار الحملة" value={fmt(o.flows.people)} hint={`${fmt(o.flows.total)} مسار`} accent="sky" icon={<Icon name="users" size={18} />} info="عدد الأشخاص المختلفين اللي بدأ لهم النظام مسار أتمتة (طابق تعليقهم حملة). المسار قد يتكرر لنفس الشخص في حملات مختلفة." />
+            <Stat label="دخلوا مسار الأتمتة" value={fmt(o.flows.people)} hint={`${fmt(o.flows.total)} مسار`} accent="sky" icon={<Icon name="users" size={18} />} info="عدد الأشخاص المختلفين اللي بدأ لهم النظام مسار أتمتة (طابق تعليقهم أتمتة). المسار قد يتكرر لنفس الشخص في أتمتة مختلفة." />
             <Stat label="استلموا المحتوى" value={fmt(o.delivered_people)} hint={`${pct(o.delivered_people, o.flows.people)} ممن دخلوا`} accent="green" tone="good" icon={<Icon name="check" size={18} />} info="أشخاص مختلفون وصلتهم الرسالة الأخيرة (الرابط أو المحتوى) خلال الفترة." />
-            <Stat label="نقرات على الرابط" value={fmt(o.clicks.total)} hint={`من ${fmt(o.clicks.people)} شخص`} accent="orange" icon={<Icon name="click" size={18} />} info="عدد مرات الضغط على رابط الحملة المتتبَّع (مع المكرر)، والرقم تحته عدد الأشخاص المختلفين. معاينات الروابط الآلية ما تنحسب. السجل التفصيلي للنقرات بدأ من هذا الإصدار." />
+            <Stat label="نقرات على الرابط" value={fmt(o.clicks.total)} hint={`من ${fmt(o.clicks.people)} شخص`} accent="orange" icon={<Icon name="click" size={18} />} info="عدد مرات الضغط على رابط الأتمتة المتتبَّع (مع المكرر)، والرقم تحته عدد الأشخاص المختلفين. معاينات الروابط الآلية ما تنحسب. السجل التفصيلي للنقرات بدأ من هذا الإصدار." />
           </div>
 
           <Card title="الرسائل الخاصة">
@@ -150,22 +150,22 @@ export function AnalyticsPage() {
 
           {/* Campaigns */}
           <Card
-            title="الحملات"
+            title="الأتمتة"
             action={
               <button className="btn btn-ghost text-sm" disabled={!data.campaigns.length} onClick={() =>
                 download(`campaigns-${new Date(range.from).toISOString().slice(0, 10)}_${new Date(range.to).toISOString().slice(0, 10)}.csv`,
-                  ["الحملة", "الفترة", "تعليقات طابقت (أحداث)", "دخلوا المسار (أشخاص)", "استلموا المحتوى (أشخاص)", "رسائل نجحت", "رسائل فشلت", "نقرات (مرات)", "ضغطوا الرابط (أشخاص)"],
-                  data.campaigns.map((c: any) => ({ "الحملة": c.name, "الفترة": periodLabel, "تعليقات طابقت (أحداث)": c.matched_events, "دخلوا المسار (أشخاص)": c.people, "استلموا المحتوى (أشخاص)": c.delivered, "رسائل نجحت": c.messages_ok, "رسائل فشلت": c.messages_failed, "نقرات (مرات)": c.clicks, "ضغطوا الرابط (أشخاص)": c.click_people })))
+                  ["الأتمتة", "الفترة", "تعليقات طابقت (أحداث)", "دخلوا المسار (أشخاص)", "استلموا المحتوى (أشخاص)", "رسائل نجحت", "رسائل فشلت", "نقرات (مرات)", "ضغطوا الرابط (أشخاص)"],
+                  data.campaigns.map((c: any) => ({ "الأتمتة": c.name, "الفترة": periodLabel, "تعليقات طابقت (أحداث)": c.matched_events, "دخلوا المسار (أشخاص)": c.people, "استلموا المحتوى (أشخاص)": c.delivered, "رسائل نجحت": c.messages_ok, "رسائل فشلت": c.messages_failed, "نقرات (مرات)": c.clicks, "ضغطوا الرابط (أشخاص)": c.click_people })))
               }>⬇️ CSV</button>
             }
           >
             {!data.campaigns.length ? (
-              <p className="muted py-4 text-center text-sm">لا توجد حملات بنشاط في هذه الفترة.</p>
+              <p className="muted py-4 text-center text-sm">لا توجد أتمتة بنشاط في هذه الفترة.</p>
             ) : (
               <div className="-mx-4 overflow-x-auto sm:-mx-5">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead><tr className="muted bg-[var(--surface-2)] text-right text-xs">
-                    <th className="px-4 py-2.5 font-semibold">الحملة</th><th className="px-3 py-2.5 font-semibold">تعليقات طابقت</th><th className="px-3 py-2.5 font-semibold">دخلوا المسار</th>
+                    <th className="px-4 py-2.5 font-semibold">الأتمتة</th><th className="px-3 py-2.5 font-semibold">تعليقات طابقت</th><th className="px-3 py-2.5 font-semibold">دخلوا المسار</th>
                     <th className="px-3 py-2.5 font-semibold">استلموا</th><th className="px-3 py-2.5 font-semibold">رسائل نجحت / فشلت</th><th className="px-3 py-2.5 font-semibold">نقرات</th><th className="px-3 py-2.5" />
                   </tr></thead>
                   <tbody>
@@ -192,8 +192,8 @@ export function AnalyticsPage() {
             action={
               <button className="btn btn-ghost text-sm" disabled={!data.posts.length} onClick={() =>
                 download(`posts-${new Date(range.from).toISOString().slice(0, 10)}_${new Date(range.to).toISOString().slice(0, 10)}.csv`,
-                  ["المنشور", "النوع", "تاريخ النشر", "الرابط", "الحملات", "الفترة", "تعليقات (أحداث)", "حسابات علّقت", "دخلوا المسار (أشخاص)", "استلموا المحتوى", "نقرات"],
-                  data.posts.map((p: any) => ({ "المنشور": p.caption ?? p.media_id, "النوع": TYPE_LABEL[p.content_type] ?? "", "تاريخ النشر": p.posted_at ? fmtDate(p.posted_at) : "", "الرابط": p.permalink ?? "", "الحملات": p.campaigns.map((c: any) => c.name).join(" | "), "الفترة": periodLabel, "تعليقات (أحداث)": p.comments, "حسابات علّقت": p.commenters, "دخلوا المسار (أشخاص)": p.people, "استلموا المحتوى": p.delivered, "نقرات": p.clicks })))
+                  ["المنشور", "النوع", "تاريخ النشر", "الرابط", "الأتمتة", "الفترة", "تعليقات (أحداث)", "حسابات علّقت", "دخلوا المسار (أشخاص)", "استلموا المحتوى", "نقرات"],
+                  data.posts.map((p: any) => ({ "المنشور": p.caption ?? p.media_id, "النوع": TYPE_LABEL[p.content_type] ?? "", "تاريخ النشر": p.posted_at ? fmtDate(p.posted_at) : "", "الرابط": p.permalink ?? "", "الأتمتة": p.campaigns.map((c: any) => c.name).join(" | "), "الفترة": periodLabel, "تعليقات (أحداث)": p.comments, "حسابات علّقت": p.commenters, "دخلوا المسار (أشخاص)": p.people, "استلموا المحتوى": p.delivered, "نقرات": p.clicks })))
               }>⬇️ CSV</button>
             }
           >
@@ -214,8 +214,8 @@ export function AnalyticsPage() {
                         {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer" className="text-violet-600 underline dark:text-violet-300">فتح في إنستقرام ↗</a>}
                       </div>
                       <div className="mt-1 text-xs">
-                        {p.campaigns.length ? <>الحملات: {p.campaigns.map((c: any) => c.name).join("، ")}</> : <span className="muted">غير مرتبط بحملة محددة</span>}
-                        {p.campaigns.length > 1 && <span className="muted"> · المنشور مشترك بين حملات: التعليقات أدناه للمنشور كله، ونتائج الأتمتة مقسومة على أحداث كل حملة</span>}
+                        {p.campaigns.length ? <>الأتمتة: {p.campaigns.map((c: any) => c.name).join("، ")}</> : <span className="muted">غير مرتبط بأتمتة محددة</span>}
+                        {p.campaigns.length > 1 && <span className="muted"> · المنشور مشترك بين أكثر من أتمتة: التعليقات أدناه للمنشور كله، ونتائج الأتمتة مقسومة على أحداث كل أتمتة</span>}
                       </div>
                     </div>
                     <div className="grid w-full grid-cols-5 gap-1.5 text-center sm:w-auto">
@@ -340,7 +340,7 @@ function InstagramMetricsCard({ ig, onChanged, periodLabel }: { ig: any; onChang
   const tiles: Array<[string, string, string]> = [
     ["المشاهدات", "views", "مجموع مشاهدات المنشورات اللي نُشرت في الفترة (قيمة تراكمية من يوم النشر حسب آخر قراءة). المشاهدة الواحدة ممكن تتكرر من نفس الشخص."],
     ["الإعجابات", "likes", "مجموع الإعجابات على منشورات الفترة حسب آخر قراءة."],
-    ["التعليقات", "comments", "عدد التعليقات حسب إنستقرام (يشمل اللي ما مرّت على حملاتك)."],
+    ["التعليقات", "comments", "عدد التعليقات حسب إنستقرام (يشمل اللي ما مرّت على أتمتتك)."],
     ["المشاركات", "shares", "عدد مرات مشاركة المنشورات."],
     ["الحفظ", "saved", "عدد مرات حفظ المنشورات."],
   ];
@@ -510,7 +510,7 @@ function AudienceCard({ ig }: { ig: any }) {
   return (
     <Card title="جمهور المتابعين (العمر، الجنس، الدول)" action={!ig?.granted ? <StatusPill kind="permission" /> : undefined}>
       <p className="muted mb-3 text-sm">
-        من إنستقرام <b>على مستوى الحساب كله</b> (متابعوك، مو حملة محددة)، ويشترط 100 متابع أو أكثر، وMeta تعطي أعلى المجموعات فقط — فالنسب من اللي رجّعته Meta، مو من كل المتابعين. ما نستنتج الجنس أو العمر من الاسم أو الصورة. تتحدث مرة أسبوعيًا.
+        من إنستقرام <b>على مستوى الحساب كله</b> (متابعوك، مو أتمتة محددة)، ويشترط 100 متابع أو أكثر، وMeta تعطي أعلى المجموعات فقط — فالنسب من اللي رجّعته Meta، مو من كل المتابعين. ما نستنتج الجنس أو العمر من الاسم أو الصورة. تتحدث مرة أسبوعيًا.
       </p>
       {!ig?.granted ? <p className="muted text-sm">تظهر بعد تفعيل صلاحية الإحصاءات.</p> : !d ? <p className="muted text-sm">ما وصلت بيانات بعد — يا إن الحساب أقل من 100 متابع، يا إن أول قراءة لسا ما صارت.</p> : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-3">
@@ -573,7 +573,7 @@ function Devices({ d }: { d: Record<string, { clicks: number; people: number }> 
   const rows: Array<[string, string, string]> = [["android", "Android", "#10b981"], ["ios", "iOS", "#0ea5e9"], ["other", "أخرى (كمبيوتر…)", "#a78bfa"], ["unknown", "غير معروف", "#9ca3af"]];
   const total = rows.reduce((a, [k]) => a + d[k].clicks, 0);
   return (
-    <Card title="أجهزة زوار رابط الحملة" action={<InfoDot text="تقدير من معلومات المتصفح عند الضغط على رابط الحملة فقط. ما يمثل أجهزة كل مشاهدي المنشور — إنستقرام ما يوفر هذا للمنشورات العادية." />}>
+    <Card title="أجهزة زوار رابط الأتمتة" action={<InfoDot text="تقدير من معلومات المتصفح عند الضغط على رابط الأتمتة فقط. ما يمثل أجهزة كل مشاهدي المنشور — إنستقرام ما يوفر هذا للمنشورات العادية." />}>
       {!total ? (
         <p className="muted py-6 text-center text-sm">ما فيه نقرات مسجّلة في هذه الفترة.</p>
       ) : (
@@ -612,9 +612,9 @@ function FollowCard({ f }: { f: any }) {
         <p className="muted py-4 text-center text-sm">ما فيه مشاركون في هذه الفترة.</p>
       ) : (
         <div className="space-y-4">
-          <Bar title="وقت المشاركة (أول تحقق ناجح في الحملة)" v={f.at_participation} />
+          <Bar title="وقت المشاركة (أول تحقق ناجح في الأتمتة)" v={f.at_participation} />
           <Bar title="آخر حالة تم التحقق منها" v={f.latest} />
-          <p className="muted text-xs">النسب من {fmt(f.people)} شخص دخلوا مسار حملة في الفترة.</p>
+          <p className="muted text-xs">النسب من {fmt(f.people)} شخص دخلوا مسار أتمتة في الفترة.</p>
         </div>
       )}
     </Card>
@@ -643,8 +643,8 @@ function RetentionCard({ r, recheck, onChanged, periodLabel }: { r: any; recheck
       title="الاحتفاظ بالمتابعين"
       action={
         <button className="btn btn-ghost text-sm" disabled={!r.items.length} onClick={() =>
-          download("retention.csv", ["الحساب", "الحملة", "وقت استلام المحتوى", "الحالة وقت الاستلام", "آخر حالة", "وقت آخر تحقق", "الفترة"],
-            r.items.map((i: any) => ({ "الحساب": i.username ?? "", "الحملة": i.campaign, "وقت استلام المحتوى": fmtTime(i.delivered_at), "الحالة وقت الاستلام": "يتابع", "آخر حالة": label[i.last_status], "وقت آخر تحقق": i.last_checked_at ? fmtTime(i.last_checked_at) : "", "الفترة": periodLabel })))
+          download("retention.csv", ["الحساب", "الأتمتة", "وقت استلام المحتوى", "الحالة وقت الاستلام", "آخر حالة", "وقت آخر تحقق", "الفترة"],
+            r.items.map((i: any) => ({ "الحساب": i.username ?? "", "الأتمتة": i.campaign, "وقت استلام المحتوى": fmtTime(i.delivered_at), "الحالة وقت الاستلام": "يتابع", "آخر حالة": label[i.last_status], "وقت آخر تحقق": i.last_checked_at ? fmtTime(i.last_checked_at) : "", "الفترة": periodLabel })))
         }>⬇️ CSV</button>
       }
     >
@@ -660,7 +660,7 @@ function RetentionCard({ r, recheck, onChanged, periodLabel }: { r: any; recheck
       </div>
       {r.rechecked > 0 && <p className="mt-2 text-sm">نسبة الاحتفاظ: <b>{pct(r.still_following, r.rechecked)}</b> من {fmt(r.rechecked)} شخص أمكن إعادة التحقق منهم (و{fmt(r.unknown)} غير معروف).</p>}
       <div className="mt-4 rounded-2xl border border-[var(--border)] p-3">
-        <Toggle checked={recheck.enabled} onChange={save} label="إعادة التحقق التلقائي من المتابعة" description={recheck.enabled ? `يعمل — كل ${recheck.days} أيام لكل شخص، 3 أشخاص بالساعة كحد أقصى.` : "متوقف (الافتراضي). بدونه تعتمد الأرقام على التحققات اللي صارت أثناء الحملات فقط."} />
+        <Toggle checked={recheck.enabled} onChange={save} label="إعادة التحقق التلقائي من المتابعة" description={recheck.enabled ? `يعمل — كل ${recheck.days} أيام لكل شخص، 3 أشخاص بالساعة كحد أقصى.` : "متوقف (الافتراضي). بدونه تعتمد الأرقام على التحققات اللي صارت أثناء الأتمتة فقط."} />
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <span className="muted">أعد التحقق كل</span>
           <input className="input !w-20 text-center" type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.min(90, Math.max(1, Number(e.target.value) || 7)))} aria-label="عدد الأيام بين كل تحقق" />
@@ -672,7 +672,7 @@ function RetentionCard({ r, recheck, onChanged, periodLabel }: { r: any; recheck
         <div className="-mx-4 mt-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[620px] text-sm">
             <thead><tr className="muted bg-[var(--surface-2)] text-right text-xs">
-              <th className="px-4 py-2 font-semibold">الحساب</th><th className="px-3 py-2 font-semibold">الحملة</th><th className="px-3 py-2 font-semibold">استلم المحتوى</th>
+              <th className="px-4 py-2 font-semibold">الحساب</th><th className="px-3 py-2 font-semibold">الأتمتة</th><th className="px-3 py-2 font-semibold">استلم المحتوى</th>
               <th className="px-3 py-2 font-semibold">وقت الاستلام</th><th className="px-3 py-2 font-semibold">آخر حالة</th><th className="px-3 py-2 font-semibold">آخر تحقق</th>
             </tr></thead>
             <tbody>

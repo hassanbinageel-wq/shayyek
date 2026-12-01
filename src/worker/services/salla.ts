@@ -482,7 +482,7 @@ export async function applyStockChange(env: Env, store: { id: number; tenant_id:
       }
     }
     await audit(env.DB, store.tenant_id, "system", "store.out_of_stock", productId, { campaigns: camps.map((c) => c.id) });
-    await notify(env, store.tenant_id, "stock", `📦 نفد من المخزون: ${name}\nحملات تروّج له:\n${lines.join("\n")}`);
+    await notify(env, store.tenant_id, "stock", `📦 نفد من المخزون: ${name}\nأتمتة تروّج له:\n${lines.join("\n")}`);
     return;
   }
   // Back in stock.

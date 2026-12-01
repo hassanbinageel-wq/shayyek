@@ -44,7 +44,7 @@ function CopyToReelModal({ c, onClose, onDone }: { c: any; onClose: () => void; 
     setBusy(true);
     try {
       const r = await api(`/api/campaigns/${c.id}/duplicate`, { body: { media_ids: picked, name: name.trim() || undefined, activate: true } });
-      toast("تم إنشاء الحملة وتفعيلها على الريل الجديد ✅");
+      toast("تم إنشاء الأتمتة وتفعيلها على الريل الجديد ✅");
       onDone();
       navigate(`/campaigns/${r.id}`);
     } catch (e: any) {
@@ -54,9 +54,9 @@ function CopyToReelModal({ c, onClose, onDone }: { c: any; onClose: () => void; 
     }
   };
   return (
-    <Modal open onClose={onClose} title="🎬 نسخ الحملة لريل جديد">
-      <p className="muted mb-3 text-sm">نفس الكلمات والرسائل والإعدادات، على المنشورات التي تختارها هنا، وتُفعَّل مباشرة. الحملة الأصلية تبقى كما هي.</p>
-      <label className="mb-1 block text-sm font-semibold">اسم الحملة الجديدة</label>
+    <Modal open onClose={onClose} title="🎬 نسخ الأتمتة لريل جديد">
+      <p className="muted mb-3 text-sm">نفس الكلمات والرسائل والإعدادات، على المنشورات التي تختارها هنا، وتُفعَّل مباشرة. الأتمتة الأصلية تبقى كما هي.</p>
+      <label className="mb-1 block text-sm font-semibold">اسم الأتمتة الجديدة</label>
       <input className="input mb-3" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <button className="btn btn-ghost text-sm" disabled={busy} onClick={refresh}>🔄 جلب أحدث المنشورات</button>
@@ -107,7 +107,7 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
   const item = "block w-full px-4 py-2.5 text-right text-sm hover:bg-[var(--surface-2)]";
   return (
     <div className="relative" ref={ref}>
-      <button className="btn btn-ghost min-h-9 px-2.5" aria-label="خيارات الحملة" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}><Icon name="more" size={18} /></button>
+      <button className="btn btn-ghost min-h-9 px-2.5" aria-label="خيارات الأتمتة" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}><Icon name="more" size={18} /></button>
       {open && (
         <div role="menu" className="card absolute bottom-9 left-0 z-20 w-44 overflow-hidden p-0 shadow-xl" onClick={(e) => e.stopPropagation()}>
           <button role="menuitem" className={item} onClick={() => navigate(`/campaigns/${c.id}/stats`)}>📊 الإحصائيات</button>
@@ -119,7 +119,7 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
           )}
           {c.type === "comment" && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
           <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
-          <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الحملة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الحملة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
+          <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الأتمتة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الأتمتة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
         </div>
       )}
     </div>
@@ -177,10 +177,10 @@ export function CampaignsPage() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <div>
-            <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الحملات</h1>
-            {data && <p className="muted mt-1 text-sm">{data.length} حملة · {data.filter((c) => c.status === "active").length} نشطة</p>}
+            <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الأتمتة</h1>
+            {data && <p className="muted mt-1 text-sm">{data.length} أتمتة · {data.filter((c) => c.status === "active").length} نشطة</p>}
           </div>
-          <label className="hidden items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 sm:flex" title="حجم بطاقات الحملات">
+          <label className="hidden items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 sm:flex" title="حجم بطاقات الأتمتة">
             <Icon name="grid" size={15} className="muted" />
             <input
               type="range"
@@ -189,13 +189,13 @@ export function CampaignsPage() {
               step={10}
               value={size}
               onChange={(e) => changeSize(Number(e.target.value))}
-              aria-label="حجم بطاقات الحملات"
+              aria-label="حجم بطاقات الأتمتة"
               className="size-range w-28 sm:w-36"
             />
             <Icon name="image" size={19} className="muted" />
           </label>
         </div>
-        <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />حملة جديدة</Link>
+        <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />أتمتة جديدة</Link>
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
@@ -221,7 +221,7 @@ export function CampaignsPage() {
         <div className="grid max-w-md">
           <Link to="/campaigns/new" className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
             <span className="grad flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/30"><Icon name="plus" size={26} /></span>
-            <b className="font-display mt-2 text-base">لا توجد حملات — أنشئ أول حملة</b>
+            <b className="font-display mt-2 text-base">لا توجد أتمتة — أنشئ أول أتمتة</b>
             <span className="muted text-xs">ابدأ واختبرها في المحاكاة قبل التفعيل</span>
           </Link>
         </div>

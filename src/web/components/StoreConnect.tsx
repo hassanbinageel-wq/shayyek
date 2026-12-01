@@ -35,7 +35,7 @@ export function StoreConnect() {
   const active = salla?.status === "active";
   return (
     <Card title={<span className="flex items-center gap-2"><span className="grad grid size-6 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white" aria-hidden>2</span>ربط المتجر <span className="muted text-xs font-normal">(اختياري)</span></span>} action={salla ? <Link to="/store" className="btn btn-ghost min-h-9 text-xs"><Icon name="chart" size={15} />تحليل المتجر</Link> : undefined}>
-      <p className="muted mb-4 text-sm">بعد ربط إنستقرام، اربط متجرك عشان تعرف كم طلب ومبيعات وربح جابت كل حملة ومنشور. الربط رسمي من المنصة بصلاحيات <b>قراءة فقط</b> (الطلبات والمنتجات)، وما نحفظ بيانات المشترين الشخصية.</p>
+      <p className="muted mb-4 text-sm">بعد ربط إنستقرام، اربط متجرك عشان تعرف كم طلب ومبيعات وربح جابت كل أتمتة ومنشور. الربط رسمي من المنصة بصلاحيات <b>قراءة فقط</b> (الطلبات والمنتجات)، وما نحفظ بيانات المشترين الشخصية.</p>
       {!data.plan && <Alert tone="warn">باقتك لا تشمل ربط المتجر{PLAY_BUILD ? "." : " — رقِّ باقتك من صفحة «اشتراكي»."}</Alert>}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {/* Salla */}
@@ -97,7 +97,7 @@ export function StoreConnect() {
             </div>
             <span className="chip bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300">قريبًا</span>
           </header>
-          <p className="muted mt-3 text-xs leading-relaxed">ربط متاجر زد بنفس الطريقة: موافقة رسمية، قراءة فقط، وتحليل الطلبات والربح لكل حملة.</p>
+          <p className="muted mt-3 text-xs leading-relaxed">ربط متاجر زد بنفس الطريقة: موافقة رسمية، قراءة فقط، وتحليل الطلبات والربح لكل أتمتة.</p>
           <button className="btn btn-ghost mt-3 w-full" disabled>ربط متجر زد (قريبًا)</button>
         </section>
 
@@ -111,7 +111,7 @@ export function StoreConnect() {
             </div>
             <span className="chip bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300">قريبًا</span>
           </header>
-          <p className="muted mt-3 text-xs leading-relaxed">ربط متاجر دن ستور بنفس الطريقة: موافقة رسمية، قراءة فقط، وتحليل الطلبات والربح لكل حملة.</p>
+          <p className="muted mt-3 text-xs leading-relaxed">ربط متاجر دن ستور بنفس الطريقة: موافقة رسمية، قراءة فقط، وتحليل الطلبات والربح لكل أتمتة.</p>
           <button className="btn btn-ghost mt-3 w-full" disabled>ربط دن ستور (قريبًا)</button>
         </section>
       </div>

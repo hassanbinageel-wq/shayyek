@@ -37,7 +37,7 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
   const db = env.DB;
   const now = Date.now();
   if (input.campaign_id && !(await first(db, "SELECT 1 FROM campaigns WHERE id = ? AND tenant_id = ?", input.campaign_id, tenantId))) {
-    return { ok: false, error: "الحملة غير موجودة" };
+    return { ok: false, error: "الأتمتة غير موجودة" };
   }
   const accountId = await ensureDemoAccount(db, tenantId);
   // Per account: the demo Meta client finds the test person by this id, so two accounts that both test with

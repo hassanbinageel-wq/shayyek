@@ -41,7 +41,7 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
   it("support: a customer writes, the owner is told and replies; nobody else can read it", async () => {
     const a = await register("shop_a");
     const b = await register("shop_b");
-    const t = await call("/api/support", a.h, "POST", { subject: "الحملة ما ترد", body: "جربت أعلق وما وصلني شي" });
+    const t = await call("/api/support", a.h, "POST", { subject: "الأتمتة ما ترد", body: "جربت أعلق وما وصلني شي" });
     expect(t.status).toBe(200);
     const ownerNote = (await call("/api/app-notifications", OWNER)).body.items[0];
     expect(ownerNote).toMatchObject({ kind: "support", link: `/owner-support?thread=${t.body.id}` });
@@ -52,7 +52,7 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
     expect((await call("/api/support", b.h)).body).toEqual([]);
     expect((await call("/api/owner/support", b.h)).status).toBe(403);
     // the owner sees it and replies; the customer is told (with a link to the conversation)
-    expect((await call("/api/owner/support", OWNER)).body[0]).toMatchObject({ subject: "الحملة ما ترد", tenant_name: "متجر shop_a", unread: 1 });
+    expect((await call("/api/owner/support", OWNER)).body[0]).toMatchObject({ subject: "الأتمتة ما ترد", tenant_name: "متجر shop_a", unread: 1 });
     await call(`/api/owner/support/${t.body.id}/reply`, OWNER, "POST", { body: "تم الإصلاح ✅", close: true });
     const note = (await call("/api/app-notifications", a.h)).body.items.find((n: any) => n.kind === "support_reply");
     expect(note.link).toBe(`/support?thread=${t.body.id}`);
@@ -100,7 +100,7 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
     const h = (await call("/api/owner/health", OWNER)).body.customers;
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({ id: a.tid, risk: "high" });
-    expect(h[0].reasons).toEqual(expect.arrayContaining(["إنستقرام غير مربوط", "ما عنده حملة شغّالة"]));
+    expect(h[0].reasons).toEqual(expect.arrayContaining(["إنستقرام غير مربوط", "ما عنده أتمتة شغّالة"]));
     expect((await call("/api/owner/health", a.h)).status).toBe(403);
   });
 

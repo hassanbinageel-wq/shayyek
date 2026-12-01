@@ -32,7 +32,7 @@ export function StaffPage() {
         <Alert tone="info">إضافة الموظفين متاحة في الباقات الأعلى — <a href="#/subscription" className="font-bold underline">شوف الباقات من «اشتراكي»</a>.</Alert>
       )}
       {!data.staff.length ? (
-        <Empty title="ما فيه موظفين بعد">مثلًا: موظف يرد على الرسائل بس، أو مسوّق يجهّز الحملات والجدولة.</Empty>
+        <Empty title="ما فيه موظفين بعد">مثلًا: موظف يرد على الرسائل بس، أو مسوّق يجهّز الأتمتة والجدولة.</Empty>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {data.staff.map((s) => (

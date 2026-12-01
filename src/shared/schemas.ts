@@ -104,7 +104,7 @@ export const campaignInputSchema = z
       ctx.addIssue({ code: "custom", path: ["final_text"], message: "حدد المحتوى النهائي (نص أو رابط)" });
     }
     if (c.type !== "comment" && c.public_reply_enabled) {
-      ctx.addIssue({ code: "custom", path: ["public_reply_enabled"], message: "الرد العام متاح لحملات التعليقات فقط" });
+      ctx.addIssue({ code: "custom", path: ["public_reply_enabled"], message: "الرد العام متاح لأتمتة التعليقات فقط" });
     }
     if (c.schedule_start && c.schedule_end && c.schedule_end <= c.schedule_start) {
       ctx.addIssue({ code: "custom", path: ["schedule_end"], message: "نهاية الجدول يجب أن تكون بعد البداية" });

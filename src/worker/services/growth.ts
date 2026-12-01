@@ -276,7 +276,7 @@ export function weeklyText(r: Awaited<ReturnType<typeof weeklyReport>>, link?: s
     "آخر 7 أيام مقارنة بالأسبوع اللي قبله",
     "",
     `💬 تعليقات: ${num(a.comments.now)}${change(a.comments.now, a.comments.prev)}`,
-    `👥 تفاعلوا مع حملاتك: ${num(a.people.now)}${change(a.people.now, a.people.prev)}`,
+    `👥 تفاعلوا مع أتمتتك: ${num(a.people.now)}${change(a.people.now, a.people.prev)}`,
     `✅ وصلهم المحتوى: ${num(a.delivered.now)}${change(a.delivered.now, a.delivered.prev)}`,
     `🔗 ضغطوا الرابط: ${num(a.clicked.now)}${change(a.clicked.now, a.clicked.prev)}`,
   ];
@@ -284,10 +284,10 @@ export function weeklyText(r: Awaited<ReturnType<typeof weeklyReport>>, link?: s
     const cur = r.store.currency === "SAR" ? "ر.س" : r.store.currency;
     lines.push("", "🛍️ المتجر:", `• الطلبات: ${num(r.store.orders.now)}${change(r.store.orders.now, r.store.orders.prev)}`, `• المبيعات: ${num(r.store.revenue.now)} ${cur}${change(r.store.revenue.now, r.store.revenue.prev)}`);
     if (r.store.profit.now !== null) lines.push(`• الربح التقديري: ${num(r.store.profit.now)} ${cur}`);
-    lines.push(`• من حملاتك (بالكود): ${num(r.store.from_campaigns)} ${cur}`);
-    if (r.store.best_campaign) lines.push(`🏆 أكثر حملة بيعًا: ${r.store.best_campaign.name} — ${r.store.best_campaign.orders} طلب`);
+    lines.push(`• من أتمتتك (بالكود): ${num(r.store.from_campaigns)} ${cur}`);
+    if (r.store.best_campaign) lines.push(`🏆 أكثر أتمتة بيعًا: ${r.store.best_campaign.name} — ${r.store.best_campaign.orders} طلب`);
   }
-  if (r.top_campaign) lines.push("", `⭐ أنشط حملة: ${r.top_campaign.name} — ${r.top_campaign.people} شخص`);
+  if (r.top_campaign) lines.push("", `⭐ أنشط أتمتة: ${r.top_campaign.name} — ${r.top_campaign.people} شخص`);
   if (r.top_post) {
     const p = r.top_post;
     lines.push(`📌 أفضل منشور: ${(p.caption ?? "بدون وصف").replace(/\s+/g, " ").slice(0, 60)}${p.orders ? ` — ${p.orders} طلب` : ` — ${p.people} تفاعل`}`);

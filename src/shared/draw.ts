@@ -50,7 +50,7 @@ export const EXCLUDE_LABELS: Record<ExcludeReason, string> = {
   missing_keyword: "لا يحتوي الكلمة المطلوبة",
   own_account: "حسابك",
   excluded_manually: "حساب مستبعد يدويًا",
-  previous_winner: "فاز في سحب سابق بنفس الحملة",
+  previous_winner: "فاز في سحب سابق بنفس الأتمتة",
   unknown_author: "هوية الكاتب غير متاحة",
 };
 

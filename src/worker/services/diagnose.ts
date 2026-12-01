@@ -85,19 +85,19 @@ export async function diagnoseTenant(db: D1Database, tenantId: number, appVersio
     tenantId,
   );
   const active = campaigns.filter((c) => c.status === "active");
-  if (!active.length) add("الحملات", campaigns.length ? "warn" : "bad", campaigns.length ? "كل حملاته موقفة" : "ما عنده أي حملة شغّالة", "يفعّل حملة أو يسوي حملة جديدة.");
-  else add("الحملات", "ok", `${active.length} حملة شغّالة`);
+  if (!active.length) add("الأتمتة", campaigns.length ? "warn" : "bad", campaigns.length ? "كل أتمتته موقفة" : "ما عنده أي أتمتة شغّالة", "يفعّل أتمتة أو يسوي أتمتة جديدة.");
+  else add("الأتمتة", "ok", `${active.length} أتمتة شغّالة`);
   for (const c of campaigns) {
     const nm = `«${c.name}» (#${c.id})`;
-    if (c.stock_paused) add("الحملات", "warn", `${nm}: موقفة تلقائيًا لأن المنتج نفد`);
+    if (c.stock_paused) add("الأتمتة", "warn", `${nm}: موقفة تلقائيًا لأن المنتج نفد`);
     if (c.status !== "active") continue;
     // A campaign without account_id serves every account of its tenant (the engine picks campaigns by tenant).
-    if (c.account_id ? !liveIds.includes(c.account_id) : !liveIds.length) add("الحملات", "bad", `${nm}: غير مربوطة بحساب إنستقرام متصل`, "يعدّل الحملة ويختار الحساب.");
-    if (c.type === "comment" && c.scope === "selected" && !c.media) add("الحملات", "bad", `${nm}: مخصصة لمنشورات محددة بس ما اختار أي منشور`, "يعدّل الحملة ويختار المنشور، أو يخليها على كل المنشورات.");
-    if (!c.match_all && !c.includes && c.type !== "story_mention") add("الحملات", "bad", `${nm}: ما فيها كلمات تشغيل ولا «الرد على أي تعليق»`, "يضيف كلمة مثل «تم» أو يفعّل الرد على أي تعليق.");
-    if (c.schedule_end && c.schedule_end < now) add("الحملات", "bad", `${nm}: انتهى وقتها المجدول`, "يمدد تاريخ النهاية.");
-    else if (c.schedule_start && c.schedule_start > now) add("الحملات", "info", `${nm}: تبدأ لاحقًا (مجدولة)`);
-    if (c.stock_out_at && !c.stock_paused) add("الحملات", "info", `${nm}: المنتج المرتبط نافد`);
+    if (c.account_id ? !liveIds.includes(c.account_id) : !liveIds.length) add("الأتمتة", "bad", `${nm}: غير مربوطة بحساب إنستقرام متصل`, "يعدّل الأتمتة ويختار الحساب.");
+    if (c.type === "comment" && c.scope === "selected" && !c.media) add("الأتمتة", "bad", `${nm}: مخصصة لمنشورات محددة بس ما اختار أي منشور`, "يعدّل الأتمتة ويختار المنشور، أو يخليها على كل المنشورات.");
+    if (!c.match_all && !c.includes && c.type !== "story_mention") add("الأتمتة", "bad", `${nm}: ما فيها كلمات تشغيل ولا «الرد على أي تعليق»`, "يضيف كلمة مثل «تم» أو يفعّل الرد على أي تعليق.");
+    if (c.schedule_end && c.schedule_end < now) add("الأتمتة", "bad", `${nm}: انتهى وقتها المجدول`, "يمدد تاريخ النهاية.");
+    else if (c.schedule_start && c.schedule_start > now) add("الأتمتة", "info", `${nm}: تبدأ لاحقًا (مجدولة)`);
+    if (c.stock_out_at && !c.stock_paused) add("الأتمتة", "info", `${nm}: المنتج المرتبط نافد`);
   }
 
   // ---- recent events (7 days): what came in and why it was skipped

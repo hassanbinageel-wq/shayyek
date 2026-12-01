@@ -51,12 +51,12 @@ export function StorePage() {
     <div className="space-y-5">
       <PageHeader
         title="تحليل المتجر"
-        subtitle="الطلبات والمبيعات من متجرك، مربوطة بحملاتك ومنتجاتك."
+        subtitle="الطلبات والمبيعات من متجرك، مربوطة بأتمتتك ومنتجاتك."
         actions={<button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button>}
       />
       {!data ? <Spinner /> : !data.store ? (
         <Card>
-          <p className="text-sm">ما فيه متجر مربوط. اربط متجرك في سلة من <Link to="/connection" className="font-semibold text-[var(--primary)]">صفحة الربط</Link> عشان تشوف الطلبات والمبيعات لكل حملة ومنتج.</p>
+          <p className="text-sm">ما فيه متجر مربوط. اربط متجرك في سلة من <Link to="/connection" className="font-semibold text-[var(--primary)]">صفحة الربط</Link> عشان تشوف الطلبات والمبيعات لكل أتمتة ومنتج.</p>
         </Card>
       ) : (
         <>
@@ -78,7 +78,7 @@ export function StorePage() {
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <Tile label="صافي المبيعات" value={money(t.net, cur)} info="الإجمالي ناقص الشحن والضريبة — هذا اللي يدخل لك من بيع المنتجات." />
-            <Tile label="من حملاتك (بالكود)" value={money(t.attributed_revenue, cur)} sub={`${fmt(t.attributed_orders)} طلب · ${pct(t.attributed_orders, t.orders)}`} info="طلبات استخدمت كود خصم حملة من حملاتك — هذي الطريقة الدقيقة للنسبة. الطلبات بدون كود ما تنحسب لأي حملة حتى لو جت من إنستقرام." />
+            <Tile label="من أتمتتك (بالكود)" value={money(t.attributed_revenue, cur)} sub={`${fmt(t.attributed_orders)} طلب · ${pct(t.attributed_orders, t.orders)}`} info="طلبات استخدمت كود خصم أتمتة من أتمتتك — هذي الطريقة الدقيقة للنسبة. الطلبات بدون كود ما تنحسب لأي أتمتة حتى لو جت من إنستقرام." />
             <Tile label="الخصومات" value={money(t.discount, cur)} sub={t.revenue ? `${pct(t.discount, t.revenue + t.discount)} من قيمة السلة` : undefined} info="مجموع الخصومات والكوبونات اللي انطبقت على الطلبات." />
             <Tile label="الشحن المحصّل" value={money(t.shipping, cur)} info="رسوم الشحن اللي دفعها العملاء. ما تنحسب في الربح لأنها تروح لشركة الشحن." />
             <Tile label="القطع المباعة" value={fmt(t.units)} sub={t.orders ? `${(t.units / t.orders).toFixed(1)} قطعة لكل طلب` : undefined} info="عدد القطع في الطلبات المحسوبة." />
@@ -87,11 +87,11 @@ export function StorePage() {
 
           <Card
             id="store-campaigns"
-            title={<span className="flex items-center gap-1.5">الحملات المربوطة بالمتجر <InfoDot text="الحملات اللي لها كود خصم أو رابط منتج من متجرك. اضغط على أي حملة عشان تشوف مسار البيع: من التعليق لين الطلب." /></span>}
-            action={<PdfButton target="store-campaigns" title="الحملات المربوطة بالمتجر" subtitle={period} disabled={!data.campaigns.length} />}
+            title={<span className="flex items-center gap-1.5">الأتمتة المربوطة بالمتجر <InfoDot text="الأتمتة اللي لها كود خصم أو رابط منتج من متجرك. اضغط على أي أتمتة عشان تشوف مسار البيع: من التعليق لين الطلب." /></span>}
+            action={<PdfButton target="store-campaigns" title="الأتمتة المربوطة بالمتجر" subtitle={period} disabled={!data.campaigns.length} />}
           >
             {!data.campaigns.length ? (
-              <p className="muted text-sm">ما فيه حملات مربوطة بالمتجر. في محرر الحملة ← خطوة «الرسالة»: اختر منتج من متجرك كرابط، وحط <b>كود خصم خاص بالحملة</b> عشان تنحسب طلباتها بدقة.</p>
+              <p className="muted text-sm">ما فيه أتمتة مربوطة بالمتجر. في محرر الأتمتة ← خطوة «الرسالة»: اختر منتج من متجرك كرابط، وحط <b>كود خصم خاص بالأتمتة</b> عشان تنحسب طلباتها بدقة.</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {data.campaigns.map((c: any) => (
@@ -113,15 +113,15 @@ export function StorePage() {
                       <Mini label="ربح" value={c.profit === null ? "—" : money(c.profit, cur)} tone={c.profit !== null ? (c.profit < 0 ? "bad" : "good") : undefined} />
                     </div>
                     <div className="muted mt-2 text-[11px]">{fmt(c.delivered)} استلموا · {fmt(c.clickers)} ضغطوا{c.orders !== null ? ` · تحويل ${pct(c.orders, c.clickers)}` : ""}</div>
-                    {c.stock && <div className="mt-1.5 text-[11px] font-semibold text-rose-600">📦 المنتج نفد من المخزون · {c.stock.paused ? "الحملة موقوفة لين يرجع" : c.stock.action === "waitlist" ? "ترد بقائمة الانتظار" : "الحملة مستمرة"}</div>}
-                    {c.shared_coupon && <div className="mt-1 text-[11px] text-amber-600">⚠️ نفس الكود مستخدم في حملة ثانية — الأرقام مشتركة بينهم</div>}
+                    {c.stock && <div className="mt-1.5 text-[11px] font-semibold text-rose-600">📦 المنتج نفد من المخزون · {c.stock.paused ? "الأتمتة موقوفة لين يرجع" : c.stock.action === "waitlist" ? "ترد بقائمة الانتظار" : "الأتمتة مستمرة"}</div>}
+                    {c.shared_coupon && <div className="mt-1 text-[11px] text-amber-600">⚠️ نفس الكود مستخدم في أتمتة ثانية — الأرقام مشتركة بينهم</div>}
                   </button>
                 ))}
               </div>
             )}
             {data.unlinked?.length > 0 && (
               <details className="no-print mt-3">
-                <summary className="muted cursor-pointer text-xs">حملات غير مربوطة بالمتجر ({data.unlinked.length}) — ما نقدر نحسب لها مبيعات</summary>
+                <summary className="muted cursor-pointer text-xs">أتمتة غير مربوطة بالمتجر ({data.unlinked.length}) — ما نقدر نحسب لها مبيعات</summary>
                 <ul className="mt-2 divide-y divide-[var(--border)]">
                   {data.unlinked.map((c: any) => (
                     <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-sm">
@@ -155,7 +155,7 @@ export function StorePage() {
                   {data.coupons.map((c: any) => (
                     <div key={c.code} className="flex items-center gap-3 py-2 text-sm">
                       <span className="chip surface-2 font-mono text-xs" dir="ltr">{c.code}</span>
-                      <span className="muted min-w-0 flex-1 truncate text-xs">{c.campaign ? <Link to={`/campaigns/${c.campaign.id}`} className="hover:underline">حملة: {c.campaign.name}</Link> : "مو مربوط بحملة"}</span>
+                      <span className="muted min-w-0 flex-1 truncate text-xs">{c.campaign ? <Link to={`/campaigns/${c.campaign.id}`} className="hover:underline">أتمتة: {c.campaign.name}</Link> : "مو مربوط بأتمتة"}</span>
                       <span className="tabular-nums font-semibold">{fmt(c.orders)} طلب</span>
                       <span className="muted w-24 text-left text-xs tabular-nums">{money(c.revenue, cur)}</span>
                     </div>
@@ -178,7 +178,7 @@ export function StorePage() {
                     {p.image_url ? <img src={p.image_url} alt="" className="size-11 shrink-0 rounded-lg object-cover" loading="lazy" /> : <span className="surface-2 grid size-11 shrink-0 place-items-center rounded-lg">🛍️</span>}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold">{p.name ?? `منتج ${p.id}`}{p.out_of_stock && <span className="chip mr-1.5 bg-rose-100 !py-0 text-[10.5px] text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">نفد</span>}</div>
-                      <div className="muted text-xs">{p.campaigns.length ? `حملات: ${p.campaigns.map((c: any) => c.name).join("، ")} · ${fmt(p.clicks)} ضغطة` : "ما فيه حملة تروّج له"}</div>
+                      <div className="muted text-xs">{p.campaigns.length ? `أتمتة: ${p.campaigns.map((c: any) => c.name).join("، ")} · ${fmt(p.clicks)} ضغطة` : "ما فيه أتمتة تروّج له"}</div>
                     </div>
                     <div className="text-left text-sm">
                       <div className="font-semibold tabular-nums">{fmt(p.orders)} طلب</div>
@@ -189,7 +189,7 @@ export function StorePage() {
                 ))}
               </div>
             )}
-            <p className="muted mt-2 text-xs">ضغطات الحملات اللي رابطها هذا المنتج تنعرض جنب طلباته للمقارنة فقط — مو كل طلب جا منها.</p>
+            <p className="muted mt-2 text-xs">ضغطات الأتمتة اللي رابطها هذا المنتج تنعرض جنب طلباته للمقارنة فقط — مو كل طلب جا منها.</p>
           </Card>
         </>
       )}
@@ -304,7 +304,7 @@ function Mini({ label, value, tone }: { label: string; value: string; tone?: "go
 }
 
 const ORDERED_INFO =
-  "تنحسب هنا الطلبات اللي استخدمت كود خصم الحملة فقط — هذي الطريقة الوحيدة اللي نقدر نتأكد فيها إن الطلب جا من الحملة. الشخص اللي ضغط الرابط واشترى بدون ما يكتب الكود ما يظهر هنا، فنسبة الشراء الحقيقية ممكن تكون أعلى شوي من المعروض.";
+  "تنحسب هنا الطلبات اللي استخدمت كود خصم الأتمتة فقط — هذي الطريقة الوحيدة اللي نقدر نتأكد فيها إن الطلب جا من الأتمتة. الشخص اللي ضغط الرابط واشترى بدون ما يكتب الكود ما يظهر هنا، فنسبة الشراء الحقيقية ممكن تكون أعلى شوي من المعروض.";
 
 /** One campaign in the store: the sales funnel, money, daily orders and its orders, against the customer's averages. */
 function CampaignStore({ id, range, onClose }: { id: number; range: { from: number; to: number }; onClose: () => void }) {
@@ -313,7 +313,7 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
   const f = data?.funnel;
   const steps = f
     ? [
-        { key: "triggered", label: "علّقوا / تفاعلوا", value: f.triggered, info: "أشخاص مختلفين شغّلوا الحملة (تعليق أو رد على ستوري) في الفترة." },
+        { key: "triggered", label: "علّقوا / تفاعلوا", value: f.triggered, info: "أشخاص مختلفين شغّلوا الأتمتة (تعليق أو رد على ستوري) في الفترة." },
         { key: "delivered", label: "وصلتهم الرسالة", value: f.delivered, info: "أشخاص وصلتهم الرسالة الأخيرة اللي فيها الرابط والكود." },
         { key: "clickers", label: "ضغطوا الرابط", value: f.clickers, info: "أشخاص مختلفين ضغطوا الرابط في الرسالة (مرة أو أكثر)." },
         { key: "orders", label: "طلبوا بالكود", value: f.orders, info: ORDERED_INFO },
@@ -323,7 +323,7 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
   // Where people stop, in plain words.
   const hint = (() => {
     if (!f || !data.campaign.coupon) return null;
-    if (f.triggered >= 10 && f.delivered / f.triggered < 0.7) return { t: "كثير ممن تفاعلوا ما وصلتهم الرسالة", d: "راجع سجل الحملة: ممكن حساباتهم مقفلة للرسائل أو انتهت مهلة الرد عند ميتا." };
+    if (f.triggered >= 10 && f.delivered / f.triggered < 0.7) return { t: "كثير ممن تفاعلوا ما وصلتهم الرسالة", d: "راجع سجل الأتمتة: ممكن حساباتهم مقفلة للرسائل أو انتهت مهلة الرد عند ميتا." };
     if (f.delivered >= 10 && f.clickers / f.delivered < 0.15) return { t: "الرسالة توصل لكن قليل يضغطون الرابط", d: "جرّب رسالة أقصر، وحط العرض والسعر في أولها، وخلّ الرابط واضح." };
     if (f.clickers >= 10 && (f.orders ?? 0) / f.clickers < 0.03) return { t: "الناس تضغط وتدخل المتجر لكن قليل يشترون", d: "غالبًا السبب في صفحة المنتج أو السعر أو الشحن أو المخزون — أو إنهم يشترون بدون ما يكتبون الكود. ذكّرهم بالكود في الرسالة." };
     return null;
@@ -331,11 +331,11 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
   const rate = (a: number | null, b: number) => (a === null || !b ? null : a / b);
   const cmp = (v: number | null, avg: number | null) => {
     if (v === null || avg === null || data.averages.campaigns < 2) return null;
-    return { text: `متوسط حملاتك ${Math.round(avg * 1000) / 10}%`, up: v >= avg };
+    return { text: `متوسط أتمتتك ${Math.round(avg * 1000) / 10}%`, up: v >= avg };
   };
   const labels = (data?.series ?? []).map((d: any) => new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day * DAY + 12 * 3_600_000)));
   return (
-    <Modal open onClose={onClose} title={data?.campaign?.name ?? "الحملة في المتجر"} center>
+    <Modal open onClose={onClose} title={data?.campaign?.name ?? "الأتمتة في المتجر"} center>
       {error ? <Alert tone="bad">{error}</Alert> : !data ? <Spinner /> : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -344,12 +344,12 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
               <div className="font-semibold">{data.product?.name ?? "بدون منتج مربوط"}</div>
               <div className="muted text-xs">{data.campaign.coupon ? <>الكود <span className="font-mono" dir="ltr">{data.campaign.coupon}</span></> : "بدون كود خصم"} · {fmtDate(range.from)} — {fmtDate(range.to)}</div>
             </div>
-            <Link to={`/campaigns/${id}/stats`} className="btn btn-ghost min-h-9 text-xs" onClick={onClose}>إحصائيات الحملة الكاملة</Link>
+            <Link to={`/campaigns/${id}/stats`} className="btn btn-ghost min-h-9 text-xs" onClick={onClose}>إحصائيات الأتمتة الكاملة</Link>
           </div>
-          {!data.campaign.coupon && <Alert tone="warn">الحملة ما لها كود خصم، فنعرض المسار لين «ضغطوا الرابط» بس. أضف كود من محرر الحملة عشان تنحسب الطلبات.</Alert>}
+          {!data.campaign.coupon && <Alert tone="warn">الأتمتة ما لها كود خصم، فنعرض المسار لين «ضغطوا الرابط» بس. أضف كود من محرر الأتمتة عشان تنحسب الطلبات.</Alert>}
           {data.campaign.stock_out_at && (
             <Alert tone="warn">
-              📦 المنتج نفد من المخزون من {fmtDate(data.campaign.stock_out_at)} — {data.campaign.stock_paused ? "الحملة موقوفة مؤقتًا وترجع تشتغل لحالها لما يتوفر." : data.campaign.stock_action === "waitlist" ? "الحملة ترد إن المنتج خلص وتسجّل من يكتب «بلغني»." : "الحملة مستمرة ترسل الرابط (غيّر الخيار من محرر الحملة)."}
+              📦 المنتج نفد من المخزون من {fmtDate(data.campaign.stock_out_at)} — {data.campaign.stock_paused ? "الأتمتة موقوفة مؤقتًا وترجع تشتغل لحالها لما يتوفر." : data.campaign.stock_action === "waitlist" ? "الأتمتة ترد إن المنتج خلص وتسجّل من يكتب «بلغني»." : "الأتمتة مستمرة ترسل الرابط (غيّر الخيار من محرر الأتمتة)."}
             </Alert>
           )}
           {(data.waitlist.waiting + data.waitlist.sent + data.waitlist.window_closed + data.waitlist.failed > 0) && (
@@ -362,7 +362,7 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
               </div>
             </section>
           )}
-          {data.campaign.shared_coupon && <Alert tone="warn">نفس الكود مستخدم في حملة ثانية — الطلبات تنحسب للحملتين ولا نقدر نفرّقها. الأفضل كود خاص لكل حملة.</Alert>}
+          {data.campaign.shared_coupon && <Alert tone="warn">نفس الكود مستخدم في أتمتة ثانية — الطلبات تنحسب للاثنتين ولا نقدر نفرّقها. الأفضل كود خاص لكل أتمتة.</Alert>}
 
           <section aria-label="مسار البيع">
             <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold">مسار البيع <InfoDot text="كل خطوة: كم شخص وصلها، ونسبتهم من الخطوة اللي قبلها. المكان اللي ينزل فيه العدد كثير هو وين تخسر الناس." /></h3>
@@ -391,23 +391,23 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
 
           {data.campaign.coupon && (
             <div className="grid grid-cols-2 gap-2">
-              <Tile label="المبيعات" value={money(data.totals.revenue, cur)} info="مجموع طلبات الحملة (بالكود) بدون الملغية والمسترجعة." sub={data.totals.excluded ? `${data.totals.excluded} ملغي/مسترجع مستبعد` : undefined} />
-              <Tile label="الربح التقديري" value={data.totals.profit === null ? "—" : money(data.totals.profit, cur)} tone={data.totals.profit !== null && data.totals.profit < 0 ? "bad" : "good"} info="صافي مبيعات الحملة ناقص تكلفة المنتجات — يظهر لما تكون التكلفة معروفة." sub={data.totals.margin !== null ? `هامش ${Math.round(data.totals.margin * 100)}%` : undefined} />
-              <Tile label="متوسط الطلب" value={money(data.totals.aov, cur)} info="مبيعات الحملة ÷ طلباتها، مقارنة بمتوسط طلب المتجر كله." sub={data.averages.aov ? `متوسط المتجر ${money(data.averages.aov, cur)}` : undefined} />
-              <Tile label="القطع" value={fmt(data.totals.units)} info="عدد القطع في طلبات الحملة." />
+              <Tile label="المبيعات" value={money(data.totals.revenue, cur)} info="مجموع طلبات الأتمتة (بالكود) بدون الملغية والمسترجعة." sub={data.totals.excluded ? `${data.totals.excluded} ملغي/مسترجع مستبعد` : undefined} />
+              <Tile label="الربح التقديري" value={data.totals.profit === null ? "—" : money(data.totals.profit, cur)} tone={data.totals.profit !== null && data.totals.profit < 0 ? "bad" : "good"} info="صافي مبيعات الأتمتة ناقص تكلفة المنتجات — يظهر لما تكون التكلفة معروفة." sub={data.totals.margin !== null ? `هامش ${Math.round(data.totals.margin * 100)}%` : undefined} />
+              <Tile label="متوسط الطلب" value={money(data.totals.aov, cur)} info="مبيعات الأتمتة ÷ طلباتها، مقارنة بمتوسط طلب المتجر كله." sub={data.averages.aov ? `متوسط المتجر ${money(data.averages.aov, cur)}` : undefined} />
+              <Tile label="القطع" value={fmt(data.totals.units)} info="عدد القطع في طلبات الأتمتة." />
             </div>
           )}
 
           {data.series.some((d: any) => d.orders) && (
             <div>
-              <h3 className="mb-1 text-sm font-bold">طلبات الحملة يوميًا</h3>
+              <h3 className="mb-1 text-sm font-bold">طلبات الأتمتة يوميًا</h3>
               <AreaChart height={160} labels={labels} series={[{ label: "طلبات", color: "#7c3aed", values: data.series.map((d: any) => d.orders) }]} />
             </div>
           )}
 
           {data.orders.length > 0 && (
             <div>
-              <h3 className="mb-1 text-sm font-bold">طلبات الحملة <span className="muted text-xs font-normal">(بدون بيانات العملاء)</span></h3>
+              <h3 className="mb-1 text-sm font-bold">طلبات الأتمتة <span className="muted text-xs font-normal">(بدون بيانات العملاء)</span></h3>
               <div className="max-h-56 divide-y divide-[var(--border)] overflow-y-auto">
                 {data.orders.map((o: any) => (
                   <div key={o.reference} className={`flex items-center gap-3 py-2 text-sm ${o.counted ? "" : "opacity-60"}`}>
@@ -435,11 +435,11 @@ function PostsBySales({ range, cur }: { range: { from: number; to: number }; cur
   if (!data.posts.length && !data.groups.length)
     return (
       <Card title="المنشورات حسب المبيعات">
-        <p className="muted text-sm">ما فيه منشورات عليها حملة مربوطة بالمتجر. اربط حملة المنشور بكود خصم أو رابط منتج من متجرك عشان يظهر هنا وتنحسب طلباته.</p>
+        <p className="muted text-sm">ما فيه منشورات عليها أتمتة مربوطة بالمتجر. اربط أتمتة المنشور بكود خصم أو رابط منتج من متجرك عشان يظهر هنا وتنحسب طلباته.</p>
       </Card>
     );
   return (
-    <Card id="store-posts" action={<PdfButton target="store-posts" title="المنشورات حسب المبيعات" subtitle={`${fmtDate(range.from)} — ${fmtDate(range.to)}`} />} title={<span className="flex items-center gap-1.5">المنشورات حسب المبيعات <InfoDot text="المنشورات اللي عليها حملة مربوطة بالمتجر (فيها كود خصم أو رابط منتج من متجرك). الطلب ينحسب للمنشور لما يستخدم كود حملته. الطلبات تنحسب للمنشور بدقة لما تكون حملته على منشور واحد بس؛ الحملة اللي على أكثر من منشور تنعرض تحت كمجموعة لأننا ما نقدر نعرف أي منشور منها باع. التفاعل والضغطات لكل منشور دقيقة دائمًا." /></span>}>
+    <Card id="store-posts" action={<PdfButton target="store-posts" title="المنشورات حسب المبيعات" subtitle={`${fmtDate(range.from)} — ${fmtDate(range.to)}`} />} title={<span className="flex items-center gap-1.5">المنشورات حسب المبيعات <InfoDot text="المنشورات اللي عليها أتمتة مربوطة بالمتجر (فيها كود خصم أو رابط منتج من متجرك). الطلب ينحسب للمنشور لما يستخدم كود أتمتته. الطلبات تنحسب للمنشور بدقة لما تكون أتمتته على منشور واحد بس؛ الأتمتة اللي على أكثر من منشور تنعرض تحت كمجموعة لأننا ما نقدر نعرف أي منشور منها باع. التفاعل والضغطات لكل منشور دقيقة دائمًا." /></span>}>
       <div className="-mx-4 overflow-x-auto sm:-mx-5">
         <table className="w-full min-w-[640px] text-sm">
           <thead><tr className="muted bg-[var(--surface-2)] text-right text-xs">
@@ -462,7 +462,7 @@ function PostsBySales({ range, cur }: { range: { from: number; to: number }; cur
                 <td className="px-2 py-2 tabular-nums">{p.views != null ? fmt(p.views) : <span className="muted">—</span>}</td>
                 <td className="px-2 py-2 tabular-nums">{fmt(p.people)}</td>
                 <td className="px-2 py-2 tabular-nums">{fmt(p.clickers)}</td>
-                <td className="px-2 py-2 font-semibold tabular-nums">{p.orders ?? <span className="muted" title="ما فيه حملة بكود على هذا المنشور لوحده">—</span>}</td>
+                <td className="px-2 py-2 font-semibold tabular-nums">{p.orders ?? <span className="muted" title="ما فيه أتمتة بكود على هذا المنشور لوحده">—</span>}</td>
                 <td className="px-2 py-2 tabular-nums">{p.revenue != null ? money(p.revenue, cur) : "—"}</td>
                 <td className={`px-2 py-2 tabular-nums ${p.profit != null ? (p.profit < 0 ? "text-rose-600" : "text-emerald-600") : ""}`}>{p.profit != null ? money(p.profit, cur) : "—"}</td>
               </tr>
@@ -472,14 +472,14 @@ function PostsBySales({ range, cur }: { range: { from: number; to: number }; cur
       </div>
       {data.groups.length > 0 && (
         <div className="mt-3 space-y-1">
-          <div className="muted text-xs">حملات على أكثر من منشور (ما نقدر نقسّم طلباتها على المنشورات):</div>
+          <div className="muted text-xs">أتمتة على أكثر من منشور (ما نقدر نقسّم طلباتها على المنشورات):</div>
           {data.groups.map((g: any) => (
             <div key={g.campaign.id} className="surface-2 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
               <span className="truncate">{g.campaign.name} <span className="muted text-xs">· {g.posts} منشورات</span></span>
               <span className="tabular-nums"><b>{fmt(g.orders)}</b> طلب · {money(g.revenue, cur)}</span>
             </div>
           ))}
-          <p className="muted text-[11px]">💡 تبغى تعرف أي منشور باع أكثر؟ خلّ لكل منشور حملة بكود خاص فيه.</p>
+          <p className="muted text-[11px]">💡 تبغى تعرف أي منشور باع أكثر؟ خلّ لكل منشور أتمتة بكود خاص فيه.</p>
         </div>
       )}
     </Card>

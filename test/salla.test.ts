@@ -113,16 +113,16 @@ describe("Salla store connection", () => {
     await completeSallaOAuth(TEST_ENV, "c", 1, fakeSalla().f);
     await handleSallaWebhook(TEST_ENV, { event: "product.created", merchant: 9001, data: { id: 555, name: "عباية", urls: { customer: "https://demo.salla.sa/p555/abaya" } } });
     const now = Date.now();
-    await DB.prepare("INSERT INTO campaigns (tenant_id, name, type, status, final_text, final_url, store_coupon, created_at, updated_at) VALUES (1, 'حملة العباية', 'comment', 'active', 'x', 'https://www.demo.salla.sa/p555/abaya/?utm=ig', 'REEL18', ?, ?)").bind(now, now).run();
+    await DB.prepare("INSERT INTO campaigns (tenant_id, name, type, status, final_text, final_url, store_coupon, created_at, updated_at) VALUES (1, 'أتمتة العباية', 'comment', 'active', 'x', 'https://www.demo.salla.sa/p555/abaya/?utm=ig', 'REEL18', ?, ?)").bind(now, now).run();
     await handleSallaWebhook(TEST_ENV, orderPayload("o1", { coupon: "REEL18", total: 200 }));
     await handleSallaWebhook(TEST_ENV, orderPayload("o2", { total: 100 }));
     await handleSallaWebhook(TEST_ENV, orderPayload("o3", { coupon: "REEL18", total: 999, status: "canceled" }));
     const a: any = await storeAnalytics(DB, 1, { from: now - 7 * DAY, to: now + 60_000, tzOffsetMin: 180 });
     expect(a.totals).toMatchObject({ orders: 2, revenue: 300, excluded: 1, attributed_orders: 1, attributed_revenue: 200 });
-    const camp = a.campaigns.find((c: any) => c.name === "حملة العباية");
+    const camp = a.campaigns.find((c: any) => c.name === "أتمتة العباية");
     expect(camp).toMatchObject({ coupon: "REEL18", orders: 1, revenue: 200, product: { id: "555" } });
     expect(a.products[0]).toMatchObject({ id: "555", orders: 2, units: 4 });
-    expect(a.products[0].campaigns.map((c: any) => c.name)).toEqual(["حملة العباية"]);
+    expect(a.products[0].campaigns.map((c: any) => c.name)).toEqual(["أتمتة العباية"]);
     expect(normalizeUrl("https://www.demo.salla.sa/p555/abaya/?x=1")).toBe(normalizeUrl("https://demo.salla.sa/p555/abaya"));
     // another customer sees nothing
     expect((await storeAnalytics(DB, 999, { from: now - 7 * DAY, to: now, tzOffsetMin: 180 })).store).toBeNull();

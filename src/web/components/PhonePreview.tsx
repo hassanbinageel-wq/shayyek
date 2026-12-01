@@ -88,7 +88,7 @@ export function PhonePreview(p: PhonePreviewProps) {
           )}
           {tab === "comments" && (
             <div className="space-y-3">
-              {(p.comments ?? []).length === 0 && <div className="py-10 text-center text-xs opacity-60">لا توجد تعليقات في هذا النوع من الحملات</div>}
+              {(p.comments ?? []).length === 0 && <div className="py-10 text-center text-xs opacity-60">لا توجد تعليقات في هذا النوع من الأتمتة</div>}
               {(p.comments ?? []).map((c, i) => (
                 <div key={i} className={`flex gap-2 ${c.isOwner ? "mr-8" : ""}`}>
                   {c.isOwner ? <Avatar url={p.avatarUrl} size={24} /> : <div className="h-6 w-6 shrink-0 rounded-full bg-slate-600" />}

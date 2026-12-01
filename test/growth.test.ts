@@ -56,7 +56,7 @@ describe("1) link click tracking", () => {
 
     const tap = await call(path, { headers: { "User-Agent": "Mozilla/5.0 (iPhone) Instagram 300.0" }, redirect: "manual" });
     expect(tap.status).toBe(302);
-    expect(tap.headers.get("Location")).toBe(`${SECRET}?utm_source=instagram&utm_medium=hsn&utm_campaign=${encodeURIComponent("حملة")}`);
+    expect(tap.headers.get("Location")).toBe(`${SECRET}?utm_source=instagram&utm_medium=hsn&utm_campaign=${encodeURIComponent("أتمتة")}`);
     await call(path, { headers: { "User-Agent": "Mozilla/5.0 (Android) Instagram" }, redirect: "manual" });
     f = (await flowsOf())[0];
     expect(f.link_clicks).toBe(2);
@@ -157,13 +157,13 @@ describe("5) notifications", () => {
   });
 
   it("daily report summarizes the last 24 hours", async () => {
-    await seedCampaign({ name: "حملة التقرير" });
+    await seedCampaign({ name: "أتمتة التقرير" });
     const meta = new MockMeta();
     await deliver(commentPayload({ text: "كورس" }), meta);
     const text = await buildDailyReport(DB, 1);
     expect(text).toContain("آخر 24 ساعة");
     expect(text).toContain("استلموا المحتوى: 1");
-    expect(text).toContain("حملة التقرير");
+    expect(text).toContain("أتمتة التقرير");
   });
 
   it("the Telegram bot token is validated, stored encrypted and never returned or exported", async () => {

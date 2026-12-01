@@ -42,7 +42,7 @@ export async function customerHealth(db: D1Database, now = Date.now()) {
     else if (r.ig_status !== "active") (score += 2), reasons.push("ربط إنستقرام يحتاج إعادة");
     if (idle === null || idle >= 14) (score += 2), reasons.push(idle === null ? "ما دخل التطبيق أبدًا" : `ما دخل من ${idle} يوم`);
     else if (idle >= 7) (score += 1), reasons.push(`ما دخل من ${idle} يوم`);
-    if (r.active_campaigns === 0) (score += 1), reasons.push("ما عنده حملة شغّالة");
+    if (r.active_campaigns === 0) (score += 1), reasons.push("ما عنده أتمتة شغّالة");
     else if (r.people_7d === 0) (score += 1), reasons.push("ما فيه تفاعل آخر 7 أيام");
     if (limit && used / limit >= 0.9) reasons.push(`استهلك ${Math.round((used / limit) * 100)}% من رسائله — فرصة ترقية`);
     if (r.open_support) reasons.push(`${r.open_support} رسالة دعم بانتظار ردك`);

@@ -99,7 +99,7 @@ export function useTheme(): [Theme, (t: Theme) => void] {
 const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: string; icon: string }> }> = [
   { title: "عام", items: [
     { to: "/", label: "الرئيسية", icon: "home" },
-    { to: "/campaigns", label: "الحملات", icon: "target" },
+    { to: "/campaigns", label: "الأتمتة", icon: "target" },
     { to: "/schedule", label: "الجدولة", icon: "calendar" },
     { to: "/analytics", label: "التحليلات", icon: "chart" },
     { to: "/store", label: "تحليل المتجر", icon: "bag" },
@@ -354,7 +354,7 @@ export function App() {
             <p className="muted mt-2 text-sm">ربما تغيّر الرابط أو انحذفت الصفحة.</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Link to="/" className="btn btn-primary">الرجوع للرئيسية</Link>
-              <Link to="/campaigns" className="btn btn-ghost">الحملات</Link>
+              <Link to="/campaigns" className="btn btn-ghost">الأتمتة</Link>
             </div>
           </div>
         );
@@ -365,7 +365,7 @@ export function App() {
 
   const current = NAV.find((n) => isActive(n.to));
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
-  const pageTitle = m ? (m[1] === "new" ? "حملة جديدة" : "تعديل الحملة") : ms ? "إحصائيات الحملة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : current?.label ?? "الصفحة غير موجودة";
+  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
   // Sections a customer's plan does not include: the menu item shows a lock and opens the upgrade box.
   const lockedFeature = (to: string): string | null => {
@@ -513,7 +513,7 @@ export function App() {
           );
         })}
         <div className="flex justify-center">
-          {!route.startsWith("/campaigns/") && hasPerm("campaigns") && <Link to="/campaigns/new" className="grad -mt-5 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/40" aria-label="حملة جديدة">
+          {!route.startsWith("/campaigns/") && hasPerm("campaigns") && <Link to="/campaigns/new" className="grad -mt-5 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/40" aria-label="أتمتة جديدة">
             <Icon name="plus" size={26} />
           </Link>}
         </div>

@@ -71,7 +71,7 @@ export function ReportPage() {
           <Card title="التفاعل">
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <Metric label="تعليقات" now={a.comments.now} prev={a.comments.prev} />
-              <Metric label="تفاعلوا مع حملاتك" now={a.people.now} prev={a.people.prev} />
+              <Metric label="تفاعلوا مع أتمتتك" now={a.people.now} prev={a.people.prev} />
               <Metric label="وصلهم المحتوى" now={a.delivered.now} prev={a.delivered.prev} />
               <Metric label="ضغطوا الرابط" now={a.clicked.now} prev={a.clicked.prev} />
             </div>
@@ -84,7 +84,7 @@ export function ReportPage() {
                 <Metric label="المبيعات" now={s.revenue.now} prev={s.revenue.prev} f={(n) => money(n, cur)} />
                 <Metric label="الربح التقديري" now={s.profit.now} prev={s.profit.prev} f={(n) => money(n, cur)} />
                 <div className="surface-2 rounded-2xl p-3">
-                  <div className="muted flex items-center gap-1 text-xs">من حملاتك (بالكود)<InfoDot text="طلبات استخدمت كود خصم حملة من حملاتك." /></div>
+                  <div className="muted flex items-center gap-1 text-xs">من أتمتتك (بالكود)<InfoDot text="طلبات استخدمت كود خصم أتمتة من أتمتتك." /></div>
                   <div className="font-display mt-1 text-xl font-extrabold tabular-nums">{money(s.from_campaigns, cur)}</div>
                 </div>
               </div>
@@ -95,12 +95,12 @@ export function ReportPage() {
             <Card title="🏆 أبرز الأسبوع">
               <ul className="space-y-3 text-sm">
                 {s?.best_campaign && (
-                  <li><span className="muted text-xs">أكثر حملة بيعًا</span><div className="font-semibold">{s.best_campaign.name} — {fmt(s.best_campaign.orders)} طلب · {money(s.best_campaign.revenue, cur)}</div></li>
+                  <li><span className="muted text-xs">أكثر أتمتة بيعًا</span><div className="font-semibold">{s.best_campaign.name} — {fmt(s.best_campaign.orders)} طلب · {money(s.best_campaign.revenue, cur)}</div></li>
                 )}
                 {data.top_campaign && (
-                  <li><span className="muted text-xs">أنشط حملة</span><div className="font-semibold">{data.top_campaign.name} — {fmt(data.top_campaign.people)} شخص تفاعلوا · {fmt(data.top_campaign.delivered)} وصلهم المحتوى</div></li>
+                  <li><span className="muted text-xs">أنشط أتمتة</span><div className="font-semibold">{data.top_campaign.name} — {fmt(data.top_campaign.people)} شخص تفاعلوا · {fmt(data.top_campaign.delivered)} وصلهم المحتوى</div></li>
                 )}
-                {!s?.best_campaign && !data.top_campaign && <li className="muted">ما فيه نشاط على الحملات هذا الأسبوع.</li>}
+                {!s?.best_campaign && !data.top_campaign && <li className="muted">ما فيه نشاط على الأتمتة هذا الأسبوع.</li>}
               </ul>
             </Card>
             <Card title="📌 أفضل منشور">

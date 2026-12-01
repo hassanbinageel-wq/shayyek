@@ -290,10 +290,10 @@ async function planBlock(c: C, feature: keyof PlanLimits): Promise<Response | nu
 async function activationBlock(c: C, type: string, excludeId: number | null): Promise<Response | null> {
   const e = await ENT(c);
   if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
-  if (!e.limits.events.includes(type as any)) return apiError(c, 403, "plan_event", `باقتك لا تشمل حملات «${EVENT_LABELS[type] ?? type}»`);
+  if (!e.limits.events.includes(type as any)) return apiError(c, 403, "plan_event", `باقتك لا تشمل أتمتة «${EVENT_LABELS[type] ?? type}»`);
   if (e.limits.active_campaigns !== null) {
     const n = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM campaigns WHERE tenant_id = ? AND status = 'active' AND deleted_at IS NULL AND id != ?", T(c), excludeId ?? 0);
-    if ((n?.n ?? 0) >= e.limits.active_campaigns) return apiError(c, 403, "plan_campaigns", `وصلت للحد الأعلى من الحملات النشطة في باقتك (${e.limits.active_campaigns}) — أوقف حملة أو رقِّ باقتك`);
+    if ((n?.n ?? 0) >= e.limits.active_campaigns) return apiError(c, 403, "plan_campaigns", `وصلت للحد الأعلى من الأتمتة النشطة في باقتك (${e.limits.active_campaigns}) — أوقف أتمتة أو رقِّ باقتك`);
   }
   return null;
 }
@@ -2711,7 +2711,7 @@ export function createApp() {
   api.get("/campaigns/:id", async (c) => {
     const id = idParam(c);
     const row = id && (await first(c.env.DB, "SELECT * FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c)));
-    if (!row) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!row) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const [keywords, media] = await Promise.all([
       all(c.env.DB, "SELECT keyword, kind, match_type FROM campaign_keywords WHERE campaign_id = ? ORDER BY id", id),
       all<{ media_id: string }>(c.env.DB, "SELECT media_id FROM campaign_media WHERE campaign_id = ?", id),
@@ -2732,7 +2732,7 @@ export function createApp() {
     if (blocked) return blocked;
     const id = idParam(c);
     const campaign = id && (await first<{ id: number; type: string; require_follow: number }>(c.env.DB, "SELECT id, type, require_follow FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c)));
-    if (!campaign) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!campaign) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const days = Number(c.req.query("days") ?? 0);
     const since = days > 0 ? Date.now() - Math.min(days, 3650) * 86_400_000 : 0;
     const db = c.env.DB;
@@ -2806,7 +2806,7 @@ export function createApp() {
     const blocked = await planBlock(c, "campaign_stats");
     if (blocked) return blocked;
     const id = idParam(c);
-    if (!id) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!id) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const body = await c.req.json().catch(() => ({}));
     const importMissing = (body as any)?.import === true;
     if (importMissing) {
@@ -2818,7 +2818,7 @@ export function createApp() {
     const ctx = engineContext(c.env, () => used++);
     const mediaId = typeof (body as any)?.media_id === "string" && (body as any).media_id.length <= 64 ? (body as any).media_id : undefined;
     const r = await auditCampaignComments(ctx, T(c), id, { importMissing, mediaId });
-    if (!r) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!r) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     if (r.imported > 0) {
       await audit(c.env.DB, T(c), c.get("session").username, "comments.recovered", String(id), { imported: r.imported, via: "campaign_audit" });
       c.executionCtx.waitUntil(
@@ -2987,7 +2987,7 @@ export function createApp() {
     if (!a || a.status !== "active") return apiError(c, 409, "no_account", "اربط حساب إنستقرام أولًا");
     if (!hasPublishScope(a.scopes)) return apiError(c, 409, "no_permission", "صلاحية النشر غير مفعّلة على الحساب — أعد الربط ووافق عليها");
     if (!c.env.MEDIA) return apiError(c, 503, "no_storage", "مساحة حفظ الملفات غير مفعّلة على الخادم");
-    if (!(await checkCampaign(c, p.data.campaign_id))) return apiError(c, 404, "campaign", "الحملة غير موجودة");
+    if (!(await checkCampaign(c, p.data.campaign_id))) return apiError(c, 404, "campaign", "الأتمتة غير موجودة");
     if ((await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM scheduled_posts WHERE tenant_id = ? AND status IN ('draft','scheduled','publishing','uncertain')", T(c)))!.n >= 100)
       return apiError(c, 409, "too_many", "عندك 100 منشور مجدول أو مسودة — احذف بعضها أولًا");
     const now = Date.now();
@@ -3007,7 +3007,7 @@ export function createApp() {
     if (!POST_EDITABLE.includes(post.status)) return apiError(c, 409, "locked", "المنشور قيد النشر أو منشور — ما يتعدّل");
     const p = await parseBody(c, postBody.partial());
     if (!p.ok) return p.res;
-    if (!(await checkCampaign(c, p.data.campaign_id))) return apiError(c, 404, "campaign", "الحملة غير موجودة");
+    if (!(await checkCampaign(c, p.data.campaign_id))) return apiError(c, 404, "campaign", "الأتمتة غير موجودة");
     const d = p.data;
     await run(
       c.env.DB,
@@ -3249,7 +3249,7 @@ export function createApp() {
     const f = await analyticsFilter(c);
     if (!id || !f) return apiError(c, 422, "validation", "طلب غير صحيح");
     const d = await storeCampaignDetail(c.env.DB, T(c), id, f);
-    if (!d) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!d) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     return c.json({ generated_at: Date.now(), filter: { from: f.from, to: f.to, tz_offset_min: f.tzOffsetMin }, ...d });
   });
   // Product costs for profit: per product (entered here wins over Salla's cost price) and a default % of the price.
@@ -3291,7 +3291,7 @@ export function createApp() {
     if (blocked) return blocked;
     const id = idParam(c);
     const campaign = id && (await first(c.env.DB, "SELECT id FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c)));
-    if (!campaign) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!campaign) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const days = Number(c.req.query("days") ?? 0);
     const since = days > 0 ? Date.now() - Math.min(days, 3650) * 86_400_000 : 0;
     const media = c.req.query("media_id");
@@ -3363,7 +3363,7 @@ export function createApp() {
     const ent = await ENT(c);
     if (d.public_reply_enabled && !ent.limits.public_reply) {
       d.public_reply_enabled = false;
-      warnings.push("الرد العام غير متاح في باقتك — حُفظت الحملة بدونه.");
+      warnings.push("الرد العام غير متاح في باقتك — حُفظت الأتمتة بدونه.");
     }
     if (d.track_clicks && !ent.limits.link_tracking) d.track_clicks = false;
     // «قائمة تفاعلية»: needs the menu in the plan and a complete tree with at least one button.
@@ -3375,7 +3375,7 @@ export function createApp() {
     }
     if (d.utm && !ent.limits.utm) d.utm = false;
     if (d.require_follow && !(await followGateAllowed(c.env.DB, T(c)))) {
-      warnings.push("شرط المتابعة غير مسموح لهذا الحساب — حُفظت الحملة بدونه. يمكنك إضافة دعوة اختيارية للمتابعة.");
+      warnings.push("شرط المتابعة غير مسموح لهذا الحساب — حُفظت الأتمتة بدونه. يمكنك إضافة دعوة اختيارية للمتابعة.");
     }
     if (d.require_follow && d.public_reply_enabled && publicReplyVariants(d.public_reply_text).some((v) => claimsDelivery(v))) {
       warnings.push("بعض صيغ الرد العام تدّعي الإرسال قبل التسليم الفعلي؛ لن تُستخدم قبل التسليم (تُستخدم الصيغ الأخرى أو صيغ محايدة تلقائيًا).");
@@ -3432,7 +3432,7 @@ export function createApp() {
       campaignId = r!.id;
     } else {
       const exists = await first<{ id: number; final_url: string | null }>(c.env.DB, "SELECT id, final_url FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c));
-      if (!exists) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+      if (!exists) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
       const prevUrl = exists.final_url;
       await run(c.env.DB, `UPDATE campaigns SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ? AND tenant_id = ?`, ...Object.values(cols), now, id, T(c));
       // Another product (or none): the old product's stock state no longer applies.
@@ -3447,8 +3447,8 @@ export function createApp() {
     ]);
     if (forPost) await run(c.env.DB, "UPDATE scheduled_posts SET campaign_id = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", campaignId, now, forPost.id, T(c));
     await audit(c.env.DB, T(c), c.get("session").username, id ? "campaign.updated" : "campaign.created", String(campaignId));
-    if (before) await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.update", `campaign:${campaignId}`, `تعديل الحملة «${before.row.name}»`, before);
-    else await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.create", `campaign:${campaignId}`, `إنشاء الحملة «${d.name}»`, { id: campaignId });
+    if (before) await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.update", `campaign:${campaignId}`, `تعديل الأتمتة «${before.row.name}»`, before);
+    else await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.create", `campaign:${campaignId}`, `إنشاء الأتمتة «${d.name}»`, { id: campaignId });
     return c.json({ id: campaignId, warnings });
   }
 
@@ -3471,7 +3471,7 @@ export function createApp() {
     );
     if (!p.ok) return p.res;
     const src = id && (await first<Record<string, unknown>>(c.env.DB, "SELECT * FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c)));
-    if (!src) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!src) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const now = Date.now();
     if (p.data.activate) {
       const blocked = await activationBlock(c, String(src.type), null);
@@ -3502,7 +3502,7 @@ export function createApp() {
         : [c.env.DB.prepare("INSERT INTO campaign_media (campaign_id, media_id) SELECT ?, media_id FROM campaign_media WHERE campaign_id = ?").bind(r!.id, id)]),
     ]);
     await audit(c.env.DB, T(c), c.get("session").username, "campaign.duplicated", String(r!.id), { from: id, activate: p.data.activate });
-    await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.duplicate", `campaign:${r!.id}`, `نسخ الحملة «${name}»`, { id: r!.id });
+    await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.duplicate", `campaign:${r!.id}`, `نسخ الأتمتة «${name}»`, { id: r!.id });
     return c.json({ id: r!.id, status });
   });
 
@@ -3511,7 +3511,7 @@ export function createApp() {
     const p = await parseBody(c, z.object({ status: z.enum(["active", "paused", "archived", "draft"]) }));
     if (!p.ok) return p.res;
     const row = id && (await first<{ status: string; activated_at: number | null; name: string; type: string }>(c.env.DB, "SELECT status, activated_at, name, type FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c)));
-    if (!row) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!row) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     if (p.data.status === "active" && row.status !== "active") {
       const blocked = await activationBlock(c, row.type, id!);
       if (blocked) return blocked;
@@ -3533,7 +3533,7 @@ export function createApp() {
     await audit(c.env.DB, T(c), c.get("session").username, `campaign.${p.data.status}`, String(id), { cancelled });
     if (row.status !== p.data.status) {
       const word = { active: "تفعيل", paused: "إيقاف", archived: "أرشفة", draft: "إرجاع لمسودة" }[p.data.status];
-      await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.status", `campaign:${id}`, `${word} الحملة «${row.name}»`, { id, status: row.status });
+      await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.status", `campaign:${id}`, `${word} الأتمتة «${row.name}»`, { id, status: row.status });
     }
     return c.json({ ok: true, cancelled_jobs: cancelled });
   });
@@ -3542,12 +3542,12 @@ export function createApp() {
     const id = idParam(c);
     if (!id) return apiError(c, 404, "not_found", "غير موجود");
     const prev = await first<{ name: string; status: string }>(c.env.DB, "SELECT name, status FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", id, T(c));
-    if (!prev) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!prev) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const now = Date.now();
     await run(c.env.DB, "UPDATE campaigns SET deleted_at = ?, status = 'archived', updated_at = ? WHERE id = ? AND tenant_id = ?", now, now, id, T(c));
     const cancelled = await stopCampaignWork(c.env.DB, id, now, "campaign_deleted");
     await audit(c.env.DB, T(c), c.get("session").username, "campaign.deleted", String(id));
-    await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.delete", `campaign:${id}`, `حذف الحملة «${prev.name}»`, { id, status: prev.status });
+    await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.delete", `campaign:${id}`, `حذف الأتمتة «${prev.name}»`, { id, status: prev.status });
     return c.json({ ok: true, cancelled_jobs: cancelled });
   });
 
@@ -3844,7 +3844,7 @@ export function createApp() {
   api.post("/campaigns/:id/draws", async (c) => {
     const cid = idParam(c);
     const camp = cid && (await first(c.env.DB, "SELECT id FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", cid, T(c)));
-    if (!camp) return apiError(c, 404, "not_found", "الحملة غير موجودة");
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const p = await parseBody(c, drawInputSchema);
     if (!p.ok) return p.res;
     const d = p.data;
@@ -4602,7 +4602,7 @@ export function createApp() {
     }
     for (const t of p.data.templates) await run(c.env.DB, "INSERT INTO templates (tenant_id, kind, name, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", T(c), t.kind, t.name, t.body, now, now);
     await audit(c.env.DB, T(c), c.get("session").username, "settings.restored", undefined, { campaigns: restored });
-    return c.json({ ok: true, campaigns: restored, note: "الحملات المستعادة في وضع مسودة — راجعها ثم فعّلها." });
+    return c.json({ ok: true, campaigns: restored, note: "الأتمتة المستعادة في وضع مسودة — راجعها ثم فعّلها." });
   });
 
   api.post("/data/delete", async (c) => {

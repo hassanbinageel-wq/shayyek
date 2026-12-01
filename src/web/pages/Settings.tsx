@@ -177,13 +177,13 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
                 <Toggle
                   checked={!!s.any_reply_counts_as_start}
                   onChange={(v) => edit({ any_reply_counts_as_start: v })}
-                  label={<span className="inline-flex items-center gap-1.5">أي رد يُعد «ابدأ»<InfoDot text="في الحملات اللي تطلب من الشخص يرد في الخاص قبل ما يوصله المحتوى: لو مفعّل، أي رد منه (حتى «تم» أو إيموجي) يكمّل المسار. لو مطفأ، لازم يكتب «ابدأ» بالضبط. وينطبق نفس الشيء على «تحقق» في دعوة المتابعة." /></span>}
+                  label={<span className="inline-flex items-center gap-1.5">أي رد يُعد «ابدأ»<InfoDot text="في الأتمتة اللي تطلب من الشخص يرد في الخاص قبل ما يوصله المحتوى: لو مفعّل، أي رد منه (حتى «تم» أو إيموجي) يكمّل المسار. لو مطفأ، لازم يكتب «ابدأ» بالضبط. وينطبق نفس الشيء على «تحقق» في دعوة المتابعة." /></span>}
                   description="يكمل المسار حتى لو ما كتب «ابدأ» بالضبط"
                 />
                 <Toggle
                   checked={s.auto_recover_comments !== false}
                   onChange={(v) => edit({ auto_recover_comments: v })}
-                  label={<span className="inline-flex items-center gap-1.5">استرجاع التعليقات الفائتة<InfoDot text="أحيانًا ما توصلنا بعض التعليقات من Meta. كل ساعة يراجع النظام تعليقات منشورات حملاتك النشطة في آخر 7 أيام، ويرد على اللي فاتت حسب قواعد الحملة، بدون تكرار على من سبق الرد عليه. Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط." /></span>}
+                  label={<span className="inline-flex items-center gap-1.5">استرجاع التعليقات الفائتة<InfoDot text="أحيانًا ما توصلنا بعض التعليقات من Meta. كل ساعة يراجع النظام تعليقات منشورات أتمتتك النشطة في آخر 7 أيام، ويرد على اللي فاتت حسب قواعد الأتمتة، بدون تكرار على من سبق الرد عليه. Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط." /></span>}
                   description="كل ساعة، خلال 7 أيام (التعليقات اللي ما وصلت من Meta)"
                 />
               </div>

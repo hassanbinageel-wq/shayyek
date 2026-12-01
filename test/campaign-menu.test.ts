@@ -77,9 +77,9 @@ describe("«قائمة تفاعلية»: a campaign's own menu from a comment", 
     expect(out[0]).toMatchObject({ kind: "private_reply" });
     expect(out[0].text).toContain("• التغطية");
     // two campaigns, two trees: the same key in another campaign answers from that campaign
-    const id2 = await menuCampaign({ ...ROOT, children: [{ ...ROOT.children[0], text: "سعر الحملة الثانية" }] });
+    const id2 = await menuCampaign({ ...ROOT, children: [{ ...ROOT.children[0], text: "سعر الأتمتة الثانية" }] });
     await deliver(messagePayload({ postback: `hsn:cmenu:${id2}:price001` }), meta);
-    expect(meta.calls.filter((c) => c.kind === "dm").at(-1)!.msg!.text).toBe("سعر الحملة الثانية");
+    expect(meta.calls.filter((c) => c.kind === "dm").at(-1)!.msg!.text).toBe("سعر الأتمتة الثانية");
   });
 
   it("counts taps on the menu's links (the root's and an option's) on the person's conversation", async () => {

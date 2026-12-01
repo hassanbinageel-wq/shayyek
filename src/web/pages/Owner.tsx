@@ -208,7 +208,7 @@ function CustomersTab() {
               )}
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs [&>div]:min-w-0">
                 <div><b className="font-display block truncate text-sm" dir="ltr" title={t.ig_username ? `@${t.ig_username}` : undefined} style={{ textAlign: "right" }}>{t.ig_username ? `@${t.ig_username}` : "—"}</b><span className="muted">{t.ig_status === "active" ? "إنستقرام متصل" : t.ig_username ? "غير متصل" : "لم يربط بعد"}</span></div>
-                <div><b className="font-display block text-base">{t.active_campaigns}/{t.campaigns}</b><span className="muted">حملات نشطة</span></div>
+                <div><b className="font-display block text-base">{t.active_campaigns}/{t.campaigns}</b><span className="muted">أتمتة نشطة</span></div>
                 <div><b className="font-display block text-base">{t.flows_30d}</b><span className="muted">تفاعل (30 يوم)</span></div>
               </div>
               <SubscriptionBar t={t} onEdit={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
@@ -257,7 +257,7 @@ function CustomersTab() {
                 <button
                   className="btn btn-ghost min-h-9 text-xs text-red-600"
                   onClick={async () => {
-                    const typed = await askText({ title: `حذف «${t.name}» نهائيًا؟`, message: "تنحذف كل بياناته: الحملات والرسائل والسحوبات والسجلات. ما يمكن التراجع.", label: "للتأكيد اكتب اسم العميل كما هو", expect: t.name, confirmLabel: "حذف العميل نهائيًا", danger: true });
+                    const typed = await askText({ title: `حذف «${t.name}» نهائيًا؟`, message: "تنحذف كل بياناته: الأتمتة والرسائل والسحوبات والسجلات. ما يمكن التراجع.", label: "للتأكيد اكتب اسم العميل كما هو", expect: t.name, confirmLabel: "حذف العميل نهائيًا", danger: true });
                     if (typed === null) return;
                     act(() => api(`/api/owner/tenants/${t.id}`, { method: "DELETE", body: { confirm: typed } }), "تم حذف العميل");
                   }}
@@ -535,7 +535,7 @@ function CodesTab() {
 }
 
 const LIMIT_FIELDS: Array<[string, string]> = [
-  ["active_campaigns", "الحملات النشطة"],
+  ["active_campaigns", "الأتمتة النشطة"],
   ["monthly_messages", "الرسائل شهريًا"],
   ["draws_per_month", "السحوبات شهريًا"],
   ["staff", "عدد الموظفين (0 = بدون، فارغ = حتى 10)"],
@@ -578,12 +578,12 @@ function PlansTab() {
         />
         <p className="muted mt-2 text-xs">صمّام أمان: أوقفه فقط لو رفضت Meta إذن النشر في المراجعة، عشان يقدر العملاء يربطون حساباتهم.</p>
       </Card>
-      <Card title="👤 خطوة المتابعة في الحملات">
+      <Card title="👤 خطوة المتابعة في الأتمتة">
         <Toggle
           checked={settings.follow_step_customers}
           onChange={(on) => saveSetting({ follow_step_customers: on })}
           label="إظهار خطوة «المتابعة» للعملاء"
-          description={settings.follow_step_customers ? "ظاهرة: العميل يقدر يضيف دعوة متابعة اختيارية لحملته." : "مخفية: حملات العملاء تنحفظ بدون دعوة ولا شرط متابعة. حسابك يشوفها دائمًا."}
+          description={settings.follow_step_customers ? "ظاهرة: العميل يقدر يضيف دعوة متابعة اختيارية لأتمتته." : "مخفية: أتمتة العملاء تنحفظ بدون دعوة ولا شرط متابعة. حسابك يشوفها دائمًا."}
         />
       </Card>
       <Card title="صفحة الباقات العامة">
@@ -1421,7 +1421,7 @@ function HealthTab() {
               <dl className="muted grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <div>الباقة: <b className="text-[var(--text)]">{c.plan ?? "—"}</b>{c.days_left !== null ? ` · باقي ${c.days_left} يوم` : ""}</div>
                 <div>آخر دخول: <b className="text-[var(--text)]">{c.last_seen ? fmtTime(c.last_seen) : "أبدًا"}</b></div>
-                <div>حملات شغّالة: <b className="text-[var(--text)]">{c.active_campaigns}</b></div>
+                <div>أتمتة شغّالة: <b className="text-[var(--text)]">{c.active_campaigns}</b></div>
                 <div>تفاعل آخر 7 أيام: <b className="text-[var(--text)]">{c.people_7d}</b></div>
                 <div>الرسائل: <b className="text-[var(--text)]">{c.messages.used.toLocaleString("en-US")}{c.messages.limit ? ` / ${c.messages.limit.toLocaleString("en-US")}` : ""}</b></div>
                 <div>إنستقرام: <b className="text-[var(--text)]">{c.ig_status === "active" ? "متصل" : c.ig_status ? "يحتاج إعادة ربط" : "غير مربوط"}</b></div>
@@ -1492,7 +1492,7 @@ function CouponsTab() {
             ))}
           </div>
         </div>
-        <input className="input mt-3" placeholder="ملاحظة لك (اختياري): مثل حملة رمضان" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={120} />
+        <input className="input mt-3" placeholder="ملاحظة لك (اختياري): مثل أتمتة رمضان" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={120} />
         <button className="btn btn-primary mt-3" disabled={busy || f.code.length < 3 || !(Number(f.percent) >= 1 && Number(f.percent) <= 100)} onClick={create}>{busy ? "…" : "إنشاء الكوبون"}</button>
         <p className="muted mt-2 text-xs">العميل يكتب الكود في صفحة الباقات فيشوف السعر بعد الخصم، والكود ينكتب في رسالة السند اللي يرسلها لك. «الاستخدامات» = كم مرة أُرسل سند بهذا الكود.</p>
       </Card>

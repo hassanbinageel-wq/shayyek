@@ -374,7 +374,7 @@ async function execFollowCheck(ctx: EngineContext, job: JobRow, owner: string): 
     case "following":
       await transitionFlow(ctx, l.flow, "ready_to_deliver", { last_follow_result: "following" }, "follow_verified");
       if (prev === "not_following" && ctx.notify && !l.flow.is_demo) {
-        await ctx.notify(l.account.tenant_id, "new_follower", `🎉 متابع جديد: ${l.participant.username ? "@" + l.participant.username : "شخص"} تابعك عبر حملة «${l.campaign.name}»`);
+        await ctx.notify(l.account.tenant_id, "new_follower", `🎉 متابع جديد: ${l.participant.username ? "@" + l.participant.username : "شخص"} تابعك عبر أتمتة «${l.campaign.name}»`);
       }
       await enqueue(ctx.db, { ...common, kind: "send_message", purpose: "content", dedupKey: `deliver:${l.flow.id}` }, now);
       break;
@@ -560,7 +560,7 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
     if (isContent) {
       await transitionFlow(ctx, l.flow, "content_sent", { content_status: "accepted", content_delivered_at: now }, "content_accepted_by_meta");
       if (ctx.notify && !l.flow.is_demo) {
-        await ctx.notify(l.account.tenant_id, "delivery", `✅ استلم ${l.participant.username ? "@" + l.participant.username : "شخص"} محتوى حملة «${l.campaign.name}»`);
+        await ctx.notify(l.account.tenant_id, "delivery", `✅ استلم ${l.participant.username ? "@" + l.participant.username : "شخص"} محتوى أتمتة «${l.campaign.name}»`);
       }
     }
     if (channel === "private_reply" && l.campaign.public_reply_enabled && l.flow.source_comment_id) {

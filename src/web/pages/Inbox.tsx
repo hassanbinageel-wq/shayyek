@@ -92,7 +92,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
             <span className="muted font-bold">حساب غير معروف</span>
           )}
           <div className="muted truncate text-xs">
-            {data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون حملات"}
+            {data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون أتمتة"}
           </div>
         </div>
         {p.username && (

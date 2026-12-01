@@ -440,7 +440,7 @@ async function finalize(deps: PublishDeps, post: PostRow, account: AccountRow, t
   await audit(db, post.tenant_id, "system", "schedule.published", String(post.id), { media_id: mediaId });
   await removeFiles(deps, post.id);
   if (post.campaign_id && mediaId) await startCampaign(deps, post, mediaId);
-  else if (post.campaign_id) await log(db, post.id, "campaign", false, "ما عرفنا رقم المنشور، فما ربطنا الحملة تلقائيًا — اربطها يدويًا", now);
+  else if (post.campaign_id) await log(db, post.id, "campaign", false, "ما عرفنا رقم المنشور، فما ربطنا الأتمتة تلقائيًا — اربطها يدويًا", now);
 }
 
 export async function removeFiles(deps: Pick<PublishDeps, "db" | "deleteObject" | "now">, postId: number): Promise<void> {
@@ -468,14 +468,14 @@ async function startCampaign(deps: PublishDeps, post: PostRow, mediaId: string):
     post.campaign_id,
     post.tenant_id,
   );
-  if (!c) return log(db, post.id, "campaign", false, "الحملة المربوطة محذوفة", now);
+  if (!c) return log(db, post.id, "campaign", false, "الأتمتة المربوطة محذوفة", now);
   if (c.scope === "selected") await run(db, "INSERT OR IGNORE INTO campaign_media (campaign_id, media_id) VALUES (?, ?)", c.id, mediaId);
   const startAt = post.publish_requested_at ?? now;
   if (c.status !== "active") {
     const e = await getEntitlement(db, post.tenant_id, now);
     const active = await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM campaigns WHERE tenant_id = ? AND status = 'active' AND deleted_at IS NULL AND id != ?", post.tenant_id, c.id);
     if (!e.active || !e.limits.events.includes(c.type as any) || (e.limits.active_campaigns !== null && (active?.n ?? 0) >= e.limits.active_campaigns)) {
-      return log(db, post.id, "campaign", false, `ربطنا المنشور بالحملة «${c.name}» بس ما شغّلناها: باقتك ما تسمح بحملة نشطة إضافية`, now);
+      return log(db, post.id, "campaign", false, `ربطنا المنشور بالأتمتة «${c.name}» بس ما شغّلناها: باقتك ما تسمح بأتمتة نشطة إضافية`, now);
     }
     await run(db, "UPDATE campaigns SET status = 'active', activated_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", startAt, now, c.id, post.tenant_id);
   }
@@ -496,7 +496,7 @@ async function startCampaign(deps: PublishDeps, post: PostRow, mediaId: string):
     startAt - MIN,
     post.tenant_id,
   );
-  await log(db, post.id, "campaign", true, `بدأت الحملة «${c.name}» على المنشور`, now);
+  await log(db, post.id, "campaign", true, `بدأت الأتمتة «${c.name}» على المنشور`, now);
 }
 
 /** Daily: files of posts that ended (published / failed / cancelled) and stray uploads are removed. */

@@ -247,7 +247,7 @@ function SettingsFields({ form, set }: { form: DrawForm; set: (p: Partial<DrawFo
       <Toggle
         checked={form.exclude_previous_winners}
         onChange={(v) => set({ exclude_previous_winners: v })}
-        label="استبعاد من فاز في سحوبات سابقة بهذه الحملة"
+        label="استبعاد من فاز في سحوبات سابقة بهذه الأتمتة"
         description="يُطابَق بمعرّف الحساب الثابت الذي يرسله إنستقرام، وليس بالاسم الظاهر."
       />
     </div>
@@ -300,7 +300,7 @@ export function DrawsHomePage() {
   }, [campaigns, campaignId]);
 
   const create = async () => {
-    if (!campaignId) return toast("اختر الحملة المرتبطة بالسحب", "bad");
+    if (!campaignId) return toast("اختر الأتمتة المرتبطة بالسحب", "bad");
     setBusy(true);
     try {
       const r = await api(`/api/campaigns/${campaignId}/draws`, { body: payload(form) });
@@ -329,9 +329,9 @@ export function DrawsHomePage() {
       {creating && (
         <Modal open onClose={() => setCreating(false)} title="سحب جديد">
           <div className="space-y-4">
-            <Field label="الحملة المرتبطة" hint="تُستخدم لتنظيم السحوبات ولخيار «استبعاد من فاز في سحوبات سابقة بهذه الحملة».">
+            <Field label="الأتمتة المرتبطة" hint="تُستخدم لتنظيم السحوبات ولخيار «استبعاد من فاز في سحوبات سابقة بهذه الأتمتة».">
               <select className="input" value={campaignId} onChange={(e) => setCampaignId(e.target.value ? Number(e.target.value) : "")}>
-                {!campaigns?.length && <option value="">— لا توجد حملات، أنشئ حملة أولًا —</option>}
+                {!campaigns?.length && <option value="">— لا توجد أتمتة، أنشئ أتمتة أولًا —</option>}
                 {campaigns?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
@@ -728,7 +728,7 @@ export function DrawPage({ id }: { id: number }) {
   const exportPdf = () => {
     const lines: PdfLine[] = [
       { text: `نتائج السحب: ${d.name}`, size: 44, bold: true, gap: 10 },
-      { text: `الحملة: ${data.campaign?.name ?? ""}`, size: 26, color: "#374151" },
+      { text: `الأتمتة: ${data.campaign?.name ?? ""}`, size: 26, color: "#374151" },
       { text: `المصدر: ${d.source_type === "story" ? "ردود ستوري" : "تعليقات منشور"}${d.media_permalink ? ` — ${ltr(d.media_permalink)}` : ""}`, size: 22, color: "#374151" },
       { text: `وقت التنفيذ: ${d.drawn_at ? fmtTime(d.drawn_at) : "—"}`, size: 22, color: "#374151" },
       {
@@ -780,7 +780,7 @@ export function DrawPage({ id }: { id: number }) {
       })()}
       <PageHeader
         title={`🎁 ${d.name}`}
-        subtitle={`حملة «${data.campaign?.name ?? ""}» · ${d.source_type === "story" ? "ردود ستوري" : "تعليقات منشور"}`}
+        subtitle={`أتمتة «${data.campaign?.name ?? ""}» · ${d.source_type === "story" ? "ردود ستوري" : "تعليقات منشور"}`}
         actions={<Link to="/draws" className="btn btn-ghost">→ كل السحوبات</Link>}
       />
 

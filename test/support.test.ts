@@ -52,7 +52,7 @@ describe("support center: tickets", () => {
 
   it("a ticket has a number, a type and a state that follows the conversation; both sides are told", async () => {
     const A = await customer("shop_a");
-    const r = await call("/api/support", A, "POST", { category: "tech", subject: "الحملة ما ترد", body: "من أمس ما ترد على التعليقات" });
+    const r = await call("/api/support", A, "POST", { category: "tech", subject: "الأتمتة ما ترد", body: "من أمس ما ترد على التعليقات" });
     expect(r.status).toBe(200);
     expect(r.body.number).toBe(1000 + r.body.id);
     const id = r.body.id;
@@ -187,24 +187,24 @@ const PASTED = `**البداية والربط**
 
 ---
 
-**الحملات والردود**
+**الأتمتة والردود**
 
-**س: ليش الحملة ما ترد على التعليقات؟**
+**س: ليش الأتمتة ما ترد على التعليقات؟**
 ج: تأكد من هالنقاط:
-1) الحملة شغّالة.
+1) الأتمتة شغّالة.
 2) التعليق فيه كلمة تشغيل.
 
 ---
 
-**أسئلة يناسبها فيديو:** الربط والحملة.`;
+**أسئلة يناسبها فيديو:** الربط والأتمتة.`;
 
 describe("FAQ sections and import from text", () => {
   it("parses sections, multi-line answers and video links; notes after «---» are left out", async () => {
     const { parseFaqText } = await import("../src/shared/support");
     const r = parseFaqText(PASTED);
-    expect(r.sections.map((s) => [s.title, s.items.length])).toEqual([["البداية والربط", 2], ["الحملات والردود", 1]]);
+    expect(r.sections.map((s) => [s.title, s.items.length])).toEqual([["البداية والربط", 2], ["الأتمتة والردود", 1]]);
     expect(r.sections[0].items[0]).toMatchObject({ question: "كيف أربط حساب إنستقرام؟", video_url: "https://youtu.be/abc123" });
-    expect(r.sections[1].items[0].answer).toBe("تأكد من هالنقاط:\n1) الحملة شغّالة.\n2) التعليق فيه كلمة تشغيل.");
+    expect(r.sections[1].items[0].answer).toBe("تأكد من هالنقاط:\n1) الأتمتة شغّالة.\n2) التعليق فيه كلمة تشغيل.");
     expect(r.ignored.join(" ")).toContain("أسئلة يناسبها فيديو");
   });
 
@@ -214,18 +214,18 @@ describe("FAQ sections and import from text", () => {
     expect((await call("/api/owner/support-faq/import", OWNER, "POST", { text: PASTED })).body).toMatchObject({ added: 0, updated: 3 });
     expect((await call("/api/owner/support-faq/import", OWNER, "POST", { text: "كلام بدون أسئلة" })).status).toBe(422);
     let pub = (await call("/api/public/support")).body;
-    expect(pub.sections.map((s: any) => s.title)).toEqual(["البداية والربط", "الحملات والردود"]);
+    expect(pub.sections.map((s: any) => s.title)).toEqual(["البداية والربط", "الأتمتة والردود"]);
     const [s1, s2] = pub.sections;
     expect(pub.faq.filter((f: any) => f.section_id === s1.id)).toHaveLength(2);
     expect(pub.faq.find((f: any) => f.question.startsWith("كيف أربط")).video_url).toBe("https://youtu.be/abc123");
     // reorder + rename + move a question + delete a section (its questions stay, without a section)
     await call("/api/owner/support-faq-sections/order", OWNER, "PUT", { ids: [s2.id, s1.id] });
-    await call(`/api/owner/support-faq-sections/${s2.id}`, OWNER, "PUT", { title: "الحملات" });
+    await call(`/api/owner/support-faq-sections/${s2.id}`, OWNER, "PUT", { title: "الأتمتة" });
     const q = pub.faq.find((f: any) => f.section_id === s1.id);
     expect((await call(`/api/owner/support-faq/${q.id}/move`, OWNER, "POST", { section_id: s2.id })).status).toBe(200);
     expect((await call(`/api/owner/support-faq/${q.id}/move`, OWNER, "POST", { section_id: 99999 })).status).toBe(422);
     pub = (await call("/api/public/support")).body;
-    expect(pub.sections.map((s: any) => s.title)).toEqual(["الحملات", "البداية والربط"]);
+    expect(pub.sections.map((s: any) => s.title)).toEqual(["الأتمتة", "البداية والربط"]);
     expect(pub.faq.find((f: any) => f.id === q.id).section_id).toBe(s2.id);
     await call(`/api/owner/support-faq-sections/${s1.id}`, OWNER, "DELETE");
     pub = (await call("/api/public/support")).body;
@@ -244,7 +244,7 @@ describe("FAQ sections and import from text", () => {
     expect((await call("/api/owner/support-faq/import", OWNER, "POST", { text: PASTED })).body).toMatchObject({ added: 2, updated: 1 });
     const own = (await call("/api/owner/support-faq", OWNER)).body;
     expect(own.items).toHaveLength(3);
-    expect(own.sections.map((s: any) => s.title)).toEqual(["البداية والربط", "الحملات والردود"]);
+    expect(own.sections.map((s: any) => s.title)).toEqual(["البداية والربط", "الأتمتة والردود"]);
     expect(own.items.find((i: any) => i.question.startsWith("كيف أربط")).answer).toContain("ربط عبر Instagram");
   });
 

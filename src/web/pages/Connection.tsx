@@ -39,7 +39,7 @@ export function ConnectionPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="الربط" subtitle={`١) حساب إنستقرام — أساسي لتشغيل الحملات · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
+      <PageHeader title="الربط" subtitle={`١) حساب إنستقرام — أساسي لتشغيل الأتمتة · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
       {status === "ok" && <Alert tone="good">عاد المتصفح من Meta. الحالة أدناه مقروءة من الخادم مباشرة.</Alert>}
       {status === "error" && <Alert tone="bad">لم يكتمل الربط. أكثر سبب شائع: حساب إنستقرام <b>شخصي</b> — حوّله إلى «احترافي» (الإعدادات ← نوع الحساب والأدوات ← التبديل إلى حساب احترافي) ثم أعد المحاولة.</Alert>}
       {!data.configured && <Alert tone="warn">لم تُضبط بيانات تطبيق Meta على الخادم (INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).</Alert>}
@@ -70,12 +70,12 @@ export function ConnectionPage() {
                   run("gate", async () => {
                     if (v && !(await askConfirm({ title: "تفعيل شرط المتابعة الإلزامي؟", message: "معيار Meta للسبام يمنع ربط المحتوى بالمتابعة، والمخاطرة على هذا الحساب تتحملها أنت. لا تعرضه في مراجعة Meta ولا تفعّله لحسابات العملاء.", confirmLabel: "أفهم المخاطرة — فعّل", danger: true }))) return;
                     await api("/api/account/follow-gate", { body: { allowed: v } });
-                    toast(v ? "تم السماح بشرط المتابعة لهذا الحساب" : "أُوقف شرط المتابعة — الحملات تُرسل المحتوى للجميع");
+                    toast(v ? "تم السماح بشرط المتابعة لهذا الحساب" : "أُوقف شرط المتابعة — الأتمتة تُرسل المحتوى للجميع");
                     reload();
                   })
                 }
                 label="السماح بشرط المتابعة الإلزامي (لحساباتك فقط)"
-                description="عند الإيقاف: أي حملة عليها الشرط ترسل المحتوى للجميع مباشرة. باقي الحملات تستخدم الدعوة الاختيارية."
+                description="عند الإيقاف: أي أتمتة عليها الشرط ترسل المحتوى للجميع مباشرة. باقي الأتمتة تستخدم الدعوة الاختيارية."
               />
             </div>}
             {a.last_error && <Alert tone="warn">آخر خطأ: {a.last_error}</Alert>}

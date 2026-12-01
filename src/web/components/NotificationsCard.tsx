@@ -79,7 +79,7 @@ export function NotificationsCard() {
           <Toggle checked={!!s.enabled} onChange={(v) => save({ enabled: v })} label="تفعيل الإشعارات" description="رئيسي: بدونه لا يُرسل أي إشعار" disabled={!ready || busy} />
           {s.enabled && (
             <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] [&>*]:py-2">
-              <Toggle checked={s.daily_report} onChange={(v) => save({ daily_report: v })} label="التقرير اليومي" description="ملخص آخر 24 ساعة: تعليقات، أشخاص، متابعون جدد، من استلم المحتوى، من ضغط الرابط، وأنشط الحملات." />
+              <Toggle checked={s.daily_report} onChange={(v) => save({ daily_report: v })} label="التقرير اليومي" description="ملخص آخر 24 ساعة: تعليقات، أشخاص، متابعون جدد، من استلم المحتوى، من ضغط الرابط، وأنشط الأتمتة." />
               {s.daily_report && (
                 <Field label="ساعة إرسال التقرير">
                   <select className="input max-w-xs" value={s.report_hour} onChange={(e) => save({ report_hour: Number(e.target.value) })}>
@@ -87,18 +87,18 @@ export function NotificationsCard() {
                   </select>
                 </Field>
               )}
-              <Toggle checked={s.weekly_report !== false} onChange={(v) => save({ weekly_report: v })} label="التقرير الأسبوعي" description="كل سبت بنفس ساعة التقرير: آخر 7 أيام مقابل الأسبوع اللي قبله — التفاعل، المبيعات والربح، أفضل حملة وأفضل منشور، مع رابط التقرير الكامل." />
+              <Toggle checked={s.weekly_report !== false} onChange={(v) => save({ weekly_report: v })} label="التقرير الأسبوعي" description="كل سبت بنفس ساعة التقرير: آخر 7 أيام مقابل الأسبوع اللي قبله — التفاعل، المبيعات والربح، أفضل أتمتة وأفضل منشور، مع رابط التقرير الكامل." />
               <Toggle checked={s.alert_reauth} onChange={(v) => save({ alert_reauth: v })} label="تنبيه عند انقطاع ربط إنستقرام" description="حتى تعيد الربط بسرعة ولا تتوقف الردود." />
               <Toggle checked={s.alert_failures} onChange={(v) => save({ alert_failures: v })} label="تنبيه عند فشل عدة رسائل" description="3 رسائل أو أكثر فشلت خلال ساعة (مرة كل 3 ساعات كحد أقصى)." />
               <Toggle checked={s.alert_usage !== false} onChange={(v) => save({ alert_usage: v })} label="تنبيه عند الاقتراب من الحد المجاني (80%)" description="تقديري، مرة كل 12 ساعة كحد أقصى." />
-              <Toggle checked={s.alert_stock !== false} onChange={(v) => save({ alert_stock: v })} label="تنبيه المخزون" description="لما ينفد منتج تروّج له حملة شغّالة، ولما يرجع للمخزون — مع وش سوّت الحملة." />
+              <Toggle checked={s.alert_stock !== false} onChange={(v) => save({ alert_stock: v })} label="تنبيه المخزون" description="لما ينفد منتج تروّج له أتمتة شغّالة، ولما يرجع للمخزون — مع وش سوّت الأتمتة." />
               <Toggle checked={s.alert_spike} onChange={(v) => save({ alert_spike: v })} label="تنبيه التفاعل الكبير" description={`عندما يتفاعل ${s.spike_per_hour} شخصًا أو أكثر خلال ساعة.`} />
               {s.alert_spike && (
                 <Field label="حد التفاعل الكبير (أشخاص في الساعة)">
                   <input className="input max-w-xs" type="number" min={5} defaultValue={s.spike_per_hour} onBlur={(e) => Number(e.target.value) !== s.spike_per_hour && save({ spike_per_hour: Number(e.target.value) })} />
                 </Field>
               )}
-              <Toggle checked={s.notify_new_follower} onChange={(v) => save({ notify_new_follower: v })} label="إشعار لكل متابع جديد" description="رسالة عند كل شخص يتابعك عبر الحملات (قد تكون كثيرة)." />
+              <Toggle checked={s.notify_new_follower} onChange={(v) => save({ notify_new_follower: v })} label="إشعار لكل متابع جديد" description="رسالة عند كل شخص يتابعك عبر الأتمتة (قد تكون كثيرة)." />
               <Toggle checked={s.notify_delivery} onChange={(v) => save({ notify_delivery: v })} label="إشعار لكل تسليم محتوى" description="رسالة عند كل شخص يستلم المحتوى (قد تكون كثيرة جدًا)." />
             </div>
           )}

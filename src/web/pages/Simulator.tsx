@@ -162,12 +162,12 @@ export function SimulatorPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">المحاكاة</h1>
-          <p className="muted mt-1 text-sm">جرّب أي حملة بنفس محرك الإنتاج — لا يُرسل أي شيء إلى إنستقرام.</p>
+          <p className="muted mt-1 text-sm">جرّب أي أتمتة بنفس محرك الإنتاج — لا يُرسل أي شيء إلى إنستقرام.</p>
         </div>
         <span className="chip bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />وضع تجريبي</span>
       </header>
       <div className="surface-2 inline-flex rounded-full p-1 text-sm" role="tablist">
-        {([["campaigns", "الحملات"], ["menu", "القائمة التلقائية"]] as const).map(([k, l]) => (
+        {([["campaigns", "الأتمتة"], ["menu", "القائمة التلقائية"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={simTab === k} onClick={() => setSimTab(k)} className={`rounded-full px-4 py-1.5 font-semibold ${simTab === k ? "bg-[var(--surface)] shadow" : "muted"}`}>{l}</button>
         ))}
       </div>
@@ -178,9 +178,9 @@ export function SimulatorPage() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_330px_minmax(0,0.9fr)]">
         <Card title="السيناريو">
           <div className="space-y-4">
-            <Field label="الحملة" hint="اختيار حملة يسمح بتجربة المسودات. بدون اختيار تُستخدم الحملات النشطة.">
+            <Field label="الأتمتة" hint="اختيار أتمتة يسمح بتجربة المسودات. بدون اختيار تُستخدم الأتمتة النشطة.">
               <select className="input" value={campaignId} onChange={(e) => pickCampaign(e.target.value ? Number(e.target.value) : "")}>
-                <option value="">— الحملات النشطة —</option>
+                <option value="">— الأتمتة النشطة —</option>
                 {campaigns?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
@@ -239,7 +239,7 @@ export function SimulatorPage() {
         <Card title="الخط الزمني" action={flowState ? <span className="chip bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />{AR_LABELS[flowState] ?? flowState}</span> : undefined} className="lg:col-span-2 xl:col-span-1">
           {!timeline.length ? (
             <ol className="muted list-decimal space-y-1.5 pr-5 text-sm">
-              <li>اختر الحملة وحالة الشخص واضغط «تشغيل».</li>
+              <li>اختر الأتمتة وحالة الشخص واضغط «تشغيل».</li>
               <li>تظهر الرسائل في الجوال كما يشوفها الشخص.</li>
               <li>اضغط «ابدأ» أو «تحقّق من المتابعة» داخل الرسالة، أو اكتب أي رد.</li>
               <li>كل خطوة يسويها النظام تظهر هنا بالترتيب.</li>

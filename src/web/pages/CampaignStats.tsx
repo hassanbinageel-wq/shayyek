@@ -227,10 +227,10 @@ function CommentAudit({ id, mediaById, mediaIds }: { id: number; mediaById: Map<
   const ERR: Record<string, string> = {
     no_account: "اربط حساب إنستقرام أولًا.",
     no_token: "التفويض غير متاح — أعد ربط الحساب.",
-    no_media: "ما فيه منشورات مرتبطة بهذه الحملة بعد.",
+    no_media: "ما فيه منشورات مرتبطة بهذه الأتمتة بعد.",
     auth: "انتهى تفويض الحساب — أعد الربط.",
     rate_limited: "بلغت حد طلبات Meta مؤقتًا — النتيجة جزئية، جرّب بعد شوي.",
-    media_not_in_campaign: "هذا المنشور مو ضمن منشورات الحملة.",
+    media_not_in_campaign: "هذا المنشور مو ضمن منشورات الأتمتة.",
   };
   return (
     <Card
@@ -242,14 +242,14 @@ function CommentAudit({ id, mediaById, mediaIds }: { id: number; mediaById: Map<
       }
     >
       <p className="muted text-sm">
-        يقرأ كل التعليقات الموجودة فعلًا على منشورات الحملة من إنستقرام (الواجهة الرسمية) ويقارنها بسجلّك: مين انرد عليه، ومين وصلنا وما انرد (مثل ما طابق الكلمات أو مكرر)، ومين ما وصلنا أصلًا.
+        يقرأ كل التعليقات الموجودة فعلًا على منشورات الأتمتة من إنستقرام (الواجهة الرسمية) ويقارنها بسجلّك: مين انرد عليه، ومين وصلنا وما انرد (مثل ما طابق الكلمات أو مكرر)، ومين ما وصلنا أصلًا.
       </p>
       <p className="muted mt-1 text-xs">💡 السحوبات تجلب المشاركين مباشرة من إنستقرام وقت السحب، فكل المعلّقين يدخلون السحب حتى لو ما وصلتنا تعليقاتهم. ردودك أنت تحت التعليقات ما تنحسب، واللي سبق ورديت عليه وعلّق مرة ثانية ينحسب «تم الرد».</p>
       {mediaIds.length > 1 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="muted">افحص:</span>
           <select className="input max-w-xs" value={post} onChange={(e) => setPost(e.target.value)}>
-            <option value="">كل منشورات الحملة</option>
+            <option value="">كل منشورات الأتمتة</option>
             {mediaIds.map((m) => <option key={m} value={m}>{postName(m)}</option>)}
           </select>
         </div>
@@ -344,8 +344,8 @@ export function CampaignStatsPage({ id }: { id: number }) {
         subtitle="أرقام حقيقية من الإنتاج فقط (بدون المحاكاة). «وصلتهم الرسالة» = قبلت Meta إرسالها، وليس بالضرورة أنها قُرئت."
         actions={
           <>
-            <Link to={`/campaigns/${id}`} className="btn btn-ghost">✏️ تعديل الحملة</Link>
-            <Link to="/campaigns" className="btn btn-ghost">→ الحملات</Link>
+            <Link to={`/campaigns/${id}`} className="btn btn-ghost">✏️ تعديل الأتمتة</Link>
+            <Link to="/campaigns" className="btn btn-ghost">→ الأتمتة</Link>
           </>
         }
       />
@@ -364,11 +364,11 @@ export function CampaignStatsPage({ id }: { id: number }) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 ">
-            {isComment && <Stat icon={<Icon name="msg" size={18} />} accent="sky" label="التعليقات المستلمة" info="كل التعليقات اللي وصلت للنظام على منشورات الحملة (مع المكرر وردودك أنت). «طابقت الكلمات» = منها كم تعليق فيه كلمة من كلمات الحملة." value={t.comments_total} hint={`${t.comments_matched} طابقت الكلمات`} />}
-            <Stat icon={<Icon name="users" size={18} />} label="أشخاص تفاعلوا" info="عدد الأشخاص المختلفين اللي شغّلوا الحملة (علّقوا بكلمة مطابقة). الشخص ينحسب مرة وحدة حتى لو علّق أكثر من مرة." value={t.people} hint={`${t.triggers} مرة تشغيل · اضغط لعرض الأسماء`} onClick={() => show("all")} />
+            {isComment && <Stat icon={<Icon name="msg" size={18} />} accent="sky" label="التعليقات المستلمة" info="كل التعليقات اللي وصلت للنظام على منشورات الأتمتة (مع المكرر وردودك أنت). «طابقت الكلمات» = منها كم تعليق فيه كلمة من كلمات الأتمتة." value={t.comments_total} hint={`${t.comments_matched} طابقت الكلمات`} />}
+            <Stat icon={<Icon name="users" size={18} />} label="أشخاص تفاعلوا" info="عدد الأشخاص المختلفين اللي شغّلوا الأتمتة (علّقوا بكلمة مطابقة). الشخص ينحسب مرة وحدة حتى لو علّق أكثر من مرة." value={t.people} hint={`${t.triggers} مرة تشغيل · اضغط لعرض الأسماء`} onClick={() => show("all")} />
             <Stat icon={<Icon name="send" size={18} />} accent="pink" label="وصلتهم الرسالة" info="كم شخص قبلت Meta إرسال الرسالة الخاصة له. النسبة = منهم كم من اللي تفاعلوا. ما تعني إنه قرأها." value={t.reached} hint={pct(t.reached, t.people)} tone="good" onClick={() => show("reached")} />
-            {gated && <Stat icon={<Icon name="userplus" size={18} />} accent="green" label="تابعوا بسبب الحملة" info="أشخاص كانوا مو متابعين وقت التفاعل، وبعدها صاروا متابعين أثناء الحملة." value={t.new_followers} hint="متابعون جدد" tone="good" onClick={() => show("new_follower")} />}
-            {gated && <Stat icon={<Icon name="heart" size={18} />} accent="orange" label="كانوا متابعين أصلًا" info="أشخاص كانوا متابعين لحسابك من قبل ما يتفاعلوا مع الحملة." value={t.already_following} onClick={() => show("already_following")} />}
+            {gated && <Stat icon={<Icon name="userplus" size={18} />} accent="green" label="تابعوا بسبب الأتمتة" info="أشخاص كانوا مو متابعين وقت التفاعل، وبعدها صاروا متابعين أثناء الأتمتة." value={t.new_followers} hint="متابعون جدد" tone="good" onClick={() => show("new_follower")} />}
+            {gated && <Stat icon={<Icon name="heart" size={18} />} accent="orange" label="كانوا متابعين أصلًا" info="أشخاص كانوا متابعين لحسابك من قبل ما يتفاعلوا مع الأتمتة." value={t.already_following} onClick={() => show("already_following")} />}
             <Stat icon={<Icon name="check" size={18} />} accent="green" label="استلموا المحتوى" info="كم شخص وصلته الرسالة الأخيرة (الرابط أو المحتوى). «تحويل» = منهم كم من اللي تفاعلوا." value={t.delivered} hint={`تحويل ${pct(t.delivered, t.people)}`} tone="good" onClick={() => show("delivered")} />
             <Stat icon={<Icon name="click" size={18} />} accent="sky" label="ضغطوا الرابط" info="كم شخص ضغط على الرابط اللي أرسلناه. النسبة = منهم كم من اللي استلموا المحتوى، و«ضغطة» = كل الضغطات مع المكرر." value={t.clicked} hint={`${pct(t.clicked, t.delivered)} ممن استلموا · ${t.clicks_total} ضغطة`} tone="good" onClick={() => show("clicked")} />
           </div>
@@ -379,7 +379,7 @@ export function CampaignStatsPage({ id }: { id: number }) {
                 <Funnel
                   base={t.people}
                   steps={[
-                    ["تفاعلوا مع الحملة", t.people, "bg-violet-500"],
+                    ["تفاعلوا مع الأتمتة", t.people, "bg-violet-500"],
                     ["وصلتهم رسالة خاصة", t.reached, "bg-sky-500"],
                     ...(gated ? ([["ضغطوا «ابدأ» / تحقّقوا", t.interacted, "bg-indigo-500"], ["تابعوا الحساب (جدد)", t.new_followers, "bg-fuchsia-500"]] as Array<[string, number, string]>) : []),
                     ["استلموا المحتوى", t.delivered, "bg-emerald-500"],
@@ -402,7 +402,7 @@ export function CampaignStatsPage({ id }: { id: number }) {
 
           <h2 className="pt-2 text-lg font-bold">{isComment ? "حسب كل منشور / ريل" : "حسب المصدر"}</h2>
           {!data.media.length ? (
-            <Empty title="لا توجد بيانات بعد">ستظهر الأرقام هنا بعد أول تفاعل حقيقي مع الحملة.</Empty>
+            <Empty title="لا توجد بيانات بعد">ستظهر الأرقام هنا بعد أول تفاعل حقيقي مع الأتمتة.</Empty>
           ) : (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {data.media.map((m: any) => (

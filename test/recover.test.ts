@@ -48,7 +48,7 @@ describe("recovery of comments whose webhook never arrived", () => {
     const items = ((await (await call("/api/recover/items", { headers: auth })).json()) as any).items;
     expect(items.map((i: any) => i.sender_username).sort()).toEqual(["missed_user", "x"]);
     const got = items.find((i: any) => i.sender_username === "missed_user");
-    expect(got).toMatchObject({ text: "أبغى الكورس", caption: "ريل الكورس", status: "processed", campaign_name: "حملة" });
+    expect(got).toMatchObject({ text: "أبغى الكورس", caption: "ريل الكورس", status: "processed", campaign_name: "أتمتة" });
     expect(got.sent.length).toBeGreaterThan(0);
     expect(items.find((i: any) => i.sender_username === "x").status).toBe("ignored");
     // recovered events do not pretend a webhook arrived
