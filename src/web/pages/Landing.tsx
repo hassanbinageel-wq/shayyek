@@ -88,6 +88,7 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
       </header>
 
       {/* ---------- hero ---------- */}
+      <MobileHero startHref={startHref} openLogin={openLogin} />
       <section className="wrap lp-hero">
         <div className="lp-copy">
           <span className="lp-badge"><i />ربط رسمي عبر Meta</span>
@@ -224,6 +225,55 @@ const STEPS = [
   { t: "شيّك يرد عنك", d: "كل تعليق مطابق ينرد عليه فورًا، وأنت تتابع النتائج والمبيعات من لوحة التحكم." },
 ];
 
+/** The comment on the post, the automatic public reply, a moving arrow, and the private message with the link. */
+function Story({ short = false }: { short?: boolean }) {
+  return (
+    <>
+      <span className="lp-sec-pill">على المنشور</span>
+      <div className="lp-c1"><span className="u">ن</span><div><b dir="ltr">noura.sa</b> بكم؟ أبي الرابط 😍{!short && <small>الحين</small>}</div></div>
+      <div className="lp-c2"><div><b dir="ltr">finjan.store</b> أرسلنا لك الرابط في الخاص 💌{!short && <small>رد تلقائي</small>}</div></div>
+      <div className="lp-arrow"><span className="ball">⬇</span><b>ويوصلها في الخاص</b></div>
+      <div className="me">{short ? "" : "أهلين نورة 👋 "}هذا رابط المنتج وكود خصمك <b>FINJAN10</b><div className="linkbtn">🛍️ افتح الرابط</div></div>
+    </>
+  );
+}
+
+/** Phones: one coloured card with the title and buttons, and a phone that turns between the conversation and the analytics. */
+function MobileHero({ startHref, openLogin }: { startHref: string; openLogin: () => void }) {
+  return (
+    <section className="lp-mhero">
+      <div className="card">
+        <span className="pill"><i />ربط رسمي عبر Meta</span>
+        <h1>حسابك يرد بنفسه على <span>كل تعليق</span> ورسالة</h1>
+        <p>ردود تلقائية بالعربي، الرابط في الخاص خلال ثوانٍ، وسحوبات عادلة.</p>
+        <div className="ctas"><a href={startHref} className="a">ابدأ مجانًا</a><button type="button" className="b" onClick={openLogin}>تسجيل الدخول</button></div>
+        <div className="stage" aria-hidden="true"><div className="flip">
+          <div className="peek face"><div className="scr">
+            <div className="island" />
+            <div className="top"><div className="lp-av"><svg viewBox="0 0 24 24" fill="none" stroke="#fff6ea" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" /></svg></div><div><b>فنجان</b> <small dir="ltr">@finjan.store</small></div></div>
+            <div className="lp-chat"><Story short /></div>
+          </div></div>
+          <div className="peek face back"><div className="scr">
+            <div className="island" />
+            <div className="top"><div className="lp-av an">📊</div><div><b>التحليلات</b> <small>اليوم</small></div></div>
+            <div className="an">
+              <div className="k3"><div><b className="lp-grad-text">1,284</b><span>رد تلقائي</span></div><div><b>312</b><span>ضغطة رابط</span></div><div><b>4,350</b><span>مبيعات ر.س</span></div></div>
+              <div className="bars">{[38, 55, 46, 72, 64, 88, 100].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</div>
+              <div className="best">🏆 أفضل منشور: «عرض اليوم ☕» · 128 طلب</div>
+            </div>
+          </div></div>
+        </div></div>
+      </div>
+      <div className="tabs" aria-hidden="true"><span className="t1">💬 المحادثة</span><span className="t2">📊 التحليلات</span></div>
+      <div className="stats">
+        <div><b className="lp-grad-text">ثوانٍ</b><span>وقت الرد</span></div>
+        <div><b>24/7</b><span>شغّال دايم</span></div>
+        <div><b>مجاني</b><span>للبداية</span></div>
+      </div>
+    </section>
+  );
+}
+
 /** The hero picture: the dashboard, a phone with a real-looking reply, and two small cards. Example data only. */
 function HeroPicture() {
   return (
@@ -249,15 +299,9 @@ function HeroPicture() {
         <div className="island" />
         <div className="bar">
           <div className="lp-av"><svg viewBox="0 0 24 24" fill="none" stroke="#fff6ea" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" /></svg></div>
-          <div><b>فنجان</b><small><bdi dir="ltr">@finjan.store</bdi> · رسائل</small></div>
+          <div><b>فنجان</b><small><bdi dir="ltr">@finjan.store</bdi></small></div>
         </div>
-        <div className="lp-chat">
-          <div className="when">علّقت على منشورك · الحين</div>
-          <div className="cmt"><small>تعليق</small>بكم؟ أبي الرابط 😍</div>
-          <div className="me">أهلين نورة 👋 هذا رابط المنتج وكود خصمك <b>FINJAN10</b><div className="linkbtn">🛍️ افتح الرابط</div></div>
-          <div className="you">مشكورين، وصل بسرعة! 🤍</div>
-          <div className="me">العفو! أي سؤال حنا هنا ✨</div>
-        </div>
+        <div className="lp-chat"><Story /></div>
         <div className="input">اكتب رسالة…</div>
       </div></div>
       <div className="lp-float lp-f1"><div className="ic" style={{ background: "#ecfdf3" }}>✅</div><div><b>انرسل الرابط تلقائيًا</b><span>خلال ثوانٍ من التعليق</span></div></div>
