@@ -1,4 +1,3 @@
-import { webhookLabel } from "../../shared/states";
 import { askConfirm, askChoice } from "../components/Confirm";
 import { useState } from "react";
 import { api } from "../api";
@@ -59,9 +58,7 @@ export function ConnectionPage() {
             <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
               <div><dt className="muted">حالة التفويض</dt><dd><Badge value={a.status} label={a.status === "active" ? "فعّال" : a.status === "needs_reauth" ? "يحتاج إعادة ربط" : a.status} /></dd></div>
               <div><dt className="muted">انتهاء التفويض</dt><dd>{a.token_expires_at ? fmtTime(a.token_expires_at) : "غير متاح"}</dd></div>
-              <div><dt className="muted">استقبال التعليقات والرسائل</dt><dd><Badge value={a.webhook_status} label={webhookLabel(a.webhook_status)} /> <span className="muted">({a.webhook_fields.join(", ") || "—"})</span></dd></div>
               <div><dt className="muted">آخر حدث وصل</dt><dd>{fmtTime(a.last_webhook_at)}</dd></div>
-              <div><dt className="muted">التحقق من المتابعة</dt><dd><Badge value={a.follow_check_support} label={{ supported: "مدعوم (تم رصد الحقل)", unsupported: "غير متاح", unknown: "لم يُختبر بعد" }[a.follow_check_support as string]} /></dd></div>
               <div><dt className="muted">آخر تجديد للتوكن</dt><dd>{fmtTime(a.token_refreshed_at)}</dd></div>
             </dl>
             {a.follow_check_note && <Alert tone="warn">سبب تعذر التحقق من المتابعة: {a.follow_check_note}</Alert>}
