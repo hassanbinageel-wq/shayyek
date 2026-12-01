@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { audit, first, run } from "../lib/db";
+import { audit, first, OWNER_TENANT, run } from "../lib/db";
 import { checkFreeOnConnect } from "./freeplan";
 import { decryptSecret, encryptSecret } from "../lib/crypto";
 import { notify } from "./notify";
@@ -104,6 +104,31 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
     return { ok: false, error: "account_owned_by_other_customer: هذا الحساب مربوط بعميل آخر في الخدمة — تواصل مع الإدارة" };
   }
 
+  // One Instagram account per subscription: switching to a different one needs the owner's approval.
+  const lock = await first<{ is_owner: number; ig_bound_id: string | null; ig_bound_username: string | null; ig_change_allowed: number; name: string }>(
+    env.DB,
+    "SELECT is_owner, ig_bound_id, ig_bound_username, ig_change_allowed, name FROM tenants WHERE id = ?",
+    tenantId,
+  );
+  if (lock && !lock.is_owner && lock.ig_bound_id && lock.ig_bound_id !== igUserId && !lock.ig_change_allowed) {
+    const at = Date.now();
+    await run(
+      env.DB,
+      "UPDATE tenants SET ig_change_request = ?, updated_at = ? WHERE id = ?",
+      JSON.stringify({ ig_user_id: igUserId, username: me.data.username ?? null, at }),
+      at,
+      tenantId,
+    );
+    await audit(env.DB, tenantId, "system", "account.connect_refused", igUserId, { reason: "locked_to_other_account", bound: lock.ig_bound_id });
+    const nu = me.data.username ? `@${me.data.username}` : "حساب جديد";
+    const ou = lock.ig_bound_username ? `@${lock.ig_bound_username}` : "حسابه الحالي";
+    await notify(env, OWNER_TENANT, "system", `🔐 طلب تغيير حساب إنستقرام\n${lock.name} يبغى يربط ${nu} بدل ${ou}. وافق أو ارفض من «العملاء».`, undefined, { link: "/owner?tab=customers" });
+    return {
+      ok: false,
+      error: `account_locked: اشتراكك مربوط بحساب ${ou}. تغيير حساب إنستقرام يحتاج موافقة الإدارة — أرسلنا طلبك، وبنبلغك أول ما يتوافق عليه.`,
+    };
+  }
+
   const now = Date.now();
   const enc = await encryptSecret(token, env.TOKEN_ENC_KEY, aad(igUserId));
   // Meta normally returns the granted permissions; without them, assume what was requested.
@@ -154,6 +179,14 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
   );
   const acc = await first<AccountRow>(env.DB, "SELECT * FROM instagram_accounts WHERE ig_user_id = ? AND tenant_id = ?", igUserId, tenantId);
   if (!acc) return { ok: false, error: "account_owned_by_other_customer: هذا الحساب مربوط بعميل آخر في الخدمة — تواصل مع الإدارة" };
+  // The subscription is now bound to this account; an approval is used up by the switch.
+  await run(
+    env.DB,
+    "UPDATE tenants SET ig_bound_id = ?, ig_bound_username = ?, ig_change_allowed = 0, ig_change_request = NULL WHERE id = ? AND is_owner = 0",
+    igUserId,
+    me.data.username ?? null,
+    tenantId,
+  );
   await subscribeWebhooks(env, acc.id, token);
   await audit(env.DB, tenantId, "admin", "account.connected", igUserId, { username: me.data.username, scopes });
   await checkFreeOnConnect(env, tenantId, igUserId, me.data.username ?? null, now);

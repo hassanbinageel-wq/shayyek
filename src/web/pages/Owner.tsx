@@ -206,6 +206,22 @@ function CustomersTab() {
                   <span className="block">{t.dup_ig.blocked > 0 ? `انتهت باقته المجانية تلقائيًا${t.dup_ig.blocked > 1 ? ` (${t.dup_ig.blocked} محاولات)` : ""} — يقدر يشترك بباقة مدفوعة.` : "ما يقدر يفعّل الباقة المجانية بهذا الحساب."}</span>
                 </div>
               )}
+              {t.ig_change_request && (
+                <div className="mt-3 rounded-2xl border border-violet-400/70 bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:border-violet-700/70 dark:bg-violet-950/40 dark:text-violet-200">
+                  <b className="block">🔐 طلب تغيير حساب إنستقرام</b>
+                  <span className="block">يبغى يربط <bdi dir="ltr">{t.ig_change_request.username ? `@${t.ig_change_request.username}` : "حساب جديد"}</bdi> بدل <bdi dir="ltr">{t.ig_bound_username ? `@${t.ig_bound_username}` : "حسابه الحالي"}</bdi> · {fmtTime(t.ig_change_request.at)}</span>
+                  <div className="mt-2 flex gap-2">
+                    <button className="btn btn-primary min-h-8 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "تمت الموافقة — يقدر يربط الحساب الجديد مرة وحدة")}>وافق</button>
+                    <button className="btn btn-ghost min-h-8 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: false } }), "تم رفض الطلب")}>ارفض</button>
+                  </div>
+                </div>
+              )}
+              {t.ig_change_allowed && !t.ig_change_request && (
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 px-3 py-2 text-xs dark:border-emerald-800/60">
+                  <span>✅ مسموح له يغيّر حساب إنستقرام مرة وحدة</span>
+                  <button className="btn btn-ghost min-h-8 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: false } }), "أُلغي السماح")}>إلغاء</button>
+                </div>
+              )}
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs [&>div]:min-w-0">
                 <div><b className="font-display block truncate text-sm" dir="ltr" title={t.ig_username ? `@${t.ig_username}` : undefined} style={{ textAlign: "right" }}>{t.ig_username ? `@${t.ig_username}` : "—"}</b><span className="muted">{t.ig_status === "active" ? "إنستقرام متصل" : t.ig_username ? "غير متصل" : "لم يربط بعد"}</span></div>
                 <div><b className="font-display block text-base">{t.active_campaigns}/{t.campaigns}</b><span className="muted">أتمتة نشطة</span></div>
@@ -230,6 +246,9 @@ function CustomersTab() {
                     description="لحساباتك فقط — لا تفعّله لحسابات العملاء"
                   />
                 </div>
+              )}
+              {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
+                <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setPlanFor(t)}><Icon name="zap" size={15} />الباقة</button>

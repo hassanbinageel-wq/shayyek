@@ -600,6 +600,9 @@ export function createApp() {
       const detail = sanitize(r.error ?? "unknown");
       console.error("oauth failed", detail);
       await audit(c.env.DB, owner.tenant_id, "system", "oauth.failed", undefined, { detail });
+      // Refusals by our own rules (account belongs to someone else, or the subscription is locked): show them as they are.
+      const own = /^account_(locked|owned_by_other_customer): (.+)$/.exec(r.error ?? "");
+      if (own) return c.html(oauthResultPage(false, own[2], st.client, c.env.APP_DEEP_LINK), 409);
       const hint = detail.startsWith("code_exchange")
         ? "غالبًا INSTAGRAM_APP_SECRET غير صحيح (يجب أن يكون «Instagram app secret» من صفحة إعداد API باستخدام تسجيل دخول Instagram، وليس المفتاح السري في «الإعدادات › أساسي»)، أو INSTAGRAM_APP_ID غير مطابق."
         : "تحقق من إعدادات التطبيق في Meta ثم أعد المحاولة.";
@@ -1435,6 +1438,27 @@ export function createApp() {
     await audit(c.env.DB, T(c), c.get("session").username, "owner.totp_reset", String(id));
     return c.json({ ok: true });
   });
+  // Instagram account lock: the owner lets a customer switch to another account once (or turns a request down).
+  owner.post("/tenants/:id/ig-change", async (c) => {
+    const id = idParam(c);
+    const p = await parseBody(c, z.object({ allow: z.boolean() }));
+    if (!p.ok) return p.res;
+    const t = id && (await first<{ is_owner: number }>(c.env.DB, "SELECT is_owner FROM tenants WHERE id = ?", id));
+    if (!t || t.is_owner) return apiError(c, 404, "not_found", "العميل غير موجود");
+    await run(c.env.DB, "UPDATE tenants SET ig_change_allowed = ?, ig_change_request = NULL, updated_at = ? WHERE id = ?", p.data.allow ? 1 : 0, Date.now(), id);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allow ? "owner.ig_change_allowed" : "owner.ig_change_refused", String(id));
+    await notify(
+      c.env,
+      id as number,
+      "service",
+      p.data.allow
+        ? "✅ تمت الموافقة على تغيير حساب إنستقرام\nاربط حسابك الجديد من «الربط». الموافقة لمرة وحدة."
+        : "تغيير حساب إنستقرام ما تمت الموافقة عليه\nاشتراكك يبقى على حسابك الحالي. للاستفسار تواصل مع الدعم.",
+      undefined,
+      { link: "/connection" },
+    );
+    return c.json({ ok: true });
+  });
   // Diagnosis of one customer (no tokens, message texts or follower names): checks + details to download.
   owner.get("/tenants/:id/diagnose", async (c) => {
     const id = idParam(c);
@@ -1802,6 +1826,7 @@ export function createApp() {
               (SELECT json_extract(p.limits, '$.monthly_messages') FROM plans p WHERE p.id = t.plan_id) AS messages_limit,
               (SELECT SUM(m.messages) FROM message_credits m WHERE m.tenant_id = t.id
                   AND m.cycle_key = 'c' || CAST(COALESCE(t.plan_started_at, t.created_at) AS INTEGER) || '-' || CAST(MAX(0, (CAST(? AS INTEGER) - CAST(COALESCE(t.plan_started_at, t.created_at) AS INTEGER)) / ${CYCLE_MS}) AS INTEGER)) AS messages_extra,
+              t.ig_bound_username, t.ig_change_allowed, t.ig_change_request,
               (SELECT u.username FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS username,
               (SELECT u.email FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS email,
               (SELECT u.email_verified_at FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS email_verified_at,
@@ -1820,7 +1845,7 @@ export function createApp() {
     );
     // Instagram accounts that already used the free plan with another customer.
     const dup = await duplicateIgFlags(c.env.DB);
-    return c.json(rows.map((r) => ({ ...r, plan_free: !!r.plan_free, dup_ig: dup.get(r.id) ?? null })));
+    return c.json(rows.map((r) => ({ ...r, plan_free: !!r.plan_free, dup_ig: dup.get(r.id) ?? null, ig_change_allowed: !!r.ig_change_allowed, ig_change_request: r.ig_change_request ? JSON.parse(r.ig_change_request) : null })));
   });
   owner.post("/tenants", async (c) => {
     const p = await parseBody(c, tenantCreateSchema);
