@@ -11,7 +11,7 @@ import { domainInfo } from "./domain";
 import { drawsThisMonth, getEntitlement, monthlyMessages, usageCycle } from "./plans";
 import { weeklyReport, weeklyText } from "./growth";
 import { topupSettings } from "./topups";
-import { autoOfferRule, maybeAutoOffer } from "./offers";
+import { autoOfferRule, maybeAutoOffer, maybeRenewOffer, renewOfferRule } from "./offers";
 import { tzOffsetMinutes } from "./analytics";
 import { serviceDomain } from "./domain";
 import { DEFAULT_MESSAGE_TEMPLATES, fillMessage, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../../shared/messageTemplates";
@@ -287,10 +287,21 @@ export async function runPlanAlerts(env: Env, now = Date.now()): Promise<number>
   const tenants = await all<{ id: number }>(env.DB, "SELECT id FROM tenants WHERE status = 'active' AND is_owner = 0 ORDER BY id");
   let sent = 0;
   const autoRule = await autoOfferRule(env.DB);
+  const renewRule = await renewOfferRule(env.DB);
   for (const t of tenants) {
     const ent = await getEntitlement(env.DB, t.id, now);
     if (!ent.active) continue;
     const cy = await usageCycle(env.DB, t.id, now);
+    // The owner's renewal offer: the subscription ends within the owner's days → a private discount to renew.
+    if (renewRule.enabled && ent.expires_at && ent.expires_at - now <= renewRule.days_before * 86_400_000) {
+      const name = (await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", t.id))?.name ?? "";
+      const made = await maybeRenewOffer(env.DB, renewRule, { tenantId: t.id, name, expiresAt: ent.expires_at, planId: ent.plan?.id ?? null }, now);
+      if (made) {
+        await notify(env, t.id, "plan", `${made.title}\n${made.body}`, undefined, { link: "/subscription" });
+        await notify(env, OWNER_TENANT, "plan", `🤖 عرض تجديد تلقائي: «${name || t.id}» ينتهي اشتراكه قريب — انرسل له خصم ${renewRule.pct}%.`, undefined, { link: "/owner?tab=offers" });
+        sent++;
+      }
+    }
     // The owner's automatic offer: few messages left but many days left in the subscription → a private discount.
     const msgLimit = ent.limits.monthly_messages;
     const usedMsgs = await monthlyMessages(env.DB, t.id, now);
@@ -487,7 +498,7 @@ export async function remindExpiringSubscriptions(env: Env, now = Date.now()): P
   for (const r of rows) {
     const days = Math.max(1, Math.ceil((r.plan_expires_at - now) / 86_400_000));
     await env.DB.prepare("UPDATE tenants SET expiry_notice_at = ? WHERE id = ?").bind(now, r.id).run();
-    await notify(env, r.id, "expiry", `⏳ اشتراكك في شيّك ينتهي خلال ${days} ${days === 1 ? "يوم" : "أيام"}. جدّده بكود تفعيل جديد من صفحة «اشتراكي» حتى لا تتوقف الردود.`);
+    await notify(env, r.id, "expiry", `⏳ اشتراكك في شيّك ينتهي خلال ${days} ${days === 1 ? "يوم" : "أيام"}. جدّده من صفحة «اشتراكي» حتى لا تتوقف الردود.`);
   }
   return rows.length;
 }

@@ -421,4 +421,29 @@ describe("offers", () => {
     await runPlanAlerts(TEST_ENV, at + 1_200_000);
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM offers").first<any>()).n).toBe(2);
   });
+
+  it("the renewal offer: a few days before the subscription ends → one private discount on their plan and the ones above", async () => {
+    await DB.prepare("UPDATE plans SET card_price_halalas = 4900, price_period = 'month' WHERE id = 'basic'").run();
+    await DB.prepare("UPDATE plans SET card_price_halalas = 9900, price_period = 'month' WHERE id IN ('pro', 'max')").run();
+    const a = await register("shop_a");
+    const b = await register("shop_b");
+    const at = Math.floor(Date.now() / 600_000) * 600_000 - 7 * 60_000;
+    await DB.prepare("UPDATE tenants SET plan_expires_at = ? WHERE id = ?").bind(at + 2 * 86_400_000, a.tid).run(); // ends in 2 days
+    const rule = (await call("/api/owner/renew-offer", OWNER)).body.rule;
+    expect(rule.enabled).toBe(false);
+    await runPlanAlerts(TEST_ENV, at);
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM offers WHERE auto_key LIKE 'renew:%'").first<any>()).n).toBe(0); // off by default
+    expect((await call("/api/owner/renew-offer", a.h, "PUT", rule)).status).toBe(403);
+    expect((await call("/api/owner/renew-offer", OWNER, "PUT", { ...rule, enabled: true, days_before: 3, pct: 15, hours: 72 })).status).toBe(200);
+    await runPlanAlerts(TEST_ENV, at);
+    await runPlanAlerts(TEST_ENV, at + 600_000); // again: no second offer for the same end date
+    const rows = (await DB.prepare("SELECT tenant_ids, discount_pct, discount_scope, discount_plans FROM offers WHERE auto_key LIKE 'renew:%'").all<any>()).results;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tenant_ids: JSON.stringify([a.tid]), discount_pct: 15, discount_scope: "plans" });
+    expect(JSON.parse(rows[0].discount_plans)).toEqual(expect.arrayContaining(["basic", "pro"]));
+    expect((await call("/api/subscription", a.h)).body.plans.find((p: any) => p.id === "basic").offer_pct).toBe(15); // renewing their own plan
+    expect((await call("/api/subscription", b.h)).body.plans.find((p: any) => p.id === "basic").offer_pct).toBeUndefined(); // isolation
+    const note = await DB.prepare("SELECT title FROM app_notifications WHERE tenant_id = ? AND title LIKE '%جدّد%'").bind(a.tid).first<any>();
+    expect(note.title).toContain("15%");
+  });
 });

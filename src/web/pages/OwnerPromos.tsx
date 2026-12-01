@@ -284,6 +284,48 @@ function AutoOfferCard() {
   );
 }
 
+type RenewOffer = { enabled: boolean; days_before: number; pct: number; hours: number; title: string; body: string; theme: string };
+
+/** The owner's renewal rule: a few days before a subscription ends → a private discount to renew (or upgrade). */
+function RenewOfferCard() {
+  const { data, loading, reload } = useAsync(() => api<{ rule: RenewOffer }>("/api/owner/renew-offer"), []);
+  const [f, setF] = useState<RenewOffer | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data) setF(data.rule); }, [data]);
+  if (loading && !f) return <Spinner />;
+  if (!f) return null;
+  const set = (p: Partial<RenewOffer>) => setF({ ...f, ...p });
+  const num = (v: string, min: number, max: number) => Math.max(min, Math.min(max, Math.round(+v || min)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api("/api/owner/renew-offer", { method: "PUT", body: f });
+      toast(f.enabled ? "انحفظ — النظام بيفحص الاشتراكات كل 10 دقايق" : "انحفظ (موقوف)");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <div className="space-y-3">
+        <Toggle checked={f.enabled} onChange={(v) => set({ enabled: v })} label="🔁 عرض تجديد تلقائي قبل انتهاء الاشتراك" description="قبل نهاية اشتراك العميل بالأيام اللي تحددها، يوصله عرض خصم خاص فيه على تجديد باقته (أو الترقية لأعلى منها) — مرة وحدة لكل اشتراك." />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="قبل نهاية الاشتراك بـ (أيام)"><input className="input" type="number" min={1} max={30} value={f.days_before} onChange={(e) => set({ days_before: num(e.target.value, 1, 30) })} /></Field>
+          <Field label="نسبة الخصم %"><input className="input" type="number" min={1} max={90} value={f.pct} onChange={(e) => set({ pct: num(e.target.value, 1, 90) })} /></Field>
+          <Field label="مدة العرض (ساعات)"><input className="input" type="number" min={1} max={720} value={f.hours} onChange={(e) => set({ hours: num(e.target.value, 1, 720) })} /></Field>
+        </div>
+        <Field label="العنوان"><input className="input" maxLength={60} value={f.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field label="النص"><textarea className="input min-h-20" maxLength={200} value={f.body} onChange={(e) => set({ body: e.target.value })} /></Field>
+        <p className="muted text-xs">تقدر تستخدم: {"{الاسم}"} {"{الخصم}"} {"{الأيام}"} · يظهر في نفس سجل العروض التلقائية</p>
+        <div className="flex justify-end"><button className="btn btn-primary" disabled={busy} onClick={save}>حفظ</button></div>
+      </div>
+    </Card>
+  );
+}
+
 function AutoOfferLog({ onClose }: { onClose: () => void }) {
   const { data, loading, error } = useAsync(() => api<any>("/api/owner/auto-offer/log"), []);
   const when = (t: number | null) => (t ? fmtTime(t) : "—");
@@ -340,6 +382,7 @@ export function OffersTab() {
         <button className="btn btn-primary" onClick={() => setEdit({ ...EMPTY_OFFER, ends_at: Date.now() + 3 * 86_400_000 })}><Icon name="plus" size={18} />عرض جديد</button>
       </div>
       <AutoOfferCard />
+      <RenewOfferCard />
       {!data.offers.length ? <Card><p className="muted py-6 text-center text-sm">ما فيه عروض بعد.</p></Card> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.offers.map((o: any) => {

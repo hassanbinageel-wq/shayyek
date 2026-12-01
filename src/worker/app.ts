@@ -104,7 +104,7 @@ import { CYCLE_MS, usageCycle, codeHash, deleteTenantData, drawsThisMonth, exten
 import { cardEnabled, cardPriceHalalas, createInvoice, isTestKey, payablePlan, PayError, startCardPayment, syncInvoice } from "./services/moyasar";
 import { planChangeBlock, quoteUpgrade } from "./services/upgrades";
 import { allPacks, applyTopup, startTopup, topupHistory, topupSettings, topupState } from "./services/topups";
-import { autoOfferLog, autoOfferRule, clickOffer, discounted, listOffers, markViewed, offerDiscount, offersFor, offerStats } from "./services/offers";
+import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, listOffers, markViewed, offerDiscount, offersFor, offerStats } from "./services/offers";
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
@@ -2070,6 +2070,25 @@ export function createApp() {
     return c.json({ rule: await autoOfferRule(c.env.DB), made: made?.n ?? 0 });
   });
   owner.get("/auto-offer/log", async (c) => c.json(await autoOfferLog(c.env.DB)));
+  owner.get("/renew-offer", async (c) => c.json({ rule: await renewOfferRule(c.env.DB) }));
+  owner.put("/renew-offer", async (c) => {
+    const p = await parseBody(
+      c,
+      z.object({
+        enabled: z.boolean(),
+        days_before: z.number().int().min(1).max(30),
+        pct: z.number().int().min(1).max(90),
+        hours: z.number().int().min(1).max(720),
+        title: z.string().trim().min(2).max(60),
+        body: z.string().trim().max(200),
+        theme: z.string().refine((v) => v in OFFER_THEMES, "تصميم غير معروف"),
+      }),
+    );
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, OWNER_TENANT, "auto_renew_offer", p.data);
+    await audit(c.env.DB, T(c), c.get("session").username, "offer.renew_rule", undefined, p.data);
+    return c.json({ ok: true });
+  });
   owner.put("/auto-offer", async (c) => {
     const p = await parseBody(
       c,

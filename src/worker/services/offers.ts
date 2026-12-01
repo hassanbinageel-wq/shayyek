@@ -161,6 +161,56 @@ export async function maybeAutoOffer(
   return { id: Number(r.meta.last_row_id), title, body };
 }
 
+/** The owner's renewal offer: a private discount a few days before a customer's subscription ends. */
+export type RenewOffer = { enabled: boolean; days_before: number; pct: number; hours: number; title: string; body: string; theme: string };
+export const DEFAULT_RENEW_OFFER: RenewOffer = {
+  enabled: false,
+  days_before: 3,
+  pct: 15,
+  hours: 72,
+  title: "🎁 جدّد اشتراكك بخصم {الخصم}%",
+  body: "باقي {الأيام} يوم على نهاية اشتراكك — جدّد الحين بخصم {الخصم}% وخلّ الردود شغّالة بدون توقف.",
+  theme: "violet",
+};
+export async function renewOfferRule(db: D1Database): Promise<RenewOffer> {
+  return { ...DEFAULT_RENEW_OFFER, ...(await getSetting<Partial<RenewOffer> | null>(db, OWNER_TENANT, "auto_renew_offer", null)) };
+}
+
+/**
+ * The renewal offer for one customer whose subscription ends within the owner's days: the discount covers their own
+ * paid plan and the ones above it (renew or upgrade), once per subscription end date. Returns the new offer, or null.
+ */
+export async function maybeRenewOffer(
+  db: D1Database,
+  rule: RenewOffer,
+  c: { tenantId: number; name: string; expiresAt: number | null; planId: string | null },
+  now = Date.now(),
+): Promise<{ id: number; title: string; body: string } | null> {
+  if (!rule.enabled || !c.expiresAt || c.expiresAt <= now) return null;
+  const daysLeft = Math.ceil((c.expiresAt - now) / 86_400_000);
+  if (daysLeft > rule.days_before) return null;
+  const plans = await all<{ id: string }>(
+    db,
+    `SELECT p.id FROM plans p WHERE p.active = 1 AND COALESCE(p.free, 0) = 0
+       AND p.sort >= COALESCE((SELECT sort FROM plans WHERE id = ?), -1) ORDER BY p.sort`,
+    c.planId ?? "",
+  );
+  if (!plans.length) return null;
+  const fill = (s: string) => s.replaceAll("{الخصم}", String(rule.pct)).replaceAll("{الأيام}", String(daysLeft)).replaceAll("{الاسم}", c.name);
+  const title = fill(rule.title).slice(0, 60);
+  const body = fill(rule.body).slice(0, 200);
+  // The offer ends with the subscription at the latest (it is for renewing it).
+  const ends = Math.min(now + rule.hours * 3_600_000, c.expiresAt + 86_400_000);
+  const r = await run(
+    db,
+    `INSERT OR IGNORE INTO offers (title, body, cta, link, theme, icon, starts_at, ends_at, audience, tenant_ids, active, plan_ids, discount_pct, discount_plans, discount_scope, auto_key, created_at, updated_at)
+     VALUES (?, ?, 'جدّد الحين', '/subscription', ?, '🎁', ?, ?, 'tenants', ?, 1, NULL, ?, ?, 'plans', ?, ?, ?)`,
+    title, body, rule.theme, now, ends, JSON.stringify([c.tenantId]), rule.pct, JSON.stringify(plans.map((p) => p.id)), `renew:${c.tenantId}:${c.expiresAt}`, now, now,
+  );
+  if (!r.meta.changes) return null; // already sent for this end date
+  return { id: Number(r.meta.last_row_id), title, body };
+}
+
 /** An amount in halalas after a discount (Moyasar's minimum is 1 SAR). */
 export const discounted = (amount: number, pct: number) => Math.max(100, Math.round((amount * (100 - pct)) / 100));
 
