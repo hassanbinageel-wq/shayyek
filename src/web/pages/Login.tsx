@@ -317,9 +317,16 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
           </p>
         </form>
   );
-  // The web front page (visitors): the same sign-in form opens in a box over it. The Android app, sign-up,
-  // and first-time setup keep the full-screen form.
-  if (!isNative && !register && !status?.needs_setup) return <Landing loginForm={form} loginOpen={loginOpen} setLoginOpen={openLogin} />;
+  // The web front page (visitors): the sign-in and sign-up forms open in a box over it. The Android app and
+  // first-time setup keep the full-screen form.
+  if (!isNative && !status?.needs_setup) {
+    // Sign-up (#/register…) opens in the same box as sign-in; closing it goes back to the front page.
+    const setOpen = (open: boolean) => {
+      if (!open && register) location.hash = "#/";
+      openLogin(open);
+    };
+    return <Landing loginForm={form} loginOpen={loginOpen || register} setLoginOpen={setOpen} />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">

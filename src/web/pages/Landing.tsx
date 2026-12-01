@@ -42,8 +42,14 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
   // Section links scroll without touching the hash (the app's routes live there).
   const go = (id: string) => {
     setMenu(false);
-    if (id === "top") window.scrollTo({ top: 0, behavior: "smooth" });
-    else document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    // After the phone menu has closed (it changes the page height), land on the section's start, just under the bar.
+    setTimeout(() => {
+      if (id === "top") return window.scrollTo({ top: 0, behavior: "smooth" });
+      const el = document.getElementById(id);
+      if (!el) return;
+      const bar = (document.querySelector(".lp-nav .wrap") as HTMLElement | null)?.offsetHeight ?? 0;
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - bar + 1, behavior: "smooth" });
+    }, 60);
   };
   const openLogin = () => {
     setMenu(false);
@@ -159,7 +165,6 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
           </div>
           <div className="lp-contact">
             <a href="mailto:support@shayyek.sa"><i>✉️</i><b>الإيميل</b><span dir="ltr">support@shayyek.sa</span></a>
-            <a href="https://instagram.com/shayyek.sa" target="_blank" rel="noopener"><i>📸</i><b>إنستقرام</b><span dir="ltr">@shayyek.sa</span></a>
             <div><i>🎧</i><b>مركز الدعم</b><span>من داخل حسابك بعد تسجيل الدخول</span></div>
           </div>
           <div className="lp-cta" style={{ marginTop: 50 }}>
@@ -174,6 +179,16 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
       </section>
 
       <footer className="lp-foot">
+        <div className="social">
+          <span>تابعنا</span>
+          <a href="https://instagram.com/shayyek.sa" target="_blank" rel="noopener" aria-label="إنستقرام @shayyek.sa">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>
+          </a>
+          <a href="https://www.tiktok.com/@shayyek.sa" target="_blank" rel="noopener" aria-label="تيك توك @shayyek.sa">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.4 2.3 1.9 3.8 4.2 4v3.1a7.6 7.6 0 0 1-4.1-1.3v6.4A5.8 5.8 0 1 1 10.9 9.4v3.2a2.7 2.7 0 1 0 2.6 2.7V3h3.1z" /></svg>
+          </a>
+          <b dir="ltr">@shayyek.sa</b>
+        </div>
         <a href={`${API_BASE || ""}/privacy`} target="_blank" rel="noopener">الخصوصية</a>·
         <a href={`${API_BASE || ""}/terms`} target="_blank" rel="noopener">الشروط</a>·
         <a href={`${API_BASE || ""}/refund`} target="_blank" rel="noopener">الاسترجاع</a>
