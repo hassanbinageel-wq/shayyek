@@ -606,7 +606,7 @@ function CodesTab() {
               return (
                 <li key={c.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono rounded-lg bg-[var(--surface)] px-2 py-0.5 text-xs font-bold ring-1 ring-[var(--border)]" dir="ltr">HSN-••••-••••-{c.hint}</span>
+                    <span className="font-mono rounded-lg bg-[var(--surface)] px-2 py-0.5 text-xs font-bold ring-1 ring-[var(--border)]" dir="ltr">••••-••••-{c.hint}</span>
                     <span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">{c.plan_name ?? planName(c.plan_id)} · {c.days} يوم</span>
                     <span className={`chip ${state === "used" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : state === "revoked" ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>
                       {state === "used" ? "مستخدم" : state === "revoked" ? "ملغى" : "غير مستخدم"}
@@ -741,7 +741,6 @@ function PlansTab() {
           </Field>
         </div>
       </Card>
-      <CodeBoxCard saved={settings.code_box} onSave={(code_box) => saveSetting({ code_box })} />
       <FeaturedCard plans={data} />
       {catalog && <FeatureOrderCard saved={orderFeatures(catalog.feature_order)} onSaved={reloadCatalog} />}
       <div className="grid gap-5 xl:grid-cols-3">

@@ -240,8 +240,8 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
           )}
           {register && !cardSignup && !status?.needs_setup && !PLAY_BUILD && (
             <>
-              <Field label="كود التفعيل" hint="يصلك بعد الاشتراك، مثل: HSN-XXXX-XXXX-XXXX">
-                <input className="input" dir="ltr" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="HSN-XXXX-XXXX-XXXX" required />
+              <Field label="كود التفعيل" hint="يصلك بعد الاشتراك، مثل: XXXX-XXXX-XXXX">
+                <input className="input" dir="ltr" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" required />
               </Field>
             </>
           )}

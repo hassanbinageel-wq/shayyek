@@ -86,6 +86,12 @@ describe("fixed activation codes (no payment)", () => {
     expect((await call("/api/subscription/activate", B, "POST", { code: hsn, plan_id: "pro" })).status).toBe(200);
     expect((await sub(tB)).plan_id).toBe("pro");
     expect((await call("/api/subscription/activate", A, "POST", { code: hsn, plan_id: "pro" })).status).toBe(422);
+    // new codes have no prefix; codes handed out before with «HSN-» still work, typed either way
+    expect(hsn).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const older = (await call("/api/owner/codes", OWNER, "POST", { plan_id: "pro", days: 5, count: 1 })).body.codes[0];
+    expect((await call("/api/subscription/activate", A, "POST", { code: `HSN-${older}`, plan_id: "pro" })).status).toBe(200);
+    // a fixed code may not look like a one-person code
+    expect((await call("/api/owner/fixed-codes", OWNER, "POST", { code: "ABCD-EFGH-JKLM", plan_ids: ["basic"] })).status).toBe(422);
   });
 });
 

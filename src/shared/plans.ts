@@ -141,7 +141,7 @@ export const LIMIT_HINTS: Record<string, string> = {
 
 export const EVENT_LABELS: Record<string, string> = { comment: "تعليقات", story_reply: "ردود الستوري", story_mention: "منشن الستوري" };
 
-/** Activation code format: HSN-XXXX-XXXX-XXXX (no ambiguous characters). */
+/** Activation code format: XXXX-XXXX-XXXX (no ambiguous characters); codes made before carry an HSN- prefix, still accepted. */
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^HSN/, "");

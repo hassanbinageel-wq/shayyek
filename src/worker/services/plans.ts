@@ -147,11 +147,11 @@ export async function drawsThisMonth(db: D1Database, tenantId: number, now = Dat
   return (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM draws WHERE tenant_id = ? AND created_at >= ? AND created_at < ?", tenantId, cy.start, cy.end))?.n ?? 0;
 }
 
-/** A new activation code, e.g. HSN-7KQ2-M9XA-TR4D (shown once; only its hash is stored). */
+/** A new activation code, e.g. 7KQ2-M9XA-TR4D (shown once; only its hash is stored). Old HSN-… codes still work. */
 export function newCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   const s = Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
-  return `HSN-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
 
 export const codeHash = (code: string) => sha256Hex(`hsn-code:${normalizeCode(code)}`);

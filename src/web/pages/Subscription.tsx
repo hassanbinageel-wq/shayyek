@@ -214,26 +214,6 @@ export function SubscriptionPage() {
         </div>
       )}
       <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} />
-      {data.code_box?.enabled && (
-        <Card title={data.code_box.title || "عندك كود تفعيل؟"}>
-          {data.code_box.text && <p className="muted mb-3 whitespace-pre-line text-sm">{data.code_box.text}</p>}
-          <div className="flex gap-2">
-            <input className="input" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="HSN-XXXX-XXXX-XXXX" aria-label="كود التفعيل" />
-            <button className="btn btn-primary shrink-0" disabled={busy || code.trim().length < 4} onClick={redeem}>{busy ? "…" : "تفعيل"}</button>
-          </div>
-          {data.code_box.button_url && data.code_box.button_label && (
-            <a
-              className="btn btn-ghost mt-4 w-full"
-              href={data.code_box.button_url}
-              target="_blank"
-              rel="noopener"
-              onClick={(e) => { if (isNative) { e.preventDefault(); openExternal(data.code_box.button_url); } }}
-            >
-              <Icon name="send" size={17} />{data.code_box.button_label}
-            </a>
-          )}
-        </Card>
-      )}
       </>}
     </div>
   );

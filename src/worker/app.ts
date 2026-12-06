@@ -85,7 +85,7 @@ import { cardByToken, planFor, publicReplyToWinner, sendCard, storeCard } from "
 
 /** Settings shown to the client / exported in backups: never the Telegram bot token or notification state. */
 import { toCsv } from "../shared/csv";
-import { DEFAULT_RATES, EVENT_LABELS, FEATURE_LABELS, formatPrice, MESSAGE_LINKS, orderFeatures, type ExchangeRates, type PlanLimits } from "../shared/plans";
+import { DEFAULT_RATES, EVENT_LABELS, FEATURE_LABELS, formatPrice, MESSAGE_LINKS, normalizeCode, orderFeatures, type ExchangeRates, type PlanLimits } from "../shared/plans";
 import { diagnoseTenant } from "./services/diagnose";
 import { parsePerms } from "./services/staff";
 import { permsFor } from "../shared/staff";
@@ -228,7 +228,7 @@ type CodeBox = { enabled: boolean; title: string; text: string; button_label: st
 const DEFAULT_CODE_BOX: CodeBox = {
   enabled: true,
   title: "عندك كود تفعيل؟",
-  text: "طريقة ثانية للاشتراك: إذا وصلك كود تفعيل (يبدأ بـ HSN-) اكتبه هنا وتتفعّل باقتك فورًا. وإذا اشتراكك فعّال تنضاف المدة بعد تاريخ انتهائه.",
+  text: "طريقة ثانية للاشتراك: إذا وصلك كود تفعيل اكتبه هنا وتتفعّل باقتك فورًا. وإذا اشتراكك فعّال تنضاف المدة بعد تاريخ انتهائه.",
   button_label: "تواصل معنا",
   button_url: "",
 };
@@ -1182,7 +1182,7 @@ export function createApp() {
     if (c.get("session").is_owner) return apiError(c, 409, "owner", "حساب المالك لا يحتاج اشتراكًا");
     try {
       const r = await withSchedulingNotice(c.env, T(c), () => activateWithCode(c.env.DB, T(c), p.data.code, p.data.plan_id));
-      await audit(c.env.DB, T(c), c.get("session").username, "subscription.activated_code", r.plan_id, { code: r.fixed ? r.code : "HSN", expires_at: r.expires_at });
+      await audit(c.env.DB, T(c), c.get("session").username, "subscription.activated_code", r.plan_id, { code: r.fixed ? r.code : "one-person", expires_at: r.expires_at });
       const who = await first<{ name: string }>(c.env.DB, "SELECT name FROM tenants WHERE id = ?", T(c));
       const plan = await first<{ name: string }>(c.env.DB, "SELECT name FROM plans WHERE id = ?", r.plan_id);
       await notify(c.env, OWNER_TENANT, "service", `🎟️ تفعيل بكود\n${who?.name ?? "عميل"} فعّل ${plan?.name ?? r.plan_id} بالكود ${r.fixed ? r.code : "(كود تفعيل لشخص واحد)"} — بدون دفع.`, undefined, { link: "/owner?tab=codes" });
@@ -1198,7 +1198,7 @@ export function createApp() {
     if (!p.ok) return p.res;
     if (c.get("session").is_owner) return apiError(c, 409, "owner", "حساب المالك لا يحتاج اشتراكًا");
     // A discount code typed in the activation box: say where it goes.
-    if (!/^HSN-/i.test(p.data.code.trim())) {
+    if (normalizeCode(p.data.code).length !== 12) {
       const cp = await findCoupon(c.env.DB, p.data.code);
       if (cp) return apiError(c, 422, "is_coupon", `«${cp.code}» كود خصم ${cp.percent}% وليس كود تفعيل — استخدمه فوق في «الباقات وطرق الدفع» ← «عندك كود خصم؟» عشان يطلع لك السعر بعد الخصم.`);
     }
@@ -2354,7 +2354,8 @@ export function createApp() {
     if (!p.ok) return p.res;
     const code = normCode(p.data.code);
     if (code.length < 3) return apiError(c, 422, "validation", "الكود: 3 حروف إنجليزية أو أرقام على الأقل");
-    if (code.startsWith("HSN")) return apiError(c, 422, "validation", "الكود ما يبدأ بـ HSN (محجوزة لأكواد الشخص الواحد)");
+    // Not in the one-person code format (XXXX-XXXX-XXXX, or the old HSN-…), so the two kinds never look alike.
+    if (code.startsWith("HSN") || /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return apiError(c, 422, "validation", "اختر اسم للكود (مثل RAMADAN) — شكل XXXX-XXXX-XXXX محجوز لأكواد الشخص الواحد");
     if ((await first(c.env.DB, "SELECT 1 FROM fixed_codes WHERE code = ?", code)) || (await first(c.env.DB, "SELECT 1 FROM sub_coupons WHERE code = ?", code)))
       return apiError(c, 409, "exists", "الاسم مستخدم لكود ثاني (تفعيل أو خصم) — اختر اسم ثاني");
     for (const pid of p.data.plan_ids) if (!(await first(c.env.DB, "SELECT 1 FROM plans WHERE id = ?", pid))) return apiError(c, 422, "validation", "باقة غير موجودة");

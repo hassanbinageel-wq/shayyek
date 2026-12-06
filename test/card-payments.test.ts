@@ -202,7 +202,7 @@ describe("plan page: note next to the price", () => {
     const { h } = await register("shop_a");
     let box = (await call("/api/subscription", h)).body.code_box;
     expect(box).toMatchObject({ enabled: true, title: "عندك كود تفعيل؟", button_url: "" });
-    expect(box.text).toContain("HSN-");
+    expect(box.text).not.toContain("HSN");
     // no own link → the sales contact
     await call("/api/owner/settings", OWNER, "PUT", { sales_contact: "https://wa.me/966500000000" });
     expect((await call("/api/subscription", h)).body.code_box.button_url).toBe("https://wa.me/966500000000");

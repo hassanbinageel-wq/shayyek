@@ -54,7 +54,7 @@ const commentOnB = (text = "أبغى الكورس") => {
 describe("activation codes", () => {
   it("codes are shown once, stored hashed, single-use, revocable; renewing early adds the days after the current expiry", async () => {
     const [code] = await codes("pro", 30);
-    expect(code).toMatch(/^HSN-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     const stored = await DB.prepare("SELECT code_hash, hint FROM activation_codes").first<any>();
     expect(stored.code_hash).not.toContain(code.slice(4, 8));
     expect(stored.hint).toBe(code.slice(-4));
@@ -310,7 +310,7 @@ describe("owner tools", () => {
     expect((await call(`/api/owner/codes/${rid}`, OWNER, "DELETE")).status).toBe(200);
     expect((await call(`/api/owner/codes/${list[0].id}`, OWNER, "DELETE")).status).toBe(200);
     expect((await call("/api/owner/codes", OWNER)).body).toHaveLength(0);
-    expect(revoked).toMatch(/^HSN-/);
+    expect(revoked).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   });
 
   it("login banner: the owner sets it, everyone gets it as a cacheable image, customers cannot change it", async () => {
