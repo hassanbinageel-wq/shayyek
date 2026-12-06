@@ -1560,7 +1560,7 @@ function CouponsTab() {
   return (
     <div className="space-y-4">
       <Card title="🎁 مكافأة الإحالة">
-        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا سجّل عميل جديد من رابطه، ينضاف للطرفين عدد الأيام هذا على اشتراكهم الفعّال وقت التسجيل. 0 = إيقاف الإحالة.</p>
+        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا سجّل عميل جديد من رابطه واشترك (بالبطاقة أو بكود)، ينضاف للطرفين عدد الأيام هذا — مرة وحدة، والباقة المجانية ما تنحسب. 0 = إيقاف الإحالة.</p>
         <div className="flex flex-wrap items-center gap-2">
           <input className="input !w-24" inputMode="numeric" value={days ?? String(data.referral_days)} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
           <span className="muted text-sm">يوم لكل طرف</span>

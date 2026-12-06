@@ -95,6 +95,37 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
     expect((await DB.prepare("SELECT referred_by FROM tenants WHERE id = ?").bind(c.tid).first<any>()).referred_by).toBe(a.tid);
   });
 
+  it("referrals: signing up without a plan rewards nobody yet; the first paid plan rewards both, once; the free plan does not count", async () => {
+    await call("/api/owner/referral", OWNER, "PUT", { days: 7 });
+    const a = await register("shop_a");
+    const code = (await call("/api/referral", a.h)).body.code;
+    const before = await expires(a.tid);
+    // a new account from the link that has no plan yet (e.g. signed up to pay by card later)
+    const d = (await call("/api/owner/tenants", OWNER, "POST", { name: "متجر د", username: "shop_d", password: "another-strong-password" })).body.id;
+    await DB.prepare("UPDATE tenants SET plan_id = NULL, plan_expires_at = NULL WHERE id = ?").bind(d).run();
+    const { applyReferral } = await import("../src/worker/services/customers");
+    expect(await applyReferral(DB, d, code)).toBe(a.tid);
+    expect(await expires(a.tid)).toBe(before);
+    expect((await call("/api/referral", a.h)).body).toMatchObject({ referred: 1, rewarded: 0 });
+    // the free plan does not count
+    const { extendPlan } = await import("../src/worker/services/plans");
+    const free = (await DB.prepare("SELECT id FROM plans WHERE free = 1 LIMIT 1").first<any>())?.id;
+    if (free) {
+      await extendPlan(DB, d, free, 30);
+      expect(await expires(a.tid)).toBe(before);
+    }
+    // first paid plan (any path that activates a plan) → both get the days
+    const r = await extendPlan(DB, d, "basic", 30);
+    expect(await expires(a.tid)).toBe(before + 7 * DAY);
+    expect(r.expires_at).toBe(await expires(d));
+    expect((await call("/api/referral", a.h)).body).toMatchObject({ referred: 1, rewarded: 1 });
+    // renewing again does not reward twice
+    await extendPlan(DB, d, "basic", 30);
+    expect(await expires(a.tid)).toBe(before + 7 * DAY);
+    const bell = (await DB.prepare("SELECT tenant_id FROM app_notifications WHERE kind = 'referral' ORDER BY id").all<any>()).results.map((x) => x.tenant_id);
+    expect(bell).toEqual([a.tid, d]);
+  });
+
   it("health: customers at risk come first, with the reasons", async () => {
     const a = await register("shop_a"); // just logged in, no Instagram, no campaign
     const h = (await call("/api/owner/health", OWNER)).body.customers;

@@ -849,15 +849,9 @@ export function createApp() {
         await sendEmailCode(c.env, u.id, p.data.email, now).catch(() => undefined);
       }
     }
-    // Signed up through a customer's referral link: both get bonus days.
-    const referrer = await applyReferral(c.env.DB, tid, p.data.ref, now).catch(() => null);
-    if (referrer) {
-      const days = await referralDays(c.env.DB);
-      if (days > 0) {
-        await notify(c.env, referrer, "referral", `🎁 عميل جديد اشترك من رابط دعوتك!\nأضفنا ${days} أيام مجانية لاشتراكك. شكرًا لأنك نشرت الخدمة 💜`);
-        await notify(c.env, tid, "referral", `🎁 هدية ترحيب: ${days} أيام إضافية على اشتراكك لأنك جيت من دعوة عميل.`);
-      }
-    }
+    // Signed up through a customer's referral link: both get bonus days once the new customer's first paid
+    // plan starts (now, when they signed up with a code; otherwise when they pay or activate later).
+    await applyReferral(c.env.DB, tid, p.data.ref, now).catch(() => null);
     return c.json({ ok: true });
   });
 

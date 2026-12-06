@@ -1,5 +1,5 @@
 import { all, first, getSetting, OWNER_TENANT, run } from "../lib/db";
-import { getEntitlement, monthlyMessages } from "./plans";
+import { getEntitlement, monthlyMessages, rewardReferral } from "./plans";
 
 /**
  * Owner tools around customers: a health board (who may be about to leave), subscription discount codes, and
@@ -106,7 +106,8 @@ export async function referralCode(db: D1Database, tenantId: number): Promise<st
 export const referralDays = (db: D1Database) => getSetting<number>(db, OWNER_TENANT, "referral_days", 7);
 
 /**
- * A new customer signed up with a referral code: both get bonus days on an active plan, once.
+ * A new customer signed up with a referral code: remembers who invited them. The bonus days come when the new
+ * customer's first paid plan starts (see rewardReferral) — right away if they signed up with a code.
  * Returns the referrer's id when it applied.
  */
 export async function applyReferral(db: D1Database, newTenantId: number, code: string | null | undefined, now = Date.now()): Promise<number | null> {
@@ -114,10 +115,9 @@ export async function applyReferral(db: D1Database, newTenantId: number, code: s
   const days = await referralDays(db);
   const ref = await first<{ id: number }>(db, "SELECT id FROM tenants WHERE referral_code = ? AND status = 'active' AND id != ?", code.trim().toUpperCase(), newTenantId);
   if (!ref) return null;
-  const set = await run(db, "UPDATE tenants SET referred_by = ?, referral_rewarded_at = ? WHERE id = ? AND referred_by IS NULL", ref.id, days > 0 ? now : null, newTenantId);
-  if (!set.meta.changes || days <= 0) return set.meta.changes ? ref.id : null;
-  const add = days * DAY;
-  await run(db, "UPDATE tenants SET plan_expires_at = plan_expires_at + ? WHERE id IN (?, ?) AND plan_expires_at IS NOT NULL AND plan_expires_at > ?", add, ref.id, newTenantId, now);
+  const set = await run(db, "UPDATE tenants SET referred_by = ? WHERE id = ? AND referred_by IS NULL", ref.id, newTenantId);
+  if (!set.meta.changes) return null;
+  await rewardReferral(db, newTenantId, now);
   return ref.id;
 }
 

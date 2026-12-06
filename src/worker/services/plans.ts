@@ -1,4 +1,4 @@
-import { all, first, OWNER_TENANT, run } from "../lib/db";
+import { all, first, getSetting, OWNER_TENANT, run } from "../lib/db";
 import { sha256Hex } from "../lib/crypto";
 import { CODE_ALPHABET, normalizeCode, OWNER_LIMITS, type PlanLimits } from "../../shared/plans";
 
@@ -214,7 +214,32 @@ export async function extendPlan(db: D1Database, tenantId: number, planId: strin
   const expires = from + days * 86_400_000;
   const started = running ? (t!.plan_started_at ?? now) : now;
   await run(db, "UPDATE tenants SET plan_id = ?, plan_expires_at = ?, plan_started_at = ?, expiry_notice_at = NULL, updated_at = ? WHERE id = ?", planId, expires, started, now, tenantId);
-  return { plan_id: planId, expires_at: expires };
+  // A customer who came from a referral link: their first real subscription rewards both sides.
+  const ref = await rewardReferral(db, tenantId, now).catch(() => null);
+  return { plan_id: planId, expires_at: ref ? expires + ref.days * 86_400_000 : expires };
+}
+
+/**
+ * Referral reward: when a customer who signed up through a referral link has their first active paid plan
+ * (card, code or the owner), both get the owner's bonus days on an active plan. Once per referred customer;
+ * the free plan does not count.
+ */
+export async function rewardReferral(db: D1Database, tenantId: number, now = Date.now()): Promise<{ referrer: number; days: number } | null> {
+  const t = await first<{ referred_by: number | null; referral_rewarded_at: number | null; plan_expires_at: number | null; free: number | null }>(
+    db,
+    "SELECT t.referred_by, t.referral_rewarded_at, t.plan_expires_at, p.free FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = ?",
+    tenantId,
+  );
+  if (!t?.referred_by || t.referral_rewarded_at || !t.plan_expires_at || t.plan_expires_at <= now || t.free) return null;
+  const days = await getSetting<number>(db, OWNER_TENANT, "referral_days", 7);
+  if (!(days > 0)) return null;
+  const claim = await run(db, "UPDATE tenants SET referral_rewarded_at = ? WHERE id = ? AND referral_rewarded_at IS NULL", now, tenantId);
+  if (!claim.meta.changes) return null;
+  await run(db, "UPDATE tenants SET plan_expires_at = plan_expires_at + ? WHERE id IN (?, ?) AND plan_expires_at IS NOT NULL AND plan_expires_at > ?", days * 86_400_000, t.referred_by, tenantId, now);
+  const { addAppNotification } = await import("./notify");
+  await addAppNotification(db, t.referred_by, "referral", `🎁 عميل جديد اشترك من رابط دعوتك!\nأضفنا ${days} أيام مجانية لاشتراكك. شكرًا لأنك نشرت الخدمة 💜`, now).catch(() => undefined);
+  await addAppNotification(db, tenantId, "referral", `🎁 هدية ترحيب: ${days} أيام إضافية على اشتراكك لأنك جيت من دعوة عميل.`, now).catch(() => undefined);
+  return { referrer: t.referred_by, days };
 }
 
 /** Removes a customer and everything that belongs to it (irreversible). Never the owner. */
