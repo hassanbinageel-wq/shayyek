@@ -451,6 +451,106 @@ function SetPlan({ t, plans, onClose, onDone }: { t: any; plans: any[]; onClose:
   );
 }
 
+/**
+ * Fixed activation codes: a name the owner picks (e.g. RAMADAN), given to many people. The customer types it in
+ * the «كود الخصم» box and taps «فعّل الحين» on a plan it covers — the plan activates at once, no payment.
+ */
+function FixedCodesCard() {
+  const { data, reload } = useAsync(() => api<any[]>("/api/owner/fixed-codes"), []);
+  const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
+  const [code, setCode] = useState("");
+  const [planIds, setPlanIds] = useState<string[]>([]);
+  const [days, setDays] = useState("");
+  const [maxUses, setMaxUses] = useState("");
+  const [until, setUntil] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [openUses, setOpenUses] = useState<number | null>(null);
+  const paid = (plans ?? []).filter((p) => !p.free && p.active);
+  const planName = (id: string) => plans?.find((p) => p.id === id)?.name ?? id;
+  const create = async () => {
+    setBusy(true);
+    try {
+      await api("/api/owner/fixed-codes", {
+        body: {
+          code,
+          plan_ids: planIds,
+          days: days ? Number(days) : null,
+          max_uses: maxUses ? Number(maxUses) : null,
+          expires_at: until ? new Date(`${until}T23:59:59`).getTime() : null,
+          note: note.trim() || null,
+        },
+      });
+      toast("تم إنشاء الكود ✅");
+      setCode(""); setPlanIds([]); setDays(""); setMaxUses(""); setUntil(""); setNote("");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="🎟️ كود تفعيل ثابت (بدون دفع)">
+      <p className="muted mb-4 text-xs leading-relaxed">كود باسم تختاره (مثل <b dir="ltr">RAMADAN</b>) تعطيه لأكثر من شخص. العميل يكتبه في خانة «كود الخصم» في «اشتراكي»، ويضغط «فعّل الحين» على الباقة — تتفعّل فورًا بدون دفع ولا بطاقة. كل عميل يستخدمه مرة وحدة، ولو عنده اشتراك شغّال تنضاف المدة عليه.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="الكود"><input className="input" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={30} placeholder="RAMADAN" /></Field>
+        <Field label="المدة (أيام)" hint="فاضي = مدة الباقة العادية"><input className="input" type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} placeholder="مدة الباقة" /></Field>
+        <Field label="عدد مرات الاستخدام" hint="فاضي = بدون حد"><input className="input" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} placeholder="بدون حد" /></Field>
+        <Field label="ينتهي في (اختياري)"><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
+      </div>
+      <Field label="الباقات اللي يفعّلها">
+        <div className="flex flex-wrap gap-2">
+          {paid.map((p) => {
+            const on = planIds.includes(p.id);
+            return (
+              <button key={p.id} type="button" onClick={() => setPlanIds(on ? planIds.filter((x) => x !== p.id) : [...planIds, p.id])} className={`rounded-full border px-3 py-1 text-xs font-bold ${on ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] muted"}`}>
+                {on ? "✓ " : ""}{p.name}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+      <Field label="ملاحظة (اختياري)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} placeholder="مثلًا: للعملاء اللي ما عندهم بطاقة" /></Field>
+      <button className="btn btn-primary mt-1 w-full sm:w-auto" disabled={busy || code.length < 3 || !planIds.length} onClick={create}>{busy ? "…" : "إنشاء الكود"}</button>
+      {data && data.length > 0 && (
+        <ul className="mt-5 space-y-2">
+          {data.map((c) => {
+            const ended = !!c.expires_at && c.expires_at < Date.now();
+            const usedUp = c.max_uses !== null && c.uses >= c.max_uses;
+            return (
+              <li key={c.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono rounded-lg bg-[var(--surface)] px-2 py-0.5 text-xs font-bold ring-1 ring-[var(--border)]" dir="ltr">{c.code}</span>
+                  <span className="chip bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">تفعيل مباشر</span>
+                  <span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">{c.plan_ids.map(planName).join(" · ")} · {c.days ? `${c.days} يوم` : "مدة الباقة"}</span>
+                  <span className="chip">{c.uses}{c.max_uses !== null ? ` / ${c.max_uses}` : ""} استخدام</span>
+                  {(!c.active || ended || usedUp) && <span className="chip bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">{!c.active ? "موقوف" : ended ? "منتهي" : "خلص العدد"}</span>}
+                  <span className="mr-auto flex gap-1">
+                    <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => api(`/api/owner/fixed-codes/${c.id}`, { method: "PUT", body: { active: !c.active } }).then(() => { toast(c.active ? "أُوقف" : "شُغّل"); reload(); }, (e) => toast(e.message, "bad"))}>{c.active ? "إيقاف" : "تشغيل"}</button>
+                    <button className="btn btn-ghost min-h-8 px-2 text-xs text-red-600" onClick={async () => (await askConfirm({ title: "حذف الكود؟", message: "اشتراكات اللي فعّلوه تبقى كما هي.", confirmLabel: "حذف", danger: true })) && api(`/api/owner/fixed-codes/${c.id}`, { method: "DELETE" }).then(() => { toast("حُذف"); reload(); }, (e) => toast(e.message, "bad"))}><Icon name="x" size={14} />حذف</button>
+                  </span>
+                </div>
+                <div className="muted mt-1 text-xs">
+                  {c.expires_at ? `ينتهي ${fmtTime(c.expires_at)} · ` : ""}{c.note ? `📝 ${c.note} · ` : ""}أُنشئ {fmtTime(c.created_at)}
+                  {c.used_by.length > 0 && (
+                    <button type="button" className="mr-2 font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => setOpenUses(openUses === c.id ? null : c.id)}>مين استخدمه ({c.used_by.length})</button>
+                  )}
+                </div>
+                {openUses === c.id && (
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {c.used_by.map((u: any) => <li key={u.tenant_id}>• <b>{u.name ?? `#${u.tenant_id}`}</b> — {planName(u.plan_id)} · {fmtTime(u.used_at)}</li>)}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function CodesTab() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/codes"), []);
   const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
@@ -774,7 +874,7 @@ export function OwnerPage() {
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
-      {tab === "customers" ? <><BroadcastCard /><SentMessages /><CustomersTab /></> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <CodesTab /> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : <BrandingTab />}
+      {tab === "customers" ? <><BroadcastCard /><SentMessages /><CustomersTab /></> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <div className="space-y-5"><FixedCodesCard /><CodesTab /></div> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : <BrandingTab />}
     </div>
   );
 }

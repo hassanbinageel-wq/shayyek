@@ -65,6 +65,18 @@ export function SubscriptionPage() {
       setBusy(false);
     }
   };
+  // An activation code from the «كود الخصم» box: «فعّل الحين» on a plan activates it at once, no payment.
+  const activate = async (planId: string, code: string) => {
+    try {
+      const r = await api("/api/subscription/activate", { body: { code, plan_id: planId } });
+      toast(`تم التفعيل ✅ — صالح حتى ${fmtTime(r.expires_at)}`);
+      reload();
+      return true;
+    } catch (e: any) {
+      toast(e.message, "bad");
+      return false;
+    }
+  };
   // Back from the card payment page (#/subscription?paid=<id>): re-check that payment with the gateway.
   const [paidId, setPaidId] = useState(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("paid"));
   // Drop ?paid=… from the address once read, so a refresh does not show the payment notice again.
@@ -201,7 +213,7 @@ export function SubscriptionPage() {
           <AccountEmailCard title="📧 أكّد إيميلك لتفعيل الباقة المجانية" intro="الباقة المجانية تحتاج إيميل مؤكَّد (مو إيميل مؤقت). اكتب إيميلك ويوصلك رمز تأكيد." onVerified={reloadEmail} />
         </div>
       )}
-      <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} />
+      <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} />
       {data.code_box?.enabled && (
         <Card title={data.code_box.title || "عندك كود تفعيل؟"}>
           {data.code_box.text && <p className="muted mb-3 whitespace-pre-line text-sm">{data.code_box.text}</p>}

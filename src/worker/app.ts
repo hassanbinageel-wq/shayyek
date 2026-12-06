@@ -74,6 +74,7 @@ import { recoverMissedComments } from "./services/recover";
 import { duplicateIgFlags, freePlanRefusal, networkRefusal, recordFreeStart } from "./services/freeplan";
 import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
+import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, PUBLISH_SCOPE_SWITCH, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
@@ -629,9 +630,13 @@ export function createApp() {
   // Subscription discount codes: check a code (plans page), and count it when the receipt is sent.
   app.get("/api/public/coupon", async (c) => {
     if (!(await rateLimit(c.env.DB, `coupon_check:${clientIp(c)}`, 30, 3_600_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد شوي");
-    const cp = await findCoupon(c.env.DB, c.req.query("code") ?? "");
-    if (!cp) return apiError(c, 404, "invalid_coupon", "كود الخصم غير صحيح أو منتهي");
-    return c.json(publicCoupon(cp));
+    const raw = c.req.query("code") ?? "";
+    const cp = await findCoupon(c.env.DB, raw);
+    if (cp) return c.json({ ...publicCoupon(cp), kind: "discount" });
+    // The same box takes activation codes: those plans activate for free, no payment.
+    const act = await activationLookup(c.env.DB, raw);
+    if (act) return c.json({ code: act.code, percent: 100, plans: act.plans, expires_at: null, kind: "activation" });
+    return apiError(c, 404, "invalid_coupon", "الكود غير صحيح أو منتهي");
   });
   app.post("/api/public/coupon/use", async (c) => {
     const p = await parseBody(c, z.object({ code: z.string().max(40) }));
@@ -1169,6 +1174,24 @@ export function createApp() {
       app_download_url: await appDownloadUrl(c),
     });
   });
+  // An activation code typed in the «كود الخصم» box: «فعّل الحين» on a plan it covers activates it, no payment.
+  api.post("/subscription/activate", async (c) => {
+    if (!(await rateLimit(c.env.DB, `redeem:${T(c)}`, 10, 60 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد ساعة");
+    const p = await parseBody(c, z.object({ code: z.string().trim().min(3).max(40), plan_id: z.string().max(20) }));
+    if (!p.ok) return p.res;
+    if (c.get("session").is_owner) return apiError(c, 409, "owner", "حساب المالك لا يحتاج اشتراكًا");
+    try {
+      const r = await withSchedulingNotice(c.env, T(c), () => activateWithCode(c.env.DB, T(c), p.data.code, p.data.plan_id));
+      await audit(c.env.DB, T(c), c.get("session").username, "subscription.activated_code", r.plan_id, { code: r.fixed ? r.code : "HSN", expires_at: r.expires_at });
+      const who = await first<{ name: string }>(c.env.DB, "SELECT name FROM tenants WHERE id = ?", T(c));
+      const plan = await first<{ name: string }>(c.env.DB, "SELECT name FROM plans WHERE id = ?", r.plan_id);
+      await notify(c.env, OWNER_TENANT, "service", `🎟️ تفعيل بكود\n${who?.name ?? "عميل"} فعّل ${plan?.name ?? r.plan_id} بالكود ${r.fixed ? r.code : "(كود تفعيل لشخص واحد)"} — بدون دفع.`, undefined, { link: "/owner?tab=codes" });
+      return c.json({ ok: true, plan_id: r.plan_id, expires_at: r.expires_at });
+    } catch (e) {
+      if (e instanceof RedeemError) return apiError(c, 422, e.code, e.message);
+      throw e;
+    }
+  });
   api.post("/subscription/redeem", async (c) => {
     if (!(await rateLimit(c.env.DB, `redeem:${T(c)}`, 10, 60 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد ساعة");
     const p = await parseBody(c, z.object({ code: z.string().trim().min(4).max(40) }));
@@ -1488,7 +1511,7 @@ export function createApp() {
     if (!p.ok) return p.res;
     const code = normCode(p.data.code);
     if (code.length < 3) return apiError(c, 422, "validation", "الكود: 3 حروف إنجليزية أو أرقام على الأقل");
-    if (await first(c.env.DB, "SELECT 1 FROM sub_coupons WHERE code = ?", code)) return apiError(c, 409, "exists", "الكود موجود — اختر كود ثاني");
+    if ((await first(c.env.DB, "SELECT 1 FROM sub_coupons WHERE code = ?", code)) || (await first(c.env.DB, "SELECT 1 FROM fixed_codes WHERE code = ?", code))) return apiError(c, 409, "exists", "الكود موجود — اختر كود ثاني");
     await run(
       c.env.DB,
       "INSERT INTO sub_coupons (code, percent, plan_ids, expires_at, max_uses, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2314,6 +2337,52 @@ export function createApp() {
     return c.json({ ok: true });
   });
 
+  // Fixed activation codes (a name the owner picks, many people, once each).
+  owner.get("/fixed-codes", async (c) => c.json(await listFixedCodes(c.env.DB)));
+  owner.post("/fixed-codes", async (c) => {
+    const p = await parseBody(
+      c,
+      z.object({
+        code: z.string().trim().min(3).max(30),
+        plan_ids: z.array(z.string().max(20)).min(1).max(20),
+        days: z.number().int().min(1).max(3650).nullable().optional(),
+        expires_at: z.number().int().positive().nullable().optional(),
+        max_uses: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        note: z.string().trim().max(120).nullable().optional(),
+      }),
+    );
+    if (!p.ok) return p.res;
+    const code = normCode(p.data.code);
+    if (code.length < 3) return apiError(c, 422, "validation", "الكود: 3 حروف إنجليزية أو أرقام على الأقل");
+    if (code.startsWith("HSN")) return apiError(c, 422, "validation", "الكود ما يبدأ بـ HSN (محجوزة لأكواد الشخص الواحد)");
+    if ((await first(c.env.DB, "SELECT 1 FROM fixed_codes WHERE code = ?", code)) || (await first(c.env.DB, "SELECT 1 FROM sub_coupons WHERE code = ?", code)))
+      return apiError(c, 409, "exists", "الاسم مستخدم لكود ثاني (تفعيل أو خصم) — اختر اسم ثاني");
+    for (const pid of p.data.plan_ids) if (!(await first(c.env.DB, "SELECT 1 FROM plans WHERE id = ?", pid))) return apiError(c, 422, "validation", "باقة غير موجودة");
+    await run(
+      c.env.DB,
+      "INSERT INTO fixed_codes (code, plan_ids, days, expires_at, max_uses, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      code,
+      JSON.stringify(p.data.plan_ids),
+      p.data.days ?? null,
+      p.data.expires_at ?? null,
+      p.data.max_uses ?? null,
+      p.data.note ?? null,
+      Date.now(),
+    );
+    await audit(c.env.DB, T(c), c.get("session").username, "fixed_code.created", code, { plans: p.data.plan_ids, days: p.data.days ?? null, max_uses: p.data.max_uses ?? null });
+    return c.json({ ok: true, code });
+  });
+  owner.put("/fixed-codes/:id", async (c) => {
+    const p = await parseBody(c, z.object({ active: z.boolean() }));
+    if (!p.ok) return p.res;
+    await run(c.env.DB, "UPDATE fixed_codes SET active = ? WHERE id = ?", p.data.active ? 1 : 0, idParam(c));
+    return c.json({ ok: true });
+  });
+  owner.delete("/fixed-codes/:id", async (c) => {
+    await run(c.env.DB, "DELETE FROM fixed_codes WHERE id = ?", idParam(c));
+    await audit(c.env.DB, T(c), c.get("session").username, "fixed_code.deleted", String(idParam(c)));
+    return c.json({ ok: true });
+  });
   owner.get("/codes", async (c) =>
     c.json(
       await all(

@@ -128,6 +128,8 @@ export function makeCtx(meta: MockMeta, clock?: { t: number }): EngineContext {
 }
 
 const TABLES = [
+  "fixed_code_uses",
+  "fixed_codes",
   "push_subscriptions",
   "undo_ops",
   "action_attempts",

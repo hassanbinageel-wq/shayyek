@@ -520,8 +520,16 @@ export async function notifyEndedSubscriptions(env: Env, now = Date.now()): Prom
       .bind(r.plan_expires_at, r.id, r.plan_expires_at)
       .run();
     if (!claimed.meta.changes) continue; // another run sent it
+    // The «ends in N days» reminders are stale now: this notice replaces them.
+    await env.DB.prepare("DELETE FROM app_notifications WHERE tenant_id = ? AND kind = 'expiry'").bind(r.id).run();
     await notify(env, r.id, "expiry", "⛔ انتهى اشتراكك — جدّد اشتراكك وترجع ردودك تشتغل على طول.", undefined, { link: "/subscription" });
   }
+  // Renewed customers: their «ends soon» / «ended» notices no longer apply, so they leave the bell.
+  await env.DB.prepare(
+    "DELETE FROM app_notifications WHERE kind = 'expiry' AND tenant_id IN (SELECT id FROM tenants WHERE is_owner = 0 AND plan_expires_at > ?)",
+  )
+    .bind(now + 3 * 86_400_000)
+    .run();
   return rows.length;
 }
 

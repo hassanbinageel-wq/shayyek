@@ -41,8 +41,8 @@ describe("subscription end notices", () => {
     const end2 = now + 5 * DAY;
     await DB.prepare("UPDATE tenants SET plan_expires_at = ? WHERE id = ?").bind(end2, ended).run();
     await notifyEndedSubscriptions(TEST_ENV, now + DAY);
-    expect(await bell(ended)).toHaveLength(1);
+    expect(await bell(ended)).toHaveLength(0); // renewed: the old notice leaves the bell
     await notifyEndedSubscriptions(TEST_ENV, end2 + 60_000);
-    expect(await bell(ended)).toHaveLength(2);
+    expect((await bell(ended)).map((x) => x.title)).toEqual(["⛔ انتهى اشتراكك — جدّد اشتراكك وترجع ردودك تشتغل على طول."]);
   });
 });

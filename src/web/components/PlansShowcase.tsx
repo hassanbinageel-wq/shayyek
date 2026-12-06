@@ -63,7 +63,8 @@ export function Features({ limits, order, hideMissing = false }: { limits: PlanL
   );
 }
 
-export type Coupon = { code: string; percent: number; plans: string[] | null } | null;
+/** A code typed in the box: a discount, or an activation code (its plans activate for free, no payment). */
+export type Coupon = { code: string; percent: number; plans: string[] | null; kind?: "discount" | "activation" } | null;
 
 /** The coupon's discount for a plan (0 when it does not apply). */
 const off = (c: Coupon, planId: string) => (c && (!c.plans || c.plans.includes(planId)) ? c.percent : 0);
@@ -84,7 +85,7 @@ const ROW_COLS: Record<number, string> = { 1: "@4xl:grid-cols-1", 2: "@4xl:grid-
  * narrow (phones) a swipeable carousel that opens on the customer's plan (or the featured one), with the plan
  * names above and dots below; medium (tablets) two cards per row; wide (desktop) all plans on one row.
  */
-export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, coupon = null }: { catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string) => void; coupon?: Coupon }) {
+export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, onActivate, coupon = null }: { catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string) => void; onActivate?: (planId: string, code: string) => void; coupon?: Coupon }) {
   const featured = catalog.featured ? catalog.featured.plan_id : catalog.plans.length >= 3 ? catalog.plans[1].id : null;
   const badge = catalog.featured?.label || "الأكثر طلبًا";
   const track = useRef<HTMLDivElement>(null);
@@ -138,6 +139,8 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
           const old = pct > 0 ? before : p.price_before ? convertPrice(p.price_before, p.price_currency, cur, catalog.rates) : null;
           const isFeatured = p.id === featured;
           const isCurrent = p.id === currentPlanId;
+          // An activation code that covers this plan: free, activated with one tap.
+          const viaCode = coupon?.kind === "activation" && off(coupon, p.id) === 100;
           return (
             <div key={p.id} ref={(el) => { cards.current[i] = el; }} data-i={i} className={`card relative flex w-[80%] min-w-0 shrink-0 snap-center flex-col p-5 @md:w-[64%] @2xl:w-auto @4xl:p-4 @6xl:p-5 ${isFeatured ? "ring-2 ring-violet-500 @2xl:shadow-xl @2xl:shadow-violet-500/10" : ""}`}>
               {isFeatured && <span className="grad absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-extrabold text-white shadow">{badge}</span>}
@@ -159,7 +162,14 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                   <span className="font-display text-2xl font-extrabold text-violet-600 dark:text-violet-300">{p.price_label || "تواصل معنا"}</span>
                 )}
               </div>
-              {onCardPay && p.free ? (
+              {viaCode && onActivate ? (
+                <>
+                  <button type="button" onClick={() => onActivate(p.id, coupon!.code)} className="btn btn-primary mt-4 w-full">فعّل الحين</button>
+                  <div className="mt-1 text-center text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">مجانًا بالكود ✓ — بدون دفع</div>
+                </>
+              ) : viaCode ? (
+                <div className="mt-4 text-center text-xs font-semibold text-emerald-700 dark:text-emerald-300">مجانًا بالكود ✓ — سجّل دخولك وفعّلها من «اشتراكي»</div>
+              ) : onCardPay && p.free ? (
                 <>
                   <button type="button" onClick={() => onCardPay(p.id)} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>ابدأ مجانًا</button>
                   <div className="muted mt-1 text-center text-[11px]">بدون دفع ولا بطاقة</div>
@@ -195,7 +205,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
   );
 }
 
-export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay }: { catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string) => void }) {
+export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, onActivate }: { catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string) => void; onActivate?: (planId: string, code: string) => Promise<boolean> }) {
   // Prices are shown in Saudi riyals only (converted with the owner's rates when a plan is priced in another currency).
   const cur = "SAR";
   const [coupon, setCoupon] = useState<Coupon>(null);
@@ -204,7 +214,7 @@ export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay }
   return (
     <div className="space-y-4">
       {anyPrice && <CouponBox coupon={coupon} setCoupon={setCoupon} />}
-      <PlanCards catalog={catalog} cur={cur} currentPlanId={currentPlanId} startPlanId={startPlanId} onChoose={contact ? () => window.open(contact, "_blank", "noopener") : undefined} onCardPay={onCardPay} coupon={coupon} />
+      <PlanCards catalog={catalog} cur={cur} currentPlanId={currentPlanId} startPlanId={startPlanId} onChoose={contact ? () => window.open(contact, "_blank", "noopener") : undefined} onCardPay={onCardPay} onActivate={onActivate ? async (pid, code) => { if (await onActivate(pid, code)) setCoupon(null); } : undefined} coupon={coupon} />
     </div>
   );
 }
@@ -217,7 +227,7 @@ function CouponBox({ coupon, setCoupon }: { coupon: Coupon; setCoupon: (c: Coupo
   if (coupon)
     return (
       <div className="mx-auto flex w-fit items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1.5 text-sm text-emerald-700 dark:text-emerald-300">
-        ✅ كود <b dir="ltr">{coupon.code}</b>: خصم {coupon.percent}%{coupon.plans ? " على باقات محددة" : ""}
+        ✅ كود <b dir="ltr">{coupon.code}</b>: {coupon.kind === "activation" ? `تفعيل مجاني${coupon.plans?.length === 1 ? "" : " على باقات محددة"} — اضغط «فعّل الحين» على الباقة` : `خصم ${coupon.percent}%${coupon.plans ? " على باقات محددة" : ""}`}
         <button type="button" className="text-xs underline" onClick={() => setCoupon(null)}>إزالة</button>
       </div>
     );
@@ -227,8 +237,8 @@ function CouponBox({ coupon, setCoupon }: { coupon: Coupon; setCoupon: (c: Coupo
     try {
       const r = await fetch(`${API_BASE}/api/public/coupon?code=${encodeURIComponent(code)}`);
       const j = await r.json();
-      if (!r.ok) throw new Error(j?.error?.message ?? "كود الخصم غير صحيح أو منتهي");
-      setCoupon({ code: j.code, percent: j.percent, plans: j.plans });
+      if (!r.ok) throw new Error(j?.error?.message ?? "الكود غير صحيح أو منتهي");
+      setCoupon({ code: j.code, percent: j.percent, plans: j.plans, kind: j.kind === "activation" ? "activation" : "discount" });
     } catch (e: any) {
       toast(e.message, "bad");
     } finally {
@@ -237,7 +247,7 @@ function CouponBox({ coupon, setCoupon }: { coupon: Coupon; setCoupon: (c: Coupo
   };
   return (
     <div className="mx-auto flex w-full max-w-sm gap-2">
-      <input className="input" dir="ltr" placeholder="كود الخصم" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={30} onKeyDown={(e) => e.key === "Enter" && code.length >= 3 && apply()} />
+      <input className="input" dir="ltr" placeholder="كود الخصم" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={30} aria-label="كود الخصم" onKeyDown={(e) => e.key === "Enter" && code.length >= 3 && apply()} />
       <button type="button" className="btn btn-primary shrink-0" disabled={busy || code.length < 3} onClick={apply}>{busy ? "…" : "تطبيق"}</button>
     </div>
   );
