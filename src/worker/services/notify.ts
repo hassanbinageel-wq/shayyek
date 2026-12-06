@@ -487,9 +487,9 @@ export async function runNotifications(env: Env, now = Date.now()): Promise<void
  * shows a banner). At most one reminder per customer per day.
  */
 export async function remindExpiringSubscriptions(env: Env, now = Date.now()): Promise<number> {
-  const rows = await all<{ id: number; plan_expires_at: number }>(
+  const rows = await all<{ id: number; plan_expires_at: number; name: string }>(
     env.DB,
-    `SELECT id, plan_expires_at FROM tenants WHERE is_owner = 0 AND status = 'active' AND plan_expires_at > ? AND plan_expires_at <= ?
+    `SELECT id, plan_expires_at, name FROM tenants WHERE is_owner = 0 AND status = 'active' AND plan_expires_at > ? AND plan_expires_at <= ?
        AND (expiry_notice_at IS NULL OR expiry_notice_at < ?)`,
     now,
     now + 3 * 86_400_000,
@@ -498,7 +498,10 @@ export async function remindExpiringSubscriptions(env: Env, now = Date.now()): P
   for (const r of rows) {
     const days = Math.max(1, Math.ceil((r.plan_expires_at - now) / 86_400_000));
     await env.DB.prepare("UPDATE tenants SET expiry_notice_at = ? WHERE id = ?").bind(now, r.id).run();
-    await notify(env, r.id, "expiry", `⏳ اشتراكك ينتهي بعد ${days === 1 ? "يوم" : days === 2 ? "يومين" : `${days} أيام`} — جدّد اشتراكك الحين عشان ما تتوقف الردود.`, undefined, { link: "/subscription" });
+    const when = days === 1 ? "يوم" : days === 2 ? "يومين" : `${days} أيام`;
+    await notify(env, r.id, "expiry", `⏳ اشتراكك ينتهي بعد ${when} — جدّد اشتراكك الحين عشان ما تتوقف الردود.`, undefined, { link: "/subscription" });
+    // The owner sees it too (section «العملاء»), to follow up or send an offer.
+    await notify(env, OWNER_TENANT, "plan", `⏳ اشتراك «${r.name}» ينتهي بعد ${when}`, undefined, { link: "/owner?tab=customers" });
   }
   return rows.length;
 }
@@ -537,9 +540,9 @@ export async function notifyReferralRewards(env: Env, now = Date.now()): Promise
  * one notice per end date, so renewing and ending again later gets its own notice.
  */
 export async function notifyEndedSubscriptions(env: Env, now = Date.now()): Promise<number> {
-  const rows = await all<{ id: number; plan_expires_at: number }>(
+  const rows = await all<{ id: number; plan_expires_at: number; name: string }>(
     env.DB,
-    `SELECT id, plan_expires_at FROM tenants WHERE is_owner = 0 AND status = 'active' AND plan_expires_at IS NOT NULL
+    `SELECT id, plan_expires_at, name FROM tenants WHERE is_owner = 0 AND status = 'active' AND plan_expires_at IS NOT NULL
        AND plan_expires_at <= ? AND plan_expires_at > ? AND (expired_notice_for IS NULL OR expired_notice_for != plan_expires_at)`,
     now,
     now - 3 * 86_400_000,
@@ -552,6 +555,7 @@ export async function notifyEndedSubscriptions(env: Env, now = Date.now()): Prom
     // The «ends in N days» reminders are stale now: this notice replaces them.
     await env.DB.prepare("DELETE FROM app_notifications WHERE tenant_id = ? AND kind = 'expiry'").bind(r.id).run();
     await notify(env, r.id, "expiry", "⛔ انتهى اشتراكك — جدّد اشتراكك وترجع ردودك تشتغل على طول.", undefined, { link: "/subscription" });
+    await notify(env, OWNER_TENANT, "plan", `⛔ انتهى اشتراك «${r.name}»`, undefined, { link: "/owner?tab=customers" });
   }
   // Renewed customers: their «ends soon» / «ended» notices no longer apply, so they leave the bell.
   await env.DB.prepare(

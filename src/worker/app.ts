@@ -4444,11 +4444,19 @@ export function createApp() {
       ),
     ),
   );
+  /** A customer's request is on hold after 3 of their messages in a row with no answer from us. */
+  const supportHold = async (db: D1Database, threadId: number) => {
+    const last = await all<{ sender: string }>(db, "SELECT sender FROM support_messages WHERE thread_id = ? ORDER BY id DESC LIMIT 3", threadId);
+    return last.length === 3 && last.every((m) => m.sender === "customer");
+  };
   api.post("/support", async (c) => {
     const p = await parseBody(c, z.object({ category: z.enum(["tech", "question", "billing", "suggestion"]).default("question"), subject: z.string().trim().min(3).max(120), body: z.string().trim().min(1).max(4000) }));
     if (!p.ok) return p.res;
     if (c.get("session").is_owner) return apiError(c, 409, "owner", "أنت صاحب الخدمة — الدعم للعملاء");
-    if (!(await rateLimit(c.env.DB, `support_new:${T(c)}`, 10, 86_400_000))) return apiError(c, 429, "rate_limited", "فتحت طلبات كثيرة اليوم — كمّل في طلب موجود");
+    // One open request at a time: the customer carries on in it (everything about it stays in one place).
+    const openOne = await first<{ id: number }>(c.env.DB, "SELECT id FROM support_threads WHERE tenant_id = ? AND state != 'resolved' ORDER BY id DESC LIMIT 1", T(c));
+    if (openOne) return apiError(c, 409, "open_ticket", `عندك طلب مفتوح رقم ${ticketNo(openOne.id)} — كمّل فيه، وإذا انحل تقدر تفتح طلب جديد`, { thread_id: openOne.id });
+    if (!(await rateLimit(c.env.DB, `support_new:${T(c)}`, 2, 86_400_000))) return apiError(c, 429, "rate_limited", "وصلت حد الطلبات اليوم (طلبين) — كمّل في طلبك الحالي أو ارجع بكرة");
     const now = Date.now();
     const t = await first<{ id: number }>(
       c.env.DB,
@@ -4475,7 +4483,7 @@ export function createApp() {
     const t = await first(c.env.DB, "SELECT id, subject, category, state, status, created_at FROM support_threads WHERE id = ? AND tenant_id = ?", id, T(c));
     if (!t) return apiError(c, 404, "not_found", "الطلب غير موجود");
     await run(c.env.DB, "UPDATE support_threads SET customer_read_at = ? WHERE id = ?", Date.now(), id);
-    return c.json({ thread: t, messages: await all(c.env.DB, `SELECT ${SUP_MSG_COLS} FROM support_messages WHERE thread_id = ? ORDER BY id LIMIT 500`, id) });
+    return c.json({ thread: t, messages: await all(c.env.DB, `SELECT ${SUP_MSG_COLS} FROM support_messages WHERE thread_id = ? ORDER BY id LIMIT 500`, id), hold: await supportHold(c.env.DB, id as number) });
   });
   api.post("/support/:id/reply", async (c) => {
     const id = idParam(c);
@@ -4483,6 +4491,8 @@ export function createApp() {
     if (!p.ok) return p.res;
     const t = await first<{ id: number; subject: string; state: string }>(c.env.DB, "SELECT id, subject, state FROM support_threads WHERE id = ? AND tenant_id = ?", id, T(c));
     if (!t) return apiError(c, 404, "not_found", "الطلب غير موجود");
+    // Three messages in a row with no answer yet: wait for the reply (sending opens again once we answer).
+    if (await supportHold(c.env.DB, t.id)) return apiError(c, 429, "wait_reply", `وصلتنا رسائلك ✅ — ${(await supportCenter(c.env.DB)).response_time} تقدر ترسل مرة ثانية بعد ما نرد.`);
     if (!(await rateLimit(c.env.DB, `support_reply:${T(c)}`, 60, 3_600_000))) return apiError(c, 429, "rate_limited", "رسائل كثيرة — جرّب بعد شوي");
     const now = Date.now();
     const m = await first<{ id: number }>(c.env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at) VALUES (?, 'customer', ?, ?) RETURNING id", id, p.data.body, now);

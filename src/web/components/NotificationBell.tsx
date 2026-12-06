@@ -3,9 +3,34 @@ import { api } from "../api";
 import { Link } from "../App";
 import { Icon } from "./Icon";
 import { fmtTime } from "./ui";
+import { me } from "../lib/me";
 
 /** Important notifications (stock, disconnected account, failures, subscription, story suggestions) behind the bell. */
 const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧" };
+
+/**
+ * The service owner's bell is split into sections. A notification's section comes from its kind, and for the
+ * «plan» / «service» / «system» kinds from the emoji its title starts with.
+ */
+const OWNER_SECTIONS = [
+  ["all", "الكل"],
+  ["payments", "💳 المدفوعات"],
+  ["codes", "🎟️ الأكواد والعروض"],
+  ["customers", "👥 العملاء"],
+  ["support", "🎧 الدعم"],
+  ["health", "🛠️ صحة الخدمة"],
+  ["mine", "✨ حسابي"],
+] as const;
+type Section = (typeof OWNER_SECTIONS)[number][0];
+export function ownerSection(n: { kind: string; title: string }): Exclude<Section, "all"> {
+  const t = n.title.trim();
+  if (n.kind === "support" || n.kind === "support_reply") return "support";
+  if (/^(💳|⚠️ دفعة|⚠️ ترقية)/u.test(t)) return "payments";
+  if (/^(🎟️|🤖)/u.test(t)) return "codes";
+  if (/^(📭|🔐|🔒|⏳|⛔)/u.test(t)) return "customers";
+  if (n.kind === "system" || n.kind === "usage" || n.kind === "domain") return "health";
+  return "mine";
+}
 
 /** Kinds that ring: a message from the owner, a service notice, support messages. */
 const RING = new Set(["message", "service", "support", "support_reply"]);
@@ -41,6 +66,11 @@ export function NotificationBell({ route, onAlert }: { route: string; onAlert?: 
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<any[] | null>(null);
+  const [section, setSection] = useState<Section>("all");
+  // Only the service owner's bell has sections; customers see one list.
+  const sections = me.is_owner;
+  const shown = !items ? null : sections && section !== "all" ? items.filter((n) => ownerSection(n) === section) : items;
+  const fresh = (k: Section) => (items ?? []).filter((n) => !n.read_at && (k === "all" || ownerSection(n) === k)).length;
   const box = useRef<HTMLDivElement>(null);
   const refresh = () =>
     api<{ unread: number; latest: { id: number; kind: string } | null }>("/api/app-notifications/unread")
@@ -101,23 +131,62 @@ export function NotificationBell({ route, onAlert }: { route: string; onAlert?: 
         {unread > 0 && <span className="absolute -left-1 -top-1 min-w-[18px] rounded-full bg-pink-600 px-1 text-center text-[10px] font-bold leading-[18px] text-white">{unread > 9 ? "9+" : unread}</span>}
       </button>
       {open && (
-        <div className="card fixed inset-x-3 top-16 z-50 max-h-[70vh] overflow-hidden p-0 shadow-xl sm:absolute sm:inset-x-auto sm:left-0 sm:top-12 sm:w-96" role="dialog" aria-label="الإشعارات المهمة">
+        <div className={`card fixed inset-x-3 top-16 z-50 max-h-[75vh] overflow-hidden p-0 shadow-xl sm:absolute sm:inset-x-auto sm:left-0 sm:top-12 ${sections ? "sm:w-[30rem]" : "sm:w-96"}`} role="dialog" aria-label="الإشعارات المهمة">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
             <b className="text-sm">الإشعارات المهمة</b>
             <div className="flex items-center gap-3">
-              {!!items?.length && <button type="button" className="muted text-xs hover:underline" onClick={async () => { await api("/api/app-notifications", { method: "DELETE" }).catch(() => undefined); setItems([]); }}>مسح الكل</button>}
+              {!!shown?.length && (
+                <button
+                  type="button"
+                  className="muted text-xs hover:underline"
+                  onClick={async () => {
+                    if (sections && section !== "all") {
+                      // Clears only the open section.
+                      const ids = shown.map((n) => n.id);
+                      await Promise.all(ids.map((id) => api(`/api/app-notifications/${id}`, { method: "DELETE" }).catch(() => undefined)));
+                      setItems((l) => (l ?? []).filter((x) => !ids.includes(x.id)));
+                    } else {
+                      await api("/api/app-notifications", { method: "DELETE" }).catch(() => undefined);
+                      setItems([]);
+                    }
+                  }}
+                >
+                  {sections && section !== "all" ? "مسح القسم" : "مسح الكل"}
+                </button>
+              )}
               <Link to="/settings" className="muted text-xs hover:underline">الإعدادات</Link>
             </div>
           </div>
-          <div className="max-h-[calc(70vh-3rem)] divide-y divide-[var(--border)] overflow-y-auto">
-            {!items ? (
+          {sections && (
+            <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] px-3 py-2" role="tablist" aria-label="أقسام الإشعارات">
+              {OWNER_SECTIONS.map(([k, label]) => {
+                const count = items ? (k === "all" ? items.length : items.filter((n) => ownerSection(n) === k).length) : 0;
+                const neu = fresh(k);
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={section === k}
+                    onClick={() => setSection(k)}
+                    className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ${section === k ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] muted"}`}
+                  >
+                    {label}
+                    {count > 0 && <span className={`mr-1 rounded-full px-1.5 ${neu ? "bg-pink-600 text-white" : "bg-[var(--surface-2)]"}`}>{neu || count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className={`${sections ? "max-h-[calc(75vh-8rem)]" : "max-h-[calc(75vh-3rem)]"} divide-y divide-[var(--border)] overflow-y-auto`}>
+            {!shown ? (
               <p className="muted p-6 text-center text-sm">…</p>
-            ) : !items.length ? (
-              <p className="muted p-6 text-center text-sm">ما فيه إشعارات بعد. هنا يوصلك تنبيه المخزون، انقطاع الربط، فشل الرسائل، وانتهاء الاشتراك، واقتراحات مثل «حان وقت ستوري».</p>
+            ) : !shown.length ? (
+              <p className="muted p-6 text-center text-sm">{sections && section !== "all" ? "ما فيه إشعارات في هذا القسم." : "ما فيه إشعارات بعد. هنا يوصلك تنبيه المخزون، انقطاع الربط، فشل الرسائل، وانتهاء الاشتراك، واقتراحات مثل «حان وقت ستوري»."}</p>
             ) : (
-              items.map((n) => (
+              shown.map((n) => (
                 <Link key={n.id} to={n.link || "/"} onClick={() => void api(`/api/app-notifications/${n.id}/click`, { body: {} }).catch(() => undefined)} className={`flex gap-3 px-4 py-3 text-right transition hover:bg-[var(--surface-2)] ${n.read_at ? "" : "bg-violet-500/5"}`}>
-                  <span className="text-lg leading-6" aria-hidden>{KIND_ICON[n.kind] ?? "🔔"}</span>
+                  <span className="text-lg leading-6" aria-hidden>{n.title.match(/^\p{Extended_Pictographic}️?/u)?.[0] ?? KIND_ICON[n.kind] ?? "🔔"}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{n.title.replace(/^\p{Extended_Pictographic}️?\s*/u, "")}</div>
                     {n.body && <p className="muted mt-0.5 whitespace-pre-line text-xs leading-relaxed">{n.body}</p>}

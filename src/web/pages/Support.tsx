@@ -117,7 +117,7 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
         ) : (
           <div className="divide-y divide-[var(--border)]">
             {shown.map((t) => (
-              <button key={t.id} onClick={() => { setOpen(t.id); setCreating(false); }} className={`flex w-full flex-col gap-0.5 rounded-xl px-2.5 py-2.5 text-right transition hover:bg-[var(--surface-2)] ${open === t.id ? "bg-violet-500/10" : ""}`}>
+              <button key={t.id} onClick={() => { setOpen(t.id); setCreating(false); }} className={`flex w-full flex-col gap-0.5 rounded-xl px-2.5 py-2.5 text-right transition hover:bg-[var(--surface-2)] ${open === t.id ? "bg-violet-500/10" : mode === "owner" && t.unread ? "bg-rose-500/10 ring-1 ring-inset ring-rose-400/30 dark:bg-rose-500/15" : ""}`}>
                 <div className="flex items-center gap-2">
                   <span className="muted shrink-0 text-[11px] font-bold" dir="ltr">#{ticketNo(t.id)}</span>
                   <b className="min-w-0 flex-1 truncate text-sm">{t.subject}</b>
@@ -139,7 +139,7 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
       </div>
       <div className={`card min-w-0 p-3 sm:p-4 ${open === null && !creating ? "hidden lg:block" : ""}`}>
         {creating ? (
-          <NewTicket onDone={(id) => { setCreating(false); load(); if (id) setOpen(id); }} />
+          <NewTicket onDone={(id) => { setCreating(false); load(); if (id) setOpen(id); }} openTicket={list?.find((x) => x.state !== "resolved")?.id ?? null} />
         ) : open === null ? (
           <p className="muted py-10 text-center text-sm">اختر طلبًا.</p>
         ) : (
@@ -190,7 +190,9 @@ async function attach(ticketId: number, messageId: number, file: File, onProgres
   await uploadFile(`/api/support/${ticketId}/messages/${messageId}/attachment`, file, onProgress);
 }
 
-function NewTicket({ onDone }: { onDone: (id?: number) => void }) {
+function NewTicket({ onDone, openTicket }: { onDone: (id?: number) => void; openTicket: number | null }) {
+  // Questions from the FAQ that look like what the customer is typing (many find the answer before sending).
+  const { data: center } = useAsync(() => api<{ faq: Array<{ id: number; question: string; answer: string; video_url: string | null }> }>("/api/public/support").catch(() => null), []);
   const [category, setCategory] = useState<TicketCategory>("tech");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -209,11 +211,33 @@ function NewTicket({ onDone }: { onDone: (id?: number) => void }) {
       onDone(r.id);
     } catch (e: any) {
       toast(e.message, "bad");
+      // Already has an open request: take them there.
+      if (e.code === "open_ticket" && (e.details as any)?.thread_id) onDone((e.details as any).thread_id);
     } finally {
       setBusy(false);
       setProgress(null);
     }
   };
+  const words = normText(subject).split(/\s+/).filter((w) => w.length >= 3);
+  const matches = !words.length || !center?.faq
+    ? []
+    : center.faq
+        .map((f) => ({ f, score: words.filter((w) => normText(`${f.question} ${f.answer}`).includes(w)).length }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map((x) => x.f);
+  if (openTicket)
+    return (
+      <div className="space-y-3">
+        <b className="font-display text-lg">فتح طلب دعم</b>
+        <Alert tone="info">عندك طلب مفتوح رقم {ticketNo(openTicket)} — كمّل فيه عشان كل كلامك يكون في مكان واحد. لما ينحل تقدر تفتح طلب جديد.</Alert>
+        <div className="flex gap-2">
+          <button className="btn btn-primary" onClick={() => onDone(openTicket)}>افتح طلبي الحالي</button>
+          <button className="btn btn-ghost" onClick={() => onDone()}>إلغاء</button>
+        </div>
+      </div>
+    );
   return (
     <div className="space-y-3">
       <b className="font-display text-lg">فتح طلب دعم</b>
@@ -227,6 +251,21 @@ function NewTicket({ onDone }: { onDone: (id?: number) => void }) {
         </div>
       </Field>
       <Field label="العنوان"><input className="input" maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
+      {matches.length > 0 && (
+        <div className="rounded-2xl border border-violet-300/60 bg-violet-500/5 p-3 dark:border-violet-800/60">
+          <b className="text-sm">💡 يمكن تلقى جوابك هنا 👇</b>
+          <div className="mt-2 space-y-1.5">
+            {matches.map((f) => (
+              <details key={f.id} className="rounded-xl bg-[var(--surface)] px-3 py-2 text-sm">
+                <summary className="cursor-pointer font-semibold">{f.question}</summary>
+                <p className="muted mt-1.5 whitespace-pre-line text-xs leading-relaxed">{f.answer}</p>
+                {f.video_url && <a className="mt-1 inline-block text-xs font-semibold text-violet-700 underline dark:text-violet-300" href={f.video_url} target="_blank" rel="noopener">🎬 شاهد الشرح</a>}
+              </details>
+            ))}
+          </div>
+          <p className="muted mt-2 text-[11px]">ما لقيت جوابك؟ كمّل طلبك تحت.</p>
+        </div>
+      )}
       <Field label="الوصف" hint="اكتب وش صار بالتفصيل: الخطوات، ووش توقعت يصير. لا تكتب كلمات مرور أو أكواد سرية.">
         <textarea className="input min-h-[9rem]" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
@@ -359,7 +398,8 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
         ))}
       </div>
       {t.state === "resolved" && mode === "customer" && <div className="pt-2"><Alert tone="good">تم حل الطلب — إذا كتبت رد ينفتح من جديد.</Alert></div>}
-      {t.state === "waiting" && mode === "customer" && <div className="pt-2"><Alert tone="info">فريق الدعم ينتظر ردك على هذا الطلب.</Alert></div>}
+      {t.state === "waiting" && mode === "customer" && !data.hold && <div className="pt-2"><Alert tone="info">فريق الدعم ينتظر ردك على هذا الطلب.</Alert></div>}
+      {mode === "customer" && data.hold && <div className="pt-2"><Alert tone="good">وصلتنا رسائلك ✅ — بنرد عليك قريب. تقدر ترسل مرة ثانية بعد ما نرد.</Alert></div>}
       <div className="space-y-2 border-t border-[var(--border)] pt-2.5">
         {mode === "owner" && !!canned?.length && (
           <div className="flex flex-wrap gap-1.5">
@@ -369,8 +409,8 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
           </div>
         )}
         <div className="flex items-end gap-2">
-          <textarea className="input min-h-[44px] flex-1 resize-none" rows={2} maxLength={4000} placeholder="اكتب ردك…" value={text} onChange={(e) => setText(e.target.value)} />
-          <button className="btn btn-primary" disabled={busy || (!text.trim() && !file)} onClick={send}>{busy ? "…" : "إرسال"}</button>
+          <textarea className="input min-h-[44px] flex-1 resize-none" rows={2} maxLength={4000} placeholder={mode === "customer" && data.hold ? "بانتظار ردنا…" : "اكتب ردك…"} disabled={mode === "customer" && data.hold} value={text} onChange={(e) => setText(e.target.value)} />
+          <button className="btn btn-primary" disabled={busy || (!text.trim() && !file) || (mode === "customer" && data.hold)} onClick={send}>{busy ? "…" : "إرسال"}</button>
         </div>
         {mode === "owner" && <FilePick file={file} onChange={setFile} />}
         {mode === "customer" ? (
