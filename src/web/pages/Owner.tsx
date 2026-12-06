@@ -455,6 +455,14 @@ function SetPlan({ t, plans, onClose, onDone }: { t: any; plans: any[]; onClose:
  * Fixed activation codes: a name the owner picks (e.g. RAMADAN), given to many people. The customer types it in
  * the «كود الخصم» box and taps «فعّل الحين» on a plan it covers — the plan activates at once, no payment.
  */
+/** A hard-to-guess name for a one-person code, e.g. K7QM-2XPA (not the XXXX-XXXX-XXXX shape of the old codes). */
+const randomName = () => {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const b = crypto.getRandomValues(new Uint8Array(8));
+  const s = Array.from(b, (x) => A[x % A.length]).join("");
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+};
+
 function FixedCodesCard() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/fixed-codes"), []);
   const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
@@ -491,13 +499,15 @@ function FixedCodesCard() {
     }
   };
   return (
-    <Card title="🎟️ كود تفعيل ثابت (بدون دفع)">
-      <p className="muted mb-4 text-xs leading-relaxed">كود باسم تختاره (مثل <b dir="ltr">RAMADAN</b>) تعطيه لأكثر من شخص. العميل يكتبه في خانة «كود الخصم» في «اشتراكي»، ويضغط «فعّل الحين» على الباقة — تتفعّل فورًا بدون دفع ولا بطاقة. كل عميل يستخدمه مرة وحدة، ولو عنده اشتراك شغّال تنضاف المدة عليه.</p>
+    <Card title="🎟️ كود تفعيل (بدون دفع)">
+      <p className="muted mb-4 text-xs leading-relaxed">كود باسم تختاره (مثل <b dir="ltr">RAMADAN</b>) لأكثر من شخص، أو كود عشوائي لشخص واحد (مثلًا اللي حوّل لك بنكي). العميل يكتبه في خانة «كود الخصم» في «اشتراكي»، ويضغط «فعّل الحين» على الباقة — تتفعّل فورًا بدون دفع ولا بطاقة. كل عميل يستخدمه مرة وحدة، ولو عنده اشتراك شغّال تنضاف المدة عليه.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="الكود"><input className="input" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={30} placeholder="RAMADAN" /></Field>
+        <Field label="الكود" hint={<button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => setCode(randomName())}>🎲 اسم عشوائي (صعب ينخمّن)</button>}>
+          <input className="input" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={30} placeholder="RAMADAN" />
+        </Field>
         <Field label="المدة (أيام)" hint="فاضي = مدة الباقة العادية"><input className="input" type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} placeholder="مدة الباقة" /></Field>
-        <Field label="عدد مرات الاستخدام" hint="فاضي = بدون حد"><input className="input" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} placeholder="بدون حد" /></Field>
-        <Field label="ينتهي في (اختياري)"><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
+        <Field label="عدد مرات الاستخدام" hint={<span>فاضي = بدون حد · <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => setMaxUses("1")}>👤 لشخص واحد</button></span>}><input className="input" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} placeholder="بدون حد" /></Field>
+        <Field label="ينتهي في (اختياري)"><input className="input" type="date" dir="ltr" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
       </div>
       <Field label="الباقات اللي يفعّلها">
         <div className="flex flex-wrap gap-2">
@@ -554,50 +564,12 @@ function FixedCodesCard() {
 function CodesTab() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/codes"), []);
   const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
-  const [planId, setPlanId] = useState("pro");
-  const [days, setDays] = useState(30);
-  const [count, setCount] = useState(1);
-  const [note, setNote] = useState("");
-  const [fresh, setFresh] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ codes: string[] }>("/api/owner/codes", { body: { plan_id: planId, days, count, note: note.trim() || undefined } });
-      setFresh(r.codes);
-      reload();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
   const planName = (id: string) => plans?.find((p) => p.id === id)?.name ?? id;
+  // Nothing new is generated here any more (the card above does it); old codes stay listed until none are left.
+  if (data && !data.length) return null;
   return (
-    <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
-      <Card title="توليد أكواد">
-        <div className="space-y-3">
-          <Field label="الباقة">
-            <select className="input" value={planId} onChange={(e) => setPlanId(e.target.value)}>
-              {(plans ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="المدة (أيام)"><input className="input" type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value))} /></Field>
-            <Field label="العدد"><input className="input" type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} /></Field>
-          </div>
-          <Field label="ملاحظة (اختياري)" hint="مثلًا اسم المشتري أو رقم الطلب"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
-          <button className="btn btn-primary w-full" disabled={busy || days < 1 || count < 1} onClick={create}>{busy ? "…" : `توليد ${count} كود`}</button>
-        </div>
-        {fresh && (
-          <div className="mt-4 space-y-2">
-            <Alert tone="warn">انسخ الأكواد الآن — تظهر مرة واحدة فقط (نحفظ بصمتها فقط، لا الكود نفسه).</Alert>
-            <pre className="surface-2 whitespace-pre-wrap rounded-2xl p-3 text-sm" dir="ltr">{fresh.join("\n")}</pre>
-            <button className="btn btn-ghost w-full" onClick={() => navigator.clipboard?.writeText(fresh.join("\n")).then(() => toast("تم النسخ"))}><Icon name="copy" size={17} />نسخ</button>
-          </div>
-        )}
-      </Card>
-      <Card title="الأكواد" action={data && <span className="muted text-xs">{data.length} كود · {data.filter((c) => c.used_at).length} مستخدم</span>}>
+    <div>
+      <Card title="أكواد قديمة (لشخص واحد)" action={data && <span className="muted text-xs">{data.length} كود · {data.filter((c) => c.used_at).length} مستخدم</span>}>
         <p className="muted mb-3 text-xs leading-relaxed">ℹ️ حذف كود <b>مستخدم</b> يشيله من القائمة فقط — اشتراك العميل اللي فعّله يبقى كما هو بنفس مدته. أما حذف أو إلغاء كود <b>غير مستخدم</b> فيمنع أي أحد من استخدامه.</p>
         {!data ? <Spinner /> : !data.length ? <Empty title="لا توجد أكواد بعد" /> : (
           <ul className="space-y-2">
@@ -1588,7 +1560,7 @@ function CouponsTab() {
   return (
     <div className="space-y-4">
       <Card title="🎁 مكافأة الإحالة">
-        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا اشترك عميل جديد من رابطه (بكود تفعيل)، ينضاف للطرفين عدد الأيام هذا على اشتراكهم. 0 = إيقاف الإحالة.</p>
+        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا سجّل عميل جديد من رابطه، ينضاف للطرفين عدد الأيام هذا على اشتراكهم الفعّال وقت التسجيل. 0 = إيقاف الإحالة.</p>
         <div className="flex flex-wrap items-center gap-2">
           <input className="input !w-24" inputMode="numeric" value={days ?? String(data.referral_days)} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
           <span className="muted text-sm">يوم لكل طرف</span>
@@ -1599,7 +1571,7 @@ function CouponsTab() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="الكود"><input className="input" dir="ltr" placeholder="RAMADAN20" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "") })} maxLength={30} /></Field>
           <Field label="نسبة الخصم %"><input className="input" inputMode="numeric" value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value.replace(/\D/g, "") })} /></Field>
-          <Field label="ينتهي في (اختياري)"><input className="input" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></Field>
+          <Field label="ينتهي في (اختياري)"><input className="input" type="date" dir="ltr" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></Field>
           <Field label="أقصى عدد استخدامات (اختياري)"><input className="input" inputMode="numeric" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value.replace(/\D/g, "") })} /></Field>
         </div>
         <div className="mt-3">
@@ -1610,7 +1582,7 @@ function CouponsTab() {
             ))}
           </div>
         </div>
-        <input className="input mt-3" placeholder="ملاحظة لك (اختياري): مثل أتمتة رمضان" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={120} />
+        <input className="input mt-3" placeholder="ملاحظة لك (اختياري): مثل عرض رمضان" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={120} />
         <button className="btn btn-primary mt-3" disabled={busy || f.code.length < 3 || !(Number(f.percent) >= 1 && Number(f.percent) <= 100)} onClick={create}>{busy ? "…" : "إنشاء الكوبون"}</button>
         <p className="muted mt-2 text-xs">العميل يكتب الكود في صفحة الباقات فيشوف السعر بعد الخصم، والكود ينكتب في رسالة السند اللي يرسلها لك. «الاستخدامات» = كم مرة أُرسل سند بهذا الكود.</p>
       </Card>
