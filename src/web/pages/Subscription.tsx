@@ -109,7 +109,7 @@ export function SubscriptionPage() {
     check();
     return () => { stop = true; };
   }, [paidId, checkKey]);
-  const payCard = async (planId: string) => {
+  const payCard = async (planId: string, coupon?: { code: string; percent: number }) => {
     const plan = data?.plans?.find((p: any) => p.id === planId);
     if (plan?.free) return subscribeFree(plan);
     if (!plan?.card_price) return;
@@ -120,14 +120,18 @@ export function SubscriptionPage() {
       document.getElementById("upgrade")?.scrollIntoView({ behavior: "smooth" });
       return;
     }
+    // The bigger discount wins (an offer for this customer, or the coupon typed on this page) — as the server charges.
+    const useCoupon = !!coupon && coupon.percent > (plan.offer_pct ?? 0);
+    const price = useCoupon ? Math.round(plan.card_price * (100 - coupon!.percent)) / 100 : plan.offer_card_price ?? plan.card_price;
+    const why = useCoupon ? ` (بعد خصم الكود ${coupon!.code} ${coupon!.percent}%)` : plan.offer_pct ? ` (بعد خصم العرض ${plan.offer_pct}%)` : "";
     const ok = await askConfirm({
       title: `الدفع بالبطاقة — ${plan.name}`,
-      message: `راح تنتقل لصفحة الدفع الآمنة وتدفع ${(plan.offer_card_price ?? plan.card_price).toLocaleString("en-US")} ر.س${plan.offer_pct ? ` (بعد خصم العرض ${plan.offer_pct}%)` : ""} بمدى أو فيزا أو ماستركارد أو Apple Pay. بعد الدفع تتفعّل الباقة تلقائيًا${data.active && data.plan?.id === planId ? "، والمدة الجديدة تنضاف بعد تاريخ انتهاء اشتراكك الحالي" : data.active ? " — تنبيه: باقتك الحالية تتغيّر لهذي الباقة، والأيام المتبقية تنضاف لها" : ""}. أكواد الخصم ما تنطبق على الدفع بالبطاقة.`,
+      message: `راح تنتقل لصفحة الدفع الآمنة وتدفع ${price.toLocaleString("en-US")} ر.س${why} بمدى أو فيزا أو ماستركارد أو Apple Pay. بعد الدفع تتفعّل الباقة تلقائيًا${data.active && data.plan?.id === planId ? "، والمدة الجديدة تنضاف بعد تاريخ انتهاء اشتراكك الحالي" : data.active ? " — تنبيه: باقتك الحالية تتغيّر لهذي الباقة، والأيام المتبقية تنضاف لها" : ""}.`,
       confirmLabel: "انتقل للدفع",
     });
     if (!ok) return;
     try {
-      goPay(await api<{ id: number; url: string }>("/api/subscription/pay", { body: { plan_id: planId } }));
+      goPay(await api<{ id: number; url: string }>("/api/subscription/pay", { body: { plan_id: planId, coupon: useCoupon ? coupon!.code : null } }));
     } catch (e: any) {
       toast(e.message, "bad");
     }

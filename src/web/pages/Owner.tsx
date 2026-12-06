@@ -1575,7 +1575,7 @@ function CouponsTab() {
       <Card title="كوبون خصم جديد">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="الكود"><input className="input" dir="ltr" placeholder="RAMADAN20" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "") })} maxLength={30} /></Field>
-          <Field label="نسبة الخصم %"><input className="input" inputMode="numeric" value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value.replace(/\D/g, "") })} /></Field>
+          <Field label="نسبة الخصم %" hint="من 1 إلى 99 — للمجاني استخدم «أكواد التفعيل»"><input className="input" inputMode="numeric" value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value.replace(/\D/g, "") })} /></Field>
           <Field label="ينتهي في (اختياري)"><input className="input" type="date" dir="ltr" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></Field>
           <Field label="أقصى عدد استخدامات (اختياري)"><input className="input" inputMode="numeric" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value.replace(/\D/g, "") })} /></Field>
         </div>

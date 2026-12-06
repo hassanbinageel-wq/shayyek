@@ -1210,15 +1210,15 @@ export function createApp() {
   api.post("/subscription/pay", async (c) => {
     if (c.get("session").is_owner) return apiError(c, 409, "owner", "حساب المالك لا يحتاج اشتراكًا");
     if (c.get("session").role !== "owner") return apiError(c, 403, "holder_only", "الدفع لصاحب الحساب فقط");
-    const p = await parseBody(c, z.object({ plan_id: z.string().max(20) }));
+    const p = await parseBody(c, z.object({ plan_id: z.string().max(20), coupon: z.string().trim().max(40).nullable().optional() }));
     if (!p.ok) return p.res;
     const block = await planChangeBlock(c.env, T(c), p.data.plan_id);
     if (block) return apiError(c, 409, block.code, block.message);
     if (!(await rateLimit(c.env.DB, `card_pay:${T(c)}`, 10, 3_600_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد ساعة");
     try {
       // Back to the domain the API was called on (the web app's own domain, where its session cookie lives).
-      const r = await startCardPayment(c.env, T(c), p.data.plan_id, c.get("session").username, new URL(c.req.url).origin);
-      await audit(c.env.DB, T(c), c.get("session").username, "subscription.card_started", p.data.plan_id, { payment: r.id });
+      const r = await startCardPayment(c.env, T(c), p.data.plan_id, c.get("session").username, new URL(c.req.url).origin, Date.now(), p.data.coupon || null);
+      await audit(c.env.DB, T(c), c.get("session").username, "subscription.card_started", p.data.plan_id, { payment: r.id, coupon: p.data.coupon || null });
       return c.json({ ok: true, ...r });
     } catch (e) {
       if (e instanceof PayError) return apiError(c, e.status as any, e.code, e.message);
@@ -1495,7 +1495,7 @@ export function createApp() {
       c,
       z.object({
         code: z.string().trim().min(3).max(30),
-        percent: z.number().int().min(1).max(100),
+        percent: z.number().int().min(1).max(99, "الخصم من 1 إلى 99% — للمجاني استخدم «أكواد التفعيل»"),
         plan_ids: z.array(z.string().max(40)).max(20).nullable().optional(),
         expires_at: z.number().int().positive().nullable().optional(),
         max_uses: z.number().int().min(1).max(1_000_000).nullable().optional(),

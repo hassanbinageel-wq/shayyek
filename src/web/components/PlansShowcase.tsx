@@ -85,7 +85,7 @@ const ROW_COLS: Record<number, string> = { 1: "@4xl:grid-cols-1", 2: "@4xl:grid-
  * narrow (phones) a swipeable carousel that opens on the customer's plan (or the featured one), with the plan
  * names above and dots below; medium (tablets) two cards per row; wide (desktop) all plans on one row.
  */
-export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, onActivate, coupon = null }: { catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string) => void; onActivate?: (planId: string, code: string) => void; coupon?: Coupon }) {
+export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, onActivate, coupon = null }: { catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => void; coupon?: Coupon }) {
   const featured = catalog.featured ? catalog.featured.plan_id : catalog.plans.length >= 3 ? catalog.plans[1].id : null;
   const badge = catalog.featured?.label || "الأكثر طلبًا";
   const track = useRef<HTMLDivElement>(null);
@@ -141,6 +141,8 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
           const isCurrent = p.id === currentPlanId;
           // An activation code that covers this plan: free, activated with one tap.
           const viaCode = coupon?.kind === "activation" && off(coupon, p.id) === 100;
+          // A discount coupon that covers this plan goes with the card payment (the server checks it again).
+          const cpPay = coupon && coupon.kind !== "activation" && off(coupon, p.id) > 0 ? { code: coupon.code, percent: coupon.percent } : undefined;
           return (
             <div key={p.id} ref={(el) => { cards.current[i] = el; }} data-i={i} className={`card relative flex w-[80%] min-w-0 shrink-0 snap-center flex-col p-5 @md:w-[64%] @2xl:w-auto @4xl:p-4 @6xl:p-5 ${isFeatured ? "ring-2 ring-violet-500 @2xl:shadow-xl @2xl:shadow-violet-500/10" : ""}`}>
               {isFeatured && <span className="grad absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-extrabold text-white shadow">{badge}</span>}
@@ -176,9 +178,10 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                 </>
               ) : onCardPay && p.card_price ? (
                 <>
-                  <button type="button" onClick={() => onCardPay(p.id)} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>
+                  <button type="button" onClick={() => onCardPay(p.id, cpPay)} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>
                     {catalog.card_button_label || "اشترك الآن"}
                   </button>
+                  {coupon?.kind === "activation" && !p.free && <div className="mt-1 text-center text-[11px] font-semibold text-amber-700 dark:text-amber-300">الكود ما يشمل هذي الباقة</div>}
                   <div className="muted mt-1 text-center text-[11px]">مدى · فيزا · ماستركارد · Apple Pay — تتفعّل فورًا</div>
                 </>
               ) : onChoose ? (
@@ -205,7 +208,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
   );
 }
 
-export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, onActivate }: { catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string) => void; onActivate?: (planId: string, code: string) => Promise<boolean> }) {
+export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, onActivate }: { catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => Promise<boolean> }) {
   // Prices are shown in Saudi riyals only (converted with the owner's rates when a plan is priced in another currency).
   const cur = "SAR";
   const [coupon, setCoupon] = useState<Coupon>(null);

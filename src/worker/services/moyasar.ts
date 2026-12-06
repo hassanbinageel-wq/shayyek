@@ -6,6 +6,7 @@ import { extendPlan, PERIOD_DAYS } from "./plans";
 import { withSchedulingNotice } from "./publish";
 import { applyTopup } from "./topups";
 import { discounted, offerDiscount } from "./offers";
+import { findCoupon } from "./customers";
 
 /**
  * Card payments (Mada / Visa / Mastercard / Apple Pay) through Moyasar's hosted invoice page, at a fixed SAR price
@@ -53,28 +54,46 @@ async function moyasar(env: Env, path: string, init: { method: "GET" | "POST"; b
 }
 
 /** Creates an invoice for one period of a plan and returns the payment page the customer is sent to. */
-export async function startCardPayment(env: Env, tenantId: number, planId: string, actor: string, siteOrigin?: string, now = Date.now()): Promise<{ id: number; url: string }> {
+export async function startCardPayment(env: Env, tenantId: number, planId: string, actor: string, siteOrigin?: string, now = Date.now(), couponCode?: string | null): Promise<{ id: number; url: string }> {
   if (!cardEnabled(env)) throw new PayError("card_off", "الدفع بالبطاقة غير متاح حاليًا — استخدم طرق الدفع الأخرى", 409);
   const plan = await payablePlan(env, planId);
   if (!plan) throw new PayError("not_payable", "هذي الباقة ما تندفع بالبطاقة — استخدم طرق الدفع الأخرى");
   // A running offer may give this customer (only) a discount on this plan.
   const off = await offerDiscount(env.DB, tenantId, plan.id, now);
-  const amount = off ? discounted(plan.amount, off.pct) : plan.amount;
-  return createInvoice(env, { tenantId, planId: plan.id, days: plan.days, amount, description: `شيّك — ${plan.name} (${plan.days} يوم)${off ? ` — عرض ${off.pct}%` : ""}`, actor, siteOrigin, offerId: off?.offer_id }, now);
+  // A discount coupon typed on the plans page (checked again here: valid, uses left, covers this plan).
+  let cp: { id: number; percent: number; code: string } | null = null;
+  if (couponCode) {
+    const c = await findCoupon(env.DB, couponCode, now);
+    if (!c) throw new PayError("invalid_coupon", "كود الخصم غير صحيح أو منتهي — شيله وكمّل بدونه، أو جرّب كود ثاني", 422);
+    const plans: string[] | null = c.plan_ids ? JSON.parse(c.plan_ids) : null;
+    if (plans && !plans.includes(plan.id)) throw new PayError("coupon_plan", "كود الخصم ما يشمل هذي الباقة", 422);
+    if (c.percent >= 100) throw new PayError("free_coupon", "هذا الكود مجاني 100% — اطلب من الإدارة «كود تفعيل» بدل كوبون الخصم", 422);
+    cp = c;
+  }
+  // The bigger of the two discounts (they do not add up), as the plans page shows.
+  const useCoupon = !!cp && cp.percent > (off?.pct ?? 0);
+  const pct = useCoupon ? cp!.percent : off?.pct ?? 0;
+  const amount = pct ? discounted(plan.amount, pct) : plan.amount;
+  const label = useCoupon ? ` — كود ${cp!.code} ${pct}%` : off ? ` — عرض ${off.pct}%` : "";
+  return createInvoice(
+    env,
+    { tenantId, planId: plan.id, days: plan.days, amount, description: `شيّك — ${plan.name} (${plan.days} يوم)${label}`, actor, siteOrigin, offerId: useCoupon ? undefined : off?.offer_id, coupon: useCoupon ? { id: cp!.id, pct } : undefined },
+    now,
+  );
 }
 
 /** Opens a Moyasar invoice for an amount (a plan period, or an upgrade difference when `upgradeId` is set). */
 export async function createInvoice(
   env: Env,
-  o: { tenantId: number; planId: string; days: number; amount: number; description: string; actor: string; siteOrigin?: string; upgradeId?: number; topup?: { packId: number; messages: number }; offerId?: number },
+  o: { tenantId: number; planId: string; days: number; amount: number; description: string; actor: string; siteOrigin?: string; upgradeId?: number; topup?: { packId: number; messages: number }; offerId?: number; coupon?: { id: number; pct: number } },
   now = Date.now(),
 ): Promise<{ id: number; url: string }> {
   if (!cardEnabled(env)) throw new PayError("card_off", "الدفع بالبطاقة غير متاح حاليًا — استخدم طرق الدفع الأخرى", 409);
   if (o.amount < 100) throw new PayError("too_small", "أقل مبلغ للدفع بالبطاقة 1 ر.س");
   const row = await run(
     env.DB,
-    "INSERT INTO card_payments (tenant_id, plan_id, days, amount, currency, created_by, upgrade_id, topup_pack_id, topup_messages, offer_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'SAR', ?, ?, ?, ?, ?, ?, ?)",
-    o.tenantId, o.planId, o.days, o.amount, o.actor, o.upgradeId ?? null, o.topup?.packId ?? null, o.topup?.messages ?? null, o.offerId ?? null, now, now,
+    "INSERT INTO card_payments (tenant_id, plan_id, days, amount, currency, created_by, upgrade_id, topup_pack_id, topup_messages, offer_id, coupon_id, coupon_pct, created_at, updated_at) VALUES (?, ?, ?, ?, 'SAR', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    o.tenantId, o.planId, o.days, o.amount, o.actor, o.upgradeId ?? null, o.topup?.packId ?? null, o.topup?.messages ?? null, o.offerId ?? null, o.coupon?.id ?? null, o.coupon?.pct ?? null, now, now,
   );
   const id = Number(row.meta.last_row_id);
   const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -124,9 +143,9 @@ const FINAL = ["failed", "canceled", "expired", "voided", "refunded"];
  * (the status change is atomic, so a callback and a status check arriving together cannot both extend it).
  */
 export async function syncInvoice(env: Env, invoiceId: string, now = Date.now()): Promise<string> {
-  const pay = await first<{ id: number; tenant_id: number; plan_id: string; days: number; amount: number; currency: string; status: string; upgrade_id: number | null; topup_pack_id: number | null; topup_messages: number | null }>(
+  const pay = await first<{ id: number; tenant_id: number; plan_id: string; days: number; amount: number; currency: string; status: string; upgrade_id: number | null; topup_pack_id: number | null; topup_messages: number | null; coupon_id: number | null; coupon_pct: number | null }>(
     env.DB,
-    "SELECT id, tenant_id, plan_id, days, amount, currency, status, upgrade_id, topup_pack_id, topup_messages FROM card_payments WHERE invoice_id = ?",
+    "SELECT id, tenant_id, plan_id, days, amount, currency, status, upgrade_id, topup_pack_id, topup_messages, coupon_id, coupon_pct FROM card_payments WHERE invoice_id = ?",
     invoiceId,
   );
   if (!pay) return "unknown";
@@ -150,12 +169,15 @@ export async function syncInvoice(env: Env, invoiceId: string, now = Date.now())
       return "paid";
     }
     const r = await withSchedulingNotice(env, pay.tenant_id, () => extendPlan(env.DB, pay.tenant_id, pay.plan_id, pay.days, now));
+    // A coupon counts as used once its payment is paid.
+    const cp = pay.coupon_id ? await first<{ code: string }>(env.DB, "SELECT code FROM sub_coupons WHERE id = ?", pay.coupon_id) : null;
+    if (pay.coupon_id) await run(env.DB, "UPDATE sub_coupons SET uses = uses + 1 WHERE id = ?", pay.coupon_id);
     const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", pay.tenant_id);
     const plan = await first<{ name: string }>(env.DB, "SELECT name FROM plans WHERE id = ?", pay.plan_id);
     const sar = (pay.amount / 100).toLocaleString("en-US");
     await audit(env.DB, pay.tenant_id, "moyasar", "subscription.card_paid", pay.plan_id, { payment: pay.id, amount: pay.amount, expires_at: r.expires_at });
     await notify(env, pay.tenant_id, "plan", `✅ وصلنا دفعك (${sar} ر.س) وتفعّلت باقة «${plan?.name ?? pay.plan_id}» ${pay.days} يوم. شكرًا لك 💜`, undefined, { link: "/subscription" });
-    await notify(env, OWNER_TENANT, "plan", `💳 دفع بالبطاقة: «${t?.name ?? pay.tenant_id}» دفع ${sar} ر.س — باقة «${plan?.name ?? pay.plan_id}» ${pay.days} يوم${isTestKey(env) ? " (تجريبي)" : ""}`);
+    await notify(env, OWNER_TENANT, "plan", `💳 دفع بالبطاقة: «${t?.name ?? pay.tenant_id}» دفع ${sar} ر.س — باقة «${plan?.name ?? pay.plan_id}» ${pay.days} يوم${pay.coupon_id ? ` (كود ${cp?.code ?? "خصم"} ${pay.coupon_pct}%)` : ""}${isTestKey(env) ? " (تجريبي)" : ""}`);
     return "paid";
   }
   if (FINAL.includes(inv.status) && inv.status !== pay.status) await run(env.DB, "UPDATE card_payments SET status = ?, updated_at = ? WHERE id = ? AND status != 'paid'", inv.status, now, pay.id);

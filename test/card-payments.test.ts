@@ -101,6 +101,32 @@ describe("card payments (Moyasar)", () => {
     expect(sub.expires_at - Date.now()).toBeGreaterThan(29 * DAY);
   });
 
+  it("a discount coupon applies to the card payment (checked on the server), counted once it is paid", async () => {
+    await DB.prepare("UPDATE plans SET card_price_halalas = 9900 WHERE id = 'pro'").run();
+    expect((await call("/api/owner/coupons", OWNER, "POST", { code: "SAVE20", percent: 20, plan_ids: ["pro"] })).status).toBe(200);
+    expect((await call("/api/owner/coupons", OWNER, "POST", { code: "BASICONLY", percent: 30, plan_ids: ["basic"] })).status).toBe(200);
+    // 100% is not a coupon any more (that is an activation code)
+    expect((await call("/api/owner/coupons", OWNER, "POST", { code: "FREE", percent: 100 })).status).toBe(422);
+    const { h } = await register("shop_a");
+    stubMoyasar();
+    expect((await call("/api/subscription/pay", h, "POST", { plan_id: "pro", coupon: "NOPE" })).body.error.code).toBe("invalid_coupon");
+    expect((await call("/api/subscription/pay", h, "POST", { plan_id: "pro", coupon: "BASICONLY" })).body.error.code).toBe("coupon_plan");
+    expect(reqs).toHaveLength(0);
+
+    const pay = await call("/api/subscription/pay", h, "POST", { plan_id: "pro", coupon: "save20" });
+    expect(pay.status).toBe(200);
+    expect(reqs[0].body).toMatchObject({ amount: 7920, currency: "SAR" });
+    expect(reqs[0].body.description).toContain("SAVE20");
+    const uses = async () => (await DB.prepare("SELECT uses FROM sub_coupons WHERE code = 'SAVE20'").first<any>()).uses;
+    expect(await uses()).toBe(0); // not paid yet
+    remote = { status: "paid" };
+    expect((await call("/webhooks/moyasar", {}, "POST", { id: "inv_0001abcd" })).body.result).toBe("paid");
+    expect((await call("/webhooks/moyasar", {}, "POST", { id: "inv_0001abcd" })).body.result).toBe("paid");
+    expect(await uses()).toBe(1); // counted once
+    const owner = await DB.prepare("SELECT title FROM app_notifications WHERE tenant_id = 1 AND title LIKE '%دفع بالبطاقة%' ORDER BY id DESC").first<any>();
+    expect(owner.title).toContain("SAVE20 20%");
+  });
+
   it("pay → forged callback does nothing → real paid invoice activates once (30 days after the current expiry)", async () => {
     await DB.prepare("UPDATE plans SET card_price_halalas = 9900 WHERE id = 'pro'").run();
     const { h, tid } = await register("shop_a");
