@@ -498,7 +498,29 @@ export async function remindExpiringSubscriptions(env: Env, now = Date.now()): P
   for (const r of rows) {
     const days = Math.max(1, Math.ceil((r.plan_expires_at - now) / 86_400_000));
     await env.DB.prepare("UPDATE tenants SET expiry_notice_at = ? WHERE id = ?").bind(now, r.id).run();
-    await notify(env, r.id, "expiry", `⏳ اشتراكك في شيّك ينتهي خلال ${days} ${days === 1 ? "يوم" : "أيام"}. جدّده من صفحة «اشتراكي» حتى لا تتوقف الردود.`);
+    await notify(env, r.id, "expiry", `⏳ اشتراكك ينتهي بعد ${days === 1 ? "يوم" : days === 2 ? "يومين" : `${days} أيام`} — جدّد اشتراكك الحين عشان ما تتوقف الردود.`, undefined, { link: "/subscription" });
+  }
+  return rows.length;
+}
+
+/**
+ * Every 10 minutes: tells a customer once that their subscription has just ended (within the last 3 days),
+ * one notice per end date, so renewing and ending again later gets its own notice.
+ */
+export async function notifyEndedSubscriptions(env: Env, now = Date.now()): Promise<number> {
+  const rows = await all<{ id: number; plan_expires_at: number }>(
+    env.DB,
+    `SELECT id, plan_expires_at FROM tenants WHERE is_owner = 0 AND status = 'active' AND plan_expires_at IS NOT NULL
+       AND plan_expires_at <= ? AND plan_expires_at > ? AND (expired_notice_for IS NULL OR expired_notice_for != plan_expires_at)`,
+    now,
+    now - 3 * 86_400_000,
+  );
+  for (const r of rows) {
+    const claimed = await env.DB.prepare("UPDATE tenants SET expired_notice_for = ? WHERE id = ? AND (expired_notice_for IS NULL OR expired_notice_for != ?)")
+      .bind(r.plan_expires_at, r.id, r.plan_expires_at)
+      .run();
+    if (!claimed.meta.changes) continue; // another run sent it
+    await notify(env, r.id, "expiry", "⛔ انتهى اشتراكك — جدّد اشتراكك وترجع ردودك تشتغل على طول.", undefined, { link: "/subscription" });
   }
   return rows.length;
 }

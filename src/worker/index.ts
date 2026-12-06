@@ -8,7 +8,7 @@ import { all, getSetting, OWNER_TENANT, run } from "./lib/db";
 import { runQueue } from "./engine/executor";
 import { engineContext, ensureWebhookSubscriptions, refreshAccountProfiles, refreshExpiringTokens } from "./services/account";
 import { sanitize } from "./meta/client";
-import { remindExpiringSubscriptions, runNotifications, runPlanAlerts } from "./services/notify";
+import { notifyEndedSubscriptions, remindExpiringSubscriptions, runNotifications, runPlanAlerts } from "./services/notify";
 import { autoRecover } from "./services/recover";
 import { runRestock } from "./services/restock";
 import { runSystemWatch } from "./services/watch";
@@ -137,6 +137,7 @@ export default {
     used += await runRestock(env, 44 - used).catch((e) => (console.error("restock", sanitize(String(e))), 0));
     await runNotifications(env).catch((e) => console.error("notifications", sanitize(String(e))));
     await runPlanAlerts(env).catch((e) => console.error("plan alerts", sanitize(String(e))));
+    await notifyEndedSubscriptions(env).catch((e) => console.error("ended subscriptions", sanitize(String(e))));
     // A thank-you message on the bell ~5 minutes after a customer signs up.
     await runWelcomeMessages(env).catch((e) => console.error("welcome", sanitize(String(e))));
     // Every 10 minutes: problems hitting the whole service → the owner (bell + Telegram).
