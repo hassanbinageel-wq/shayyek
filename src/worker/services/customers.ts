@@ -104,6 +104,7 @@ export async function referralCode(db: D1Database, tenantId: number): Promise<st
 }
 
 export const referralDays = (db: D1Database) => getSetting<number>(db, OWNER_TENANT, "referral_days", 7);
+export const referralMessages = (db: D1Database) => getSetting<number>(db, OWNER_TENANT, "referral_messages", 0);
 
 /**
  * A new customer signed up with a referral code: remembers who invited them. The bonus days come when the new
@@ -123,6 +124,23 @@ export async function applyReferral(db: D1Database, newTenantId: number, code: s
 
 export async function referralStats(db: D1Database, tenantId: number) {
   const days = await referralDays(db);
-  const r = await first<{ n: number; rewarded: number }>(db, "SELECT COUNT(*) AS n, COUNT(referral_rewarded_at) AS rewarded FROM tenants WHERE referred_by = ?", tenantId);
-  return { code: await referralCode(db, tenantId), days_per_referral: days, referred: r?.n ?? 0, rewarded: r?.rewarded ?? 0 };
+  const messages = await referralMessages(db);
+  const r = await first<{ n: number; rewarded: number; days_won: number | null; msgs_won: number | null }>(
+    db,
+    `SELECT COUNT(*) AS n, COUNT(referral_rewarded_at) AS rewarded,
+            SUM(CASE WHEN referral_referrer_rewarded = 1 OR referral_referrer_rewarded IS NULL AND referral_rewarded_at IS NOT NULL THEN COALESCE(referral_reward_days, ?) ELSE 0 END) AS days_won,
+            SUM(CASE WHEN referral_referrer_rewarded = 1 THEN COALESCE(referral_reward_messages, 0) ELSE 0 END) AS msgs_won
+       FROM tenants WHERE referred_by = ?`,
+    days,
+    tenantId,
+  );
+  return {
+    code: await referralCode(db, tenantId),
+    days_per_referral: days,
+    messages_per_referral: messages,
+    referred: r?.n ?? 0,
+    rewarded: r?.rewarded ?? 0,
+    days_won: r?.days_won ?? 0,
+    messages_won: r?.msgs_won ?? 0,
+  };
 }

@@ -504,6 +504,35 @@ export async function remindExpiringSubscriptions(env: Env, now = Date.now()): P
 }
 
 /**
+ * Every minute: announces referral rewards given since the last run (bell + push + Telegram), to the new
+ * customer and to the one who invited them. Each reward is announced once.
+ */
+export async function notifyReferralRewards(env: Env, now = Date.now()): Promise<number> {
+  const rows = await all<{ id: number; referred_by: number; d: number | null; m: number | null; ref_got: number | null }>(
+    env.DB,
+    `SELECT id, referred_by, referral_reward_days AS d, referral_reward_messages AS m, referral_referrer_rewarded AS ref_got FROM tenants
+      WHERE referral_rewarded_at IS NOT NULL AND referral_notified_at IS NULL AND referred_by IS NOT NULL LIMIT 20`,
+  );
+  for (const r of rows) {
+    const claimed = await env.DB.prepare("UPDATE tenants SET referral_notified_at = ? WHERE id = ? AND referral_notified_at IS NULL").bind(now, r.id).run();
+    if (!claimed.meta.changes) continue;
+    const gift = [r.d ? (r.d === 1 ? "يوم" : r.d === 2 ? "يومين" : `${r.d} ${r.d <= 10 ? "أيام" : "يوم"}`) : null, r.m ? `${r.m.toLocaleString("en-US")} رسالة` : null].filter(Boolean).join(" و");
+    await notify(
+      env,
+      r.referred_by,
+      "referral",
+      r.ref_got
+        ? `🎁 عميل جديد اشترك من رابط دعوتك!\nأضفنا لك ${gift} مجانًا. شكرًا لأنك نشرت الخدمة 💜`
+        : "🎉 عميل جديد اشترك من رابط دعوتك!\nجدّد اشتراكك عشان تاخذ مكافأة الدعوات الجاية.",
+      undefined,
+      { link: "/subscription" },
+    );
+    await notify(env, r.id, "referral", `🎁 هدية ترحيب: ${gift} على اشتراكك لأنك جيت من دعوة عميل.`, undefined, { link: "/subscription" });
+  }
+  return rows.length;
+}
+
+/**
  * Every 10 minutes: tells a customer once that their subscription has just ended (within the last 3 days),
  * one notice per end date, so renewing and ending again later gets its own notice.
  */

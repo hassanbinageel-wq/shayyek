@@ -86,6 +86,9 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
     const b = await register("shop_b", r.code);
     expect(await expires(a.tid)).toBe(before + 7 * DAY);
     expect((await call("/api/referral", a.h)).body).toMatchObject({ referred: 1, rewarded: 1 });
+    const { notifyReferralRewards } = await import("../src/worker/services/notify");
+    const { TEST_ENV } = await import("./helpers");
+    await notifyReferralRewards(TEST_ENV);
     expect((await call("/api/app-notifications", a.h)).body.items[0]).toMatchObject({ kind: "referral" });
     expect((await call("/api/app-notifications", b.h)).body.items[0]).toMatchObject({ kind: "referral" });
     // an unknown code does nothing; the reward can be turned off
@@ -122,8 +125,37 @@ describe("owner tools: support, coupons, referrals, health; UTM", () => {
     // renewing again does not reward twice
     await extendPlan(DB, d, "basic", 30);
     expect(await expires(a.tid)).toBe(before + 7 * DAY);
-    const bell = (await DB.prepare("SELECT tenant_id FROM app_notifications WHERE kind = 'referral' ORDER BY id").all<any>()).results.map((x) => x.tenant_id);
-    expect(bell).toEqual([a.tid, d]);
+    // both are told once, by the scheduled run (bell + push), each in their own bell
+    const { notifyReferralRewards } = await import("../src/worker/services/notify");
+    const { TEST_ENV } = await import("./helpers");
+    await notifyReferralRewards(TEST_ENV);
+    await notifyReferralRewards(TEST_ENV);
+    const bell = (await DB.prepare("SELECT tenant_id, title FROM app_notifications WHERE kind = 'referral' ORDER BY id").all<any>()).results;
+    expect(bell.map((x) => x.tenant_id)).toEqual([a.tid, d]);
+    expect(bell[0].title).toBe("🎁 عميل جديد اشترك من رابط دعوتك!");
+  });
+
+  it("referrals: messages as a reward (with or without days) go to both sides' current cycle; owner sets them", async () => {
+    expect((await call("/api/owner/referral", OWNER, "PUT", { days: 0, messages: 500 })).status).toBe(200);
+    expect((await call("/api/owner/coupons", OWNER)).body).toMatchObject({ referral_days: 0, referral_messages: 500 });
+    const a = await register("shop_a");
+    const r = (await call("/api/referral", a.h)).body;
+    expect(r).toMatchObject({ days_per_referral: 0, messages_per_referral: 500 });
+    const before = await expires(a.tid);
+    const b = await register("shop_b", r.code);
+    expect(await expires(a.tid)).toBe(before); // no days this time
+    const credits = (await DB.prepare("SELECT tenant_id, messages, source FROM message_credits ORDER BY tenant_id").all<any>()).results;
+    expect(credits).toEqual([{ tenant_id: a.tid, messages: 500, source: "referral" }, { tenant_id: b.tid, messages: 500, source: "referral" }]);
+    expect((await call("/api/referral", a.h)).body).toMatchObject({ rewarded: 1, days_won: 0, messages_won: 500 });
+    const { notifyReferralRewards } = await import("../src/worker/services/notify");
+    const { TEST_ENV } = await import("./helpers");
+    await notifyReferralRewards(TEST_ENV);
+    const bell = (await DB.prepare("SELECT tenant_id, title, body FROM app_notifications WHERE kind = 'referral' ORDER BY id").all<any>()).results;
+    expect(bell[0].body).toContain("500 رسالة");
+    expect(bell[1].title).toContain("500 رسالة");
+    // a customer cannot change the reward
+    expect((await call("/api/owner/referral", a.h, "PUT", { days: 90, messages: 1 })).status).toBe(403);
+    await call("/api/owner/referral", OWNER, "PUT", { days: 7, messages: 0 });
   });
 
   it("health: customers at risk come first, with the reasons", async () => {

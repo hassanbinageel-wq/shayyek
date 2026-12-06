@@ -65,7 +65,7 @@ export function TopupsTab() {
             {data.sales.map((s: any) => (
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span><b>{s.tenant_name ?? `#${s.tenant_id}`}</b> · {n(s.messages)} رسالة</span>
-                <span className="muted text-xs">{s.source === "card" ? `${n(s.amount / 100)} ر.س` : "🎁 إهداء منك"} · {fmtTime(s.created_at)}</span>
+                <span className="muted text-xs">{s.source === "card" ? `${n(s.amount / 100)} ر.س` : s.source === "referral" ? "🎁 مكافأة إحالة" : "🎁 إهداء منك"} · {fmtTime(s.created_at)}</span>
               </div>
             ))}
           </div>

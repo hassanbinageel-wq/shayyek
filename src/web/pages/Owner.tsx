@@ -1533,6 +1533,7 @@ function CouponsTab() {
   const { data: plans } = useAsync(() => api<any>("/api/public/plans").then((r) => r.plans as any[]).catch(() => []), []);
   const [f, setF] = useState({ code: "", percent: "20", plans: [] as string[], expires: "", max: "", note: "" });
   const [days, setDays] = useState<string | null>(null);
+  const [refMsgs, setRefMsgs] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
@@ -1560,12 +1561,16 @@ function CouponsTab() {
   return (
     <div className="space-y-4">
       <Card title="🎁 مكافأة الإحالة">
-        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا سجّل عميل جديد من رابطه واشترك (بالبطاقة أو بكود)، ينضاف للطرفين عدد الأيام هذا — مرة وحدة، والباقة المجانية ما تنحسب. 0 = إيقاف الإحالة.</p>
+        <p className="muted mb-3 text-sm">كل عميل عنده رابط دعوة في صفحة «اشتراكي». إذا سجّل عميل جديد من رابطه واشترك (بالبطاقة أو بكود)، ياخذ الطرفين المكافأة هذي — مرة وحدة، والباقة المجانية ما تنحسب. يوصلهم إشعار على الجوال. خلّ الاثنين 0 = إيقاف الإحالة.</p>
         <div className="flex flex-wrap items-center gap-2">
-          <input className="input !w-24" inputMode="numeric" value={days ?? String(data.referral_days)} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
-          <span className="muted text-sm">يوم لكل طرف</span>
-          <button className="btn btn-primary min-h-10" disabled={days === null} onClick={async () => { await api("/api/owner/referral", { method: "PUT", body: { days: Number(days) } }).then(() => toast("تم الحفظ")).catch((e) => toast(e.message, "bad")); setDays(null); reload(); }}>حفظ</button>
+          <input className="input !w-24" inputMode="numeric" aria-label="أيام المكافأة" value={days ?? String(data.referral_days)} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
+          <span className="muted text-sm">يوم</span>
+          <span className="muted text-sm">+</span>
+          <input className="input !w-28" inputMode="numeric" aria-label="رسائل المكافأة" value={refMsgs ?? String(data.referral_messages ?? 0)} onChange={(e) => setRefMsgs(e.target.value.replace(/\D/g, ""))} />
+          <span className="muted text-sm">رسالة لكل طرف</span>
+          <button className="btn btn-primary min-h-10" disabled={days === null && refMsgs === null} onClick={async () => { await api("/api/owner/referral", { method: "PUT", body: { days: Number(days ?? data.referral_days), messages: Number(refMsgs ?? data.referral_messages ?? 0) } }).then(() => toast("تم الحفظ")).catch((e) => toast(e.message, "bad")); setDays(null); setRefMsgs(null); reload(); }}>حفظ</button>
         </div>
+        <p className="muted mt-2 text-xs">الرسائل تنضاف على رصيد دورتهم الحالية (مثل الشحن).</p>
       </Card>
       <Card title="كوبون خصم جديد">
         <div className="grid gap-3 sm:grid-cols-2">

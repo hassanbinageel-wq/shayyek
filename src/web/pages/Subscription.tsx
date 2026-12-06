@@ -239,11 +239,14 @@ function TopupPickerOrHide({ onEmpty }: { onEmpty: () => void }) {
 /** The customer's invitation link: a friend who signs up with it gives both of them bonus days. */
 function ReferralCard() {
   const { data } = useAsync(() => api<any>("/api/referral").catch(() => null), []);
-  if (!data || !data.days_per_referral) return null;
+  if (!data || (!data.days_per_referral && !data.messages_per_referral)) return null;
+  // «7 أيام و 500 رسالة» — whichever the owner turned on.
+  const d = data.days_per_referral;
+  const gift = [d ? (d === 1 ? "يوم" : d === 2 ? "يومين" : `${d} ${d <= 10 ? "أيام" : "يوم"}`) : null, data.messages_per_referral ? `${Number(data.messages_per_referral).toLocaleString("en-US")} رسالة` : null].filter(Boolean).join(" و");
   // Always the public site (inside the app the page itself runs on a local address).
   const link = `https://shayyek.sa/#/register?ref=${data.code}`;
   const share = async () => {
-    const text = `أستخدم شيّك للرد التلقائي على تعليقات إنستقرام 🚀 اشترك من رابطي وتاخذ ${data.days_per_referral} أيام هدية:\n${link}`;
+    const text = `أستخدم شيّك للرد التلقائي على تعليقات إنستقرام 🚀 اشترك من رابطي وتاخذ ${gift} هدية:\n${link}`;
     try {
       if (navigator.share) await navigator.share({ text });
       else {
@@ -255,13 +258,13 @@ function ReferralCard() {
     }
   };
   return (
-    <Card title="🎁 ادعُ صديق واكسب أيام مجانية">
-      <p className="muted text-sm">إذا اشترك أحد من رابطك، تاخذ أنت <b>{data.days_per_referral} أيام</b> إضافية على اشتراكك، وهو بعد ياخذ {data.days_per_referral} أيام هدية.</p>
+    <Card title={data.messages_per_referral && !d ? "🎁 ادعُ صديق واكسب رسائل مجانية" : "🎁 ادعُ صديق واكسب أيام مجانية"}>
+      <p className="muted text-sm">إذا اشترك أحد من رابطك، تاخذ أنت <b>{gift}</b> إضافية على اشتراكك، وهو بعد ياخذ {gift} هدية.</p>
       <div className="mt-3 flex gap-2">
         <input className="input text-xs" dir="ltr" readOnly value={link} onFocus={(e) => e.target.select()} aria-label="رابط الدعوة" />
         <button className="btn btn-primary shrink-0" onClick={share}><Icon name="send" size={16} />مشاركة</button>
       </div>
-      <p className="muted mt-2 text-xs">اشترك من رابطك: <b>{data.referred}</b> · كسبت: <b>{data.rewarded * data.days_per_referral}</b> يوم</p>
+      <p className="muted mt-2 text-xs">سجّل من رابطك: <b>{data.referred}</b> · اشترك: <b>{data.rewarded}</b> · كسبت: <b>{data.days_won}</b> يوم{data.messages_won ? <> و<b>{Number(data.messages_won).toLocaleString("en-US")}</b> رسالة</> : null}</p>
     </Card>
   );
 }

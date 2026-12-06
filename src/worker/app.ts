@@ -67,7 +67,7 @@ import { estimateUsage, platformUsage } from "./services/usage";
 import { cloudflareUsage } from "./services/cfusage";
 import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook } from "./services/salla";
 import { bestTimes, postSales, weeklyReport } from "./services/growth";
-import { applyReferral, customerHealth, findCoupon, normCode, publicCoupon, referralDays, referralStats } from "./services/customers";
+import { applyReferral, customerHealth, findCoupon, normCode, publicCoupon, referralDays, referralMessages, referralStats } from "./services/customers";
 import { storeAnalytics, storeCampaignDetail, storeProductCosts, storeProducts } from "./services/store";
 import { domainInfo } from "./services/domain";
 import { recoverMissedComments } from "./services/recover";
@@ -1488,7 +1488,7 @@ export function createApp() {
 
   // Subscription coupons and referral reward.
   owner.get("/coupons", async (c) =>
-    c.json({ coupons: await all(c.env.DB, "SELECT * FROM sub_coupons ORDER BY id DESC LIMIT 200"), referral_days: await referralDays(c.env.DB) }),
+    c.json({ coupons: await all(c.env.DB, "SELECT * FROM sub_coupons ORDER BY id DESC LIMIT 200"), referral_days: await referralDays(c.env.DB), referral_messages: await referralMessages(c.env.DB) }),
   );
   owner.post("/coupons", async (c) => {
     const p = await parseBody(
@@ -1531,9 +1531,10 @@ export function createApp() {
     return c.json({ ok: true });
   });
   owner.put("/referral", async (c) => {
-    const p = await parseBody(c, z.object({ days: z.number().int().min(0).max(90) }));
+    const p = await parseBody(c, z.object({ days: z.number().int().min(0).max(90), messages: z.number().int().min(0).max(1_000_000).optional() }));
     if (!p.ok) return p.res;
     await setSetting(c.env.DB, OWNER_TENANT, "referral_days", p.data.days);
+    if (p.data.messages !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "referral_messages", p.data.messages);
     return c.json({ ok: true });
   });
 

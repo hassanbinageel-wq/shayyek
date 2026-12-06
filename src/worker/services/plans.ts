@@ -221,8 +221,8 @@ export async function extendPlan(db: D1Database, tenantId: number, planId: strin
 
 /**
  * Referral reward: when a customer who signed up through a referral link has their first active paid plan
- * (card, code or the owner), both get the owner's bonus days on an active plan. Once per referred customer;
- * the free plan does not count.
+ * (card, code or the owner), both get the owner's bonus (days and/or messages) on an active plan. Once per
+ * referred customer; the free plan does not count. Both are told by the scheduled run (bell + push).
  */
 export async function rewardReferral(db: D1Database, tenantId: number, now = Date.now()): Promise<{ referrer: number; days: number } | null> {
   const t = await first<{ referred_by: number | null; referral_rewarded_at: number | null; plan_expires_at: number | null; free: number | null }>(
@@ -231,14 +231,25 @@ export async function rewardReferral(db: D1Database, tenantId: number, now = Dat
     tenantId,
   );
   if (!t?.referred_by || t.referral_rewarded_at || !t.plan_expires_at || t.plan_expires_at <= now || t.free) return null;
-  const days = await getSetting<number>(db, OWNER_TENANT, "referral_days", 7);
-  if (!(days > 0)) return null;
-  const claim = await run(db, "UPDATE tenants SET referral_rewarded_at = ? WHERE id = ? AND referral_rewarded_at IS NULL", now, tenantId);
+  const days = Math.max(0, await getSetting<number>(db, OWNER_TENANT, "referral_days", 7));
+  const messages = Math.max(0, await getSetting<number>(db, OWNER_TENANT, "referral_messages", 0));
+  if (!days && !messages) return null;
+  const referrer = await first<{ plan_expires_at: number | null; status: string }>(db, "SELECT plan_expires_at, status FROM tenants WHERE id = ?", t.referred_by);
+  const referrerActive = !!referrer && referrer.status === "active" && !!referrer.plan_expires_at && referrer.plan_expires_at > now;
+  const claim = await run(
+    db,
+    "UPDATE tenants SET referral_rewarded_at = ?, referral_reward_days = ?, referral_reward_messages = ?, referral_referrer_rewarded = ? WHERE id = ? AND referral_rewarded_at IS NULL",
+    now, days, messages, referrerActive ? 1 : 0, tenantId,
+  );
   if (!claim.meta.changes) return null;
-  await run(db, "UPDATE tenants SET plan_expires_at = plan_expires_at + ? WHERE id IN (?, ?) AND plan_expires_at IS NOT NULL AND plan_expires_at > ?", days * 86_400_000, t.referred_by, tenantId, now);
-  const { addAppNotification } = await import("./notify");
-  await addAppNotification(db, t.referred_by, "referral", `🎁 عميل جديد اشترك من رابط دعوتك!\nأضفنا ${days} أيام مجانية لاشتراكك. شكرًا لأنك نشرت الخدمة 💜`, now).catch(() => undefined);
-  await addAppNotification(db, tenantId, "referral", `🎁 هدية ترحيب: ${days} أيام إضافية على اشتراكك لأنك جيت من دعوة عميل.`, now).catch(() => undefined);
+  const who = referrerActive ? [t.referred_by, tenantId] : [tenantId];
+  if (days) await run(db, `UPDATE tenants SET plan_expires_at = plan_expires_at + ? WHERE id IN (${who.map(() => "?").join(", ")})`, days * 86_400_000, ...who);
+  if (messages) {
+    for (const id of who) {
+      const cy = await usageCycle(db, id, now);
+      await run(db, "INSERT INTO message_credits (tenant_id, cycle_key, messages, amount, source, created_by, created_at) VALUES (?, ?, ?, 0, 'referral', 'referral', ?)", id, cy.key, messages, now);
+    }
+  }
   return { referrer: t.referred_by, days };
 }
 
