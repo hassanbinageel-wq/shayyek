@@ -3,11 +3,12 @@ import { api } from "../api";
 /**
  * Tells the server the app is open in front of the customer: «here» right away and about once a minute while
  * the page is visible, «left» when the page is closed. A page that only went to the background (another window
- * on top, a screenshot tool, a quick switch) counts as left only if it stays hidden for a while — browsers on a
- * computer report a window behind another one as hidden. The owner's customer list shows who is online now.
+ * on top, a screenshot tool, a quick switch) counts as left only if it stays hidden for a while on a computer —
+ * browsers there report a window behind another one as hidden. The owner's customer list shows who is online now.
  * Returns a function that stops it.
  */
-const HIDDEN_GRACE_MS = 45_000;
+// Only a computer needs the wait: on a phone or in the app, a hidden page means the customer really left it.
+const HIDDEN_GRACE_MS = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 0 : 45_000;
 
 export function startPresence(): () => void {
   let beat: ReturnType<typeof setInterval> | null = null;
@@ -22,7 +23,8 @@ export function startPresence(): () => void {
   const hidden = () => {
     if (beat) clearInterval(beat);
     beat = null;
-    if (!leaving) leaving = setTimeout(() => { leaving = null; send("left"); }, HIDDEN_GRACE_MS);
+    if (!HIDDEN_GRACE_MS) send("left");
+    else if (!leaving) leaving = setTimeout(() => { leaving = null; send("left"); }, HIDDEN_GRACE_MS);
   };
   const closed = () => {
     if (beat) clearInterval(beat);
