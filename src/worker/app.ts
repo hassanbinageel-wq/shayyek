@@ -18,7 +18,8 @@ import {
   rateLimit,
   requireAuth,
   SESSION_COOKIE,
-  WEB_SESSION_TTL,
+  sessionTtl,
+  WEB_COOKIE_MAX_AGE,
   type AppEnv,
 } from "./services/auth";
 import { refreshAccountProfiles,
@@ -745,10 +746,11 @@ export function createApp() {
     if (user.disabled_at) return apiError(c, 403, "staff_disabled", "هذا الحساب موقوف من صاحب الحساب");
     if (user.tenant_status !== "active") return apiError(c, 403, "account_suspended", "هذا الحساب موقوف — تواصل مع إدارة الخدمة");
     const kind = p.data.client === "app" ? "device" : "web";
-    const s = await createSession(c.env.DB, user.id, kind, p.data.device_label);
+    const ownerTenant = !!(await first<{ is_owner: number }>(c.env.DB, "SELECT is_owner FROM tenants WHERE id = ?", user.tenant_id))?.is_owner;
+    const s = await createSession(c.env.DB, user.id, kind, p.data.device_label, ownerTenant);
     await audit(c.env.DB, user.tenant_id, user.username, "auth.login", kind);
     if (kind === "web") {
-      setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, secure: true, sameSite: "Strict", path: "/", maxAge: WEB_SESSION_TTL / 1000 });
+      setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, secure: true, sameSite: "Strict", path: "/", maxAge: WEB_COOKIE_MAX_AGE });
       return c.json({ ok: true, username: user.username, csrf_token: s.csrf });
     }
     return c.json({ ok: true, username: user.username, token: s.token, expires_at: s.expiresAt });
@@ -971,7 +973,8 @@ export function createApp() {
     // The phone app, or the site on a phone / a computer (from the browser's own User-Agent).
     const client = clientOf(c.get("session").kind, c.req.header("User-Agent") ?? "");
     if (p.data.state === "left") await run(c.env.DB, "UPDATE sessions SET left_at = ? WHERE id = ? AND left_at IS NULL", now, id);
-    else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ? WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ?)", now, client, id, now - 45_000, client);
+    // In use = stays signed in: the expiry slides forward with presence too.
+    else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ?, expires_at = MAX(expires_at, ?) WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ?)", now, client, now + sessionTtl(c.get("session").is_owner), id, now - 45_000, client);
     return c.json({ ok: true });
   });
   api.get("/auth/me", (c) => {

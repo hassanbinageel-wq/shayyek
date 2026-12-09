@@ -66,6 +66,20 @@ describe("who is online now", () => {
     expect((await row(tB)).online_kind).toBe("web-desktop");
   });
 
+  it("stays signed in while in use (sliding): 30 days for customers, 7 for the service owner; ends after that long unused", async () => {
+    const DAY = 86_400_000;
+    const exp = async (u: string) => (await DB.prepare("SELECT MAX(expires_at) AS e FROM sessions WHERE user_id = (SELECT id FROM admin_users WHERE username = ?) AND revoked_at IS NULL").bind(u).first<any>()).e;
+    expect(Math.round(((await exp("shop_a")) - Date.now()) / DAY)).toBe(30);
+    expect(Math.round(((await exp("admin")) - Date.now()) / DAY)).toBe(7);
+    // close to the end: using it moves the end forward again
+    await DB.prepare("UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_a')").bind(Date.now() + 60_000, Date.now() - 10 * 60_000).run();
+    expect((await call("/api/auth/me", A)).status).toBe(200);
+    expect(Math.round(((await exp("shop_a")) - Date.now()) / DAY)).toBe(30);
+    // unused past the end: signed out
+    await DB.prepare("UPDATE sessions SET expires_at = ? WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_a')").bind(Date.now() - 1000).run();
+    expect((await call("/api/auth/me", A)).status).toBe(401);
+  });
+
   it("needs a signed-in session", async () => {
     expect((await call("/api/presence", {}, "POST", { state: "here" })).status).toBe(401);
   });

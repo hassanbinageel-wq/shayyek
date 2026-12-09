@@ -6,8 +6,16 @@ import { first, run } from "../lib/db";
 import { randomToken, sha256Hex, timingSafeEqual } from "../lib/crypto";
 
 export const SESSION_COOKIE = "__Host-hsn_session";
-export const WEB_SESSION_TTL = 12 * 60 * 60 * 1000; // 12h
+/**
+ * Sessions stay signed in until the person signs out; they end only after this long without any use (sliding:
+ * every visit starts it again). The service owner's sessions, which reach every customer, end sooner.
+ */
 export const DEVICE_SESSION_TTL = 30 * 24 * 60 * 60 * 1000; // 30 days (sliding)
+export const WEB_SESSION_TTL = DEVICE_SESSION_TTL;
+export const OWNER_SESSION_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days (sliding)
+export const sessionTtl = (isOwner: boolean) => (isOwner ? OWNER_SESSION_TTL : DEVICE_SESSION_TTL);
+/** The browser keeps the cookie long; the server decides when the session ends. */
+export const WEB_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 
 export interface SessionInfo {
   id: string;
@@ -32,11 +40,12 @@ export async function createSession(
   userId: number,
   kind: "web" | "device",
   label?: string | null,
+  isOwner = false,
 ): Promise<{ token: string; csrf: string | null; expiresAt: number }> {
   const token = randomToken(32);
   const csrf = kind === "web" ? randomToken(24) : null;
   const now = Date.now();
-  const expiresAt = now + (kind === "web" ? WEB_SESSION_TTL : DEVICE_SESSION_TTL);
+  const expiresAt = now + sessionTtl(isOwner);
   await run(
     db,
     "INSERT INTO sessions (id, user_id, kind, csrf_token, device_label, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -69,8 +78,8 @@ async function lookup(db: D1Database, token: string, kind: "web" | "device", ua 
   );
   if (!s) return null;
   if (now - s.last_seen_at > 5 * 60_000) {
-    // sliding expiry for device sessions; web sessions keep a hard 12h limit
-    const newExp = kind === "device" ? now + DEVICE_SESSION_TTL : s.expires_at;
+    // Sliding expiry: in use means signed in (web and app alike).
+    const newExp = Math.max(s.expires_at, now + sessionTtl(!!s.is_owner));
     // Also records the device, so even a page that does not send presence yet shows phone / computer.
     await run(db, "UPDATE sessions SET last_seen_at = ?, expires_at = ?, client = ? WHERE id = ?", now, newExp, clientOf(kind, ua), s.id);
   }
