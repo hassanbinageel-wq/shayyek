@@ -13,6 +13,7 @@ import type { MediaItem } from "./meta/types";
 import {
   allowedAppOrigins,
   clientIp,
+  clientOf,
   createSession,
   rateLimit,
   requireAuth,
@@ -968,8 +969,7 @@ export function createApp() {
     const now = Date.now();
     const id = c.get("session").id;
     // The phone app, or the site on a phone / a computer (from the browser's own User-Agent).
-    const ua = c.req.header("User-Agent") ?? "";
-    const client = c.get("session").kind === "device" ? "app" : /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? "web-mobile" : "web-desktop";
+    const client = clientOf(c.get("session").kind, c.req.header("User-Agent") ?? "");
     if (p.data.state === "left") await run(c.env.DB, "UPDATE sessions SET left_at = ? WHERE id = ? AND left_at IS NULL", now, id);
     else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ? WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ?)", now, client, id, now - 45_000, client);
     return c.json({ ok: true });

@@ -52,7 +52,10 @@ export async function createSession(
   return { token, csrf, expiresAt };
 }
 
-async function lookup(db: D1Database, token: string, kind: "web" | "device"): Promise<SessionInfo | null> {
+/** Where a session runs: the phone app, or the site on a phone / a computer (from the browser's User-Agent). */
+export const clientOf = (kind: string, ua: string) => (kind === "device" ? "app" : /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? "web-mobile" : "web-desktop");
+
+async function lookup(db: D1Database, token: string, kind: "web" | "device", ua = ""): Promise<SessionInfo | null> {
   if (!token || token.length > 128) return null;
   const now = Date.now();
   const s = await first<Omit<SessionInfo, "is_owner" | "perms"> & { expires_at: number; last_seen_at: number; is_owner: number; perms: string }>(
@@ -68,7 +71,8 @@ async function lookup(db: D1Database, token: string, kind: "web" | "device"): Pr
   if (now - s.last_seen_at > 5 * 60_000) {
     // sliding expiry for device sessions; web sessions keep a hard 12h limit
     const newExp = kind === "device" ? now + DEVICE_SESSION_TTL : s.expires_at;
-    await run(db, "UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?", now, newExp, s.id);
+    // Also records the device, so even a page that does not send presence yet shows phone / computer.
+    await run(db, "UPDATE sessions SET last_seen_at = ?, expires_at = ?, client = ? WHERE id = ?", now, newExp, clientOf(kind, ua), s.id);
   }
   return {
     id: s.id,
@@ -105,11 +109,11 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const auth = c.req.header("Authorization");
   let session: SessionInfo | null = null;
   if (auth?.startsWith("Bearer ")) {
-    session = await lookup(c.env.DB, auth.slice(7).trim(), "device");
+    session = await lookup(c.env.DB, auth.slice(7).trim(), "device", c.req.header("User-Agent") ?? "");
   } else {
     const cookie = getCookie(c, SESSION_COOKIE);
     if (cookie) {
-      session = await lookup(c.env.DB, cookie, "web");
+      session = await lookup(c.env.DB, cookie, "web", c.req.header("User-Agent") ?? "");
       if (session && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
         const header = c.req.header("X-CSRF-Token") ?? "";
         if (!sameOrigin(c) || !session.csrf_token || !timingSafeEqual(header, session.csrf_token)) {

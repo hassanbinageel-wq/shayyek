@@ -29,6 +29,12 @@ createRoot(document.getElementById("root")!).render(
 if (APP_TARGET === "web" && "serviceWorker" in navigator && import.meta.env.PROD) {
   import("virtual:pwa-register").then(({ registerSW }) => {
     const update = registerSW({
+      // A tab left open for days still gets new versions: check every 30 minutes and whenever it comes back.
+      onRegisteredSW(_url, reg) {
+        if (!reg) return;
+        setInterval(() => void reg.update().catch(() => undefined), 30 * 60_000);
+        document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void reg.update().catch(() => undefined));
+      },
       onNeedRefresh() {
         askConfirm({ title: "يتوفر إصدار أحدث", message: "فيه تحديث جديد للواجهة. التحديث يعيد تحميل الصفحة.", confirmLabel: "حدّث الآن", cancelLabel: "لاحقًا" }).then((ok) => {
           if (ok) return void update(true);

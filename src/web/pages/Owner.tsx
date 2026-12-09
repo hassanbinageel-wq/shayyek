@@ -167,7 +167,20 @@ function CustomersTab() {
       {diagnoseFor && <DiagnoseModal tenant={diagnoseFor} onClose={() => setDiagnoseFor(null)} />}
       {planFor && <SetPlan t={planFor} plans={plans ?? []} onClose={() => setPlanFor(null)} onDone={() => { setPlanFor(null); reload(); }} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="muted text-sm">{data ? `${all.length} عميل · ${all.filter((t) => t.status === "active" && t.plan_expires_at > Date.now()).length} باشتراك فعّال` : ""}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="muted text-sm">{data ? `${all.length} عميل · ${all.filter((t) => t.status === "active" && t.plan_expires_at > Date.now()).length} باشتراك فعّال` : ""}</p>
+          {data && (
+            <button
+              type="button"
+              onClick={() => setOnly(only === "online" ? "all" : "online")}
+              aria-pressed={only === "online"}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${only === "online" ? "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-[var(--border)] text-emerald-700 hover:border-emerald-400 dark:text-emerald-300"}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${online.length ? "bg-emerald-500" : "bg-[var(--border)]"}`} />
+              المتصلين الحين ({online.length}){only === "online" ? " ✕" : ""}
+            </button>
+          )}
+        </div>
         <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />عميل جديد</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
