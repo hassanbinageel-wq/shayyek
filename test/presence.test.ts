@@ -40,6 +40,8 @@ describe("who is online now", () => {
     // no word for over 90 s → offline
     await DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_a')").bind(Date.now() - 120_000).run();
     expect((await row(tA)).online_kind).toBeNull();
+    // the last device they were seen on stays shown
+    expect((await row(tA)).last_seen_kind).toBe("device");
   });
 
   it("at most one write a minute per session while it stays in front", async () => {

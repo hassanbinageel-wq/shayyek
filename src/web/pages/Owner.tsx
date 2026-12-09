@@ -219,7 +219,7 @@ function CustomersTab() {
                       متصل الحين {t.online_kind === "device" ? "📱" : "💻"}
                     </span>
                   ) : (
-                    <span className="muted text-[11px]">{t.last_seen_at ? `آخر ظهور ${ago(t.last_seen_at)}` : "لم يدخل بعد"}</span>
+                    <span className="muted text-[11px]">{t.last_seen_at ? `آخر ظهور ${ago(t.last_seen_at)} ${t.last_seen_kind === "device" ? "· 📱 الجوال" : t.last_seen_kind === "web" ? "· 💻 الموقع" : ""}` : "لم يدخل بعد"}</span>
                   )}
                 </div>
               </div>

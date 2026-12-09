@@ -1870,6 +1870,7 @@ export function createApp() {
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL AND c.status = 'active') AS active_campaigns,
               (SELECT COUNT(*) FROM conversation_flows f WHERE f.is_demo = 0 AND f.created_at > ? AND f.account_id IN (SELECT id FROM instagram_accounts WHERE tenant_id = t.id)) AS flows_30d,
               (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id) AS last_seen_at,
+              (SELECT s.kind FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id ORDER BY s.last_seen_at DESC LIMIT 1) AS last_seen_kind,
               (SELECT s.kind FROM sessions s JOIN admin_users u ON u.id = s.user_id
                 WHERE u.tenant_id = t.id AND s.revoked_at IS NULL AND s.last_seen_at > ? AND (s.left_at IS NULL OR s.left_at < s.last_seen_at)
                 ORDER BY s.last_seen_at DESC LIMIT 1) AS online_kind
