@@ -112,6 +112,9 @@ import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLa
 
 type C = Context<AppEnv>;
 
+/** A session counts as online when it said «here» within this window (the open app says it about once a minute). */
+const ONLINE_MS = 90_000;
+
 function apiError(c: C, status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 503, code: string, message: string, details?: unknown) {
   return c.json({ error: { code, message, details } }, status);
 }
@@ -957,6 +960,17 @@ export function createApp() {
     await next();
   }
 
+  // Presence: the open app/site says it is in front of the customer (about once a minute while visible), or that it
+  // was closed / sent to the background. At most one write a minute per session.
+  api.post("/presence", async (c) => {
+    const p = await parseBody(c, z.object({ state: z.enum(["here", "left"]) }));
+    if (!p.ok) return p.res;
+    const now = Date.now();
+    const id = c.get("session").id;
+    if (p.data.state === "left") await run(c.env.DB, "UPDATE sessions SET left_at = ? WHERE id = ? AND left_at IS NULL", now, id);
+    else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ?)", now, id, now - 45_000);
+    return c.json({ ok: true });
+  });
   api.get("/auth/me", (c) => {
     const s = c.get("session");
     return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined });
@@ -1855,11 +1869,15 @@ export function createApp() {
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL) AS campaigns,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL AND c.status = 'active') AS active_campaigns,
               (SELECT COUNT(*) FROM conversation_flows f WHERE f.is_demo = 0 AND f.created_at > ? AND f.account_id IN (SELECT id FROM instagram_accounts WHERE tenant_id = t.id)) AS flows_30d,
-              (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id) AS last_seen_at
+              (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id) AS last_seen_at,
+              (SELECT s.kind FROM sessions s JOIN admin_users u ON u.id = s.user_id
+                WHERE u.tenant_id = t.id AND s.revoked_at IS NULL AND s.last_seen_at > ? AND (s.left_at IS NULL OR s.left_at < s.last_seen_at)
+                ORDER BY s.last_seen_at DESC LIMIT 1) AS online_kind
          FROM tenants t ORDER BY t.is_owner DESC, t.id DESC`,
       Date.now(),
       Date.now(),
       since,
+      Date.now() - ONLINE_MS,
     );
     // Instagram accounts that already used the free plan with another customer.
     const dup = await duplicateIgFlags(c.env.DB);

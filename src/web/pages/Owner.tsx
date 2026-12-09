@@ -86,8 +86,24 @@ function NewCustomer({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 /** Loose match for search: case, Arabic diacritics and alef / ya / ta-marbuta variants ignored. */
 
+/** «قبل 5 دقايق» / «قبل 3 ساعات» / «قبل يومين». */
+function ago(at: number): string {
+  const m = Math.max(1, Math.round((Date.now() - at) / 60_000));
+  if (m < 60) return m === 1 ? "قبل دقيقة" : m === 2 ? "قبل دقيقتين" : `قبل ${m} ${m <= 10 ? "دقايق" : "دقيقة"}`;
+  const h = Math.round(m / 60);
+  if (h < 24) return h === 1 ? "قبل ساعة" : h === 2 ? "قبل ساعتين" : `قبل ${h} ${h <= 10 ? "ساعات" : "ساعة"}`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "أمس" : d === 2 ? "قبل يومين" : `قبل ${d} ${d <= 10 ? "أيام" : "يوم"}`;
+}
+
 function CustomersTab() {
   const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/owner/tenants"), []);
+  // Who is online changes by the minute: refresh the list while the page is in front of the owner.
+  useEffect(() => {
+    const t = setInterval(() => !document.hidden && reload(), 60_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
   const [planFor, setPlanFor] = useState<any>(null);
   const [creditsFor, setCreditsFor] = useState<any>(null);
@@ -107,7 +123,7 @@ function CustomersTab() {
   // Search by store (login) name, user name, email or Instagram handle; each card's details open on demand.
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"new" | "most" | "least">("new");
-  const [only, setOnly] = useState<"all" | "free" | "dup">("all");
+  const [only, setOnly] = useState<"all" | "free" | "dup" | "online">("all");
   const [open, setOpen] = useState<Set<number>>(() => new Set());
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const act = async (fn: () => Promise<unknown>, msg: string) => {
@@ -122,7 +138,8 @@ function CustomersTab() {
   const all = (data ?? []).filter((t) => !t.is_owner);
   const nq = normText(q);
   const dups = all.filter((t) => t.dup_ig);
-  const shown = only === "free" ? all.filter((t) => t.plan_free) : only === "dup" ? dups : all;
+  const online = all.filter((t) => t.online_kind);
+  const shown = only === "free" ? all.filter((t) => t.plan_free) : only === "dup" ? dups : only === "online" ? online : all;
   const found = nq ? shown.filter((t) => [t.name, t.username, t.email, t.ig_username].some((v) => v && normText(String(v)).includes(nq))) : shown;
   // Share of this cycle's messages used (plan + top-ups); unlimited or no plan sort last.
   const usage = (t: any) => {
@@ -155,6 +172,7 @@ function CustomersTab() {
           <option value="all">كل العملاء</option>
           <option value="free">🎁 الباقة المجانية ({all.filter((t) => t.plan_free).length})</option>
           <option value="dup">⚠️ إنستقرام مكرر ({dups.length})</option>
+          <option value="online">🟢 المتصلين الحين ({online.length})</option>
         </select>
       </div>
       {dups.length > 0 && only !== "dup" && (
@@ -194,9 +212,19 @@ function CustomersTab() {
                     </span>
                   )}
                 </div>
-                <span className={`chip ${t.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"}`}>
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" />{t.status === "active" ? "نشط" : "موقوف"}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span className={`chip ${t.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"}`}>
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />{t.status === "active" ? "نشط" : "موقوف"}
+                  </span>
+                  {t.online_kind ? (
+                    <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300" title={t.online_kind === "device" ? "فاتح تطبيق الجوال" : "فاتح الموقع"}>
+                      <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
+                      متصل الحين {t.online_kind === "device" ? "📱" : "💻"}
+                    </span>
+                  ) : (
+                    <span className="muted text-[11px]">{t.last_seen_at ? `آخر ظهور ${ago(t.last_seen_at)}` : "لم يدخل بعد"}</span>
+                  )}
+                </div>
               </div>
               {t.dup_ig && (
                 <div className="mt-3 rounded-2xl border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">

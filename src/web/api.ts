@@ -29,7 +29,7 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; raw?: boolean } = {}): Promise<T> {
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; raw?: boolean; keepalive?: boolean } = {}): Promise<T> {
   const method = opts.method ?? (opts.body !== undefined ? "POST" : "GET");
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
@@ -47,6 +47,8 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       credentials: isNative ? "omit" : "same-origin",
       cache: "no-store",
+      // Lets a short request finish while the page is closing (presence "left").
+      keepalive: opts.keepalive,
     });
   } catch {
     throw new ApiError(0, "network", "تعذر الاتصال بالخادم. تحقق من الإنترنت.");

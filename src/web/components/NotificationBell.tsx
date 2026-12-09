@@ -4,6 +4,7 @@ import { Link } from "../App";
 import { Icon } from "./Icon";
 import { fmtTime } from "./ui";
 import { me } from "../lib/me";
+import { startPresence } from "../lib/presence";
 
 /** Important notifications (stock, disconnected account, failures, subscription, story suggestions) behind the bell. */
 const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧" };
@@ -98,8 +99,17 @@ export function NotificationBell({ route, onAlert }: { route: string; onAlert?: 
       .catch(() => undefined);
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 30_000);
-    return () => clearInterval(t);
+    // Checks only while the app is in front of the customer (no requests from a background tab or app);
+    // coming back checks at once, and the app also says it is open (presence) for the owner's list.
+    const t = setInterval(() => !document.hidden && refresh(), 30_000);
+    const onVis = () => !document.hidden && refresh();
+    document.addEventListener("visibilitychange", onVis);
+    const stopPresence = startPresence();
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+      stopPresence();
+    };
   }, []);
   useEffect(() => setOpen(false), [route]);
   useEffect(() => {
