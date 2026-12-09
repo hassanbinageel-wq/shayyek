@@ -213,9 +213,6 @@ function CustomersTab() {
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className={`chip ${t.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"}`}>
-                    <span className="h-1.5 w-1.5 rounded-full bg-current" />{t.status === "active" ? "نشط" : "موقوف"}
-                  </span>
                   {t.online_kind ? (
                     <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300" title={t.online_kind === "device" ? "فاتح تطبيق الجوال" : "فاتح الموقع"}>
                       <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
@@ -256,9 +253,13 @@ function CustomersTab() {
                 <div><b className="font-display block text-base">{t.flows_30d}</b><span className="muted">تفاعل (30 يوم)</span></div>
               </div>
               <SubscriptionBar t={t} onEdit={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
-              <button type="button" className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-500/5 dark:text-violet-300" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}>
-                التفاصيل <Icon name="chev" size={16} className={`transition ${open.has(t.id) ? "rotate-180" : ""}`} />
-              </button>
+              <div className="mt-3 flex items-center gap-2">
+                <button type="button" className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-500/5 dark:text-violet-300" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}>
+                  التفاصيل <Icon name="chev" size={16} className={`transition ${open.has(t.id) ? "rotate-180" : ""}`} />
+                </button>
+                {/* The account itself (the owner can stop it), not the subscription or being online. */}
+                <span className={`shrink-0 text-xs font-bold ${t.status === "active" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} title={t.status === "active" ? "الحساب مفعّل" : "أوقفت هذا الحساب"}>{t.status === "active" ? "نشط" : "موقوف"}</span>
+              </div>
               {open.has(t.id) && (<>
               {t.notes && <p className="muted mt-2 text-xs">📝 {t.notes}</p>}
               <p className="muted mt-2 text-[11px]">أُنشئ {fmtTime(t.created_at)} · آخر دخول {t.last_seen_at ? fmtTime(t.last_seen_at) : "لم يدخل بعد"}</p>
