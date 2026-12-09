@@ -86,6 +86,18 @@ function NewCustomer({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 /** Loose match for search: case, Arabic diacritics and alef / ya / ta-marbuta variants ignored. */
 
+/** Where a customer is (or was last) signed in: the phone app, the site on a phone, or the site on a computer. */
+const CLIENTS: Record<string, [string, string]> = {
+  app: ["📲 التطبيق", "bg-violet-500/10 text-violet-700 dark:text-violet-300"],
+  "web-mobile": ["🌐 موقع · جوال", "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300"],
+  "web-desktop": ["💻 كمبيوتر", "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"],
+  web: ["🌐 الموقع", "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300"],
+};
+function ClientPill({ client }: { client?: string | null }) {
+  const c = client ? CLIENTS[client] : null;
+  return c ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${c[1]}`}>{c[0]}</span> : null;
+}
+
 /** «قبل 5 دقايق» / «قبل 3 ساعات» / «قبل يومين». */
 function ago(at: number): string {
   const m = Math.max(1, Math.round((Date.now() - at) / 60_000));
@@ -214,12 +226,14 @@ function CustomersTab() {
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   {t.online_kind ? (
-                    <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300" title={t.online_kind === "device" ? "فاتح تطبيق الجوال" : "فاتح الموقع"}>
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                       <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
-                      متصل الحين {t.online_kind === "device" ? "📱" : "💻"}
+                      متصل الحين <ClientPill client={t.online_kind} />
                     </span>
+                  ) : t.last_seen_at ? (
+                    <span className="muted flex items-center gap-1.5 text-[11px]">آخر ظهور {ago(t.last_seen_at)} <ClientPill client={t.last_seen_kind} /></span>
                   ) : (
-                    <span className="muted text-[11px]">{t.last_seen_at ? `آخر ظهور ${ago(t.last_seen_at)} ${t.last_seen_kind === "device" ? "· 📱 الجوال" : t.last_seen_kind === "web" ? "· 💻 الموقع" : ""}` : "لم يدخل بعد"}</span>
+                    <span className="muted text-[11px]">لم يدخل بعد</span>
                   )}
                 </div>
               </div>
