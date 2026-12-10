@@ -9,6 +9,11 @@ name: Deploy (Cloudflare)
 
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Upload and check the new version on its preview link only — nothing goes live, no migrations"
+        type: boolean
+        default: false
   push:
     tags: ["v*.*.*"]
 
@@ -84,6 +89,7 @@ jobs:
           # (Free plan: restore points are kept 7 days.)
           npx wrangler d1 time-travel info hsn_autoreply || echo "::warning::could not read the Time Travel bookmark"
       - name: Apply D1 migrations (forward-only)
+        if: ${{ !inputs.check_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -167,9 +173,11 @@ jobs:
             sleep 10
           done
           [ -n "$ok" ] || { echo "::error::The new version does not have the same encryption key/pepper as the stored data (or could not be checked). Nothing went live; the site stays on the previous version."; exit 1; }
+          if [ "${{ inputs.check_only }}" = "true" ]; then echo "check_only: the new version passed and was NOT made live."; exit 0; fi
           npx wrangler versions deploy "$NEW@100%" --message "${GITHUB_REF_NAME}" --yes
           npx wrangler triggers deploy
       - name: Smoke test (rolls back if the live site fails)
+        if: ${{ !inputs.check_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
