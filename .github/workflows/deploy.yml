@@ -109,6 +109,7 @@ jobs:
           PREVIEW=$(grep -oE 'https://[0-9a-f]{8}-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/upload.txt" | head -1 || true)
           [ -n "$PREVIEW" ] || { echo "::error::No preview link for the new version — the release stops here (nothing went live)."; exit 1; }
           echo "preview=$PREVIEW" >> "$GITHUB_OUTPUT"
+          echo "$(grep -oE 'Worker Version ID: [0-9a-f-]{36}' "$RUNNER_TEMP/upload.txt" | awk '{print $4}')" > "$RUNNER_TEMP/new_version"
       - name: Sync Worker secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -152,7 +153,10 @@ jobs:
             if (!process.env.S_SETUP_TOKEN && existing.has("SETUP_TOKEN")) out.SETUP_TOKEN=null;
             fs.writeFileSync(process.env.RUNNER_TEMP+"/secrets.json", JSON.stringify(out), {mode:0o600});
             console.log("Secrets to set:", Object.keys(out).join(", ") || "(none)");' "$EXISTING"
-          if [ "$(cat "$RUNNER_TEMP/secrets.json")" != "{}" ]; then npx wrangler versions secret bulk "$RUNNER_TEMP/secrets.json" --message "secrets ${GITHUB_REF_NAME}"; fi
+          if [ "$(cat "$RUNNER_TEMP/secrets.json")" != "{}" ]; then
+            npx wrangler versions secret bulk "$RUNNER_TEMP/secrets.json" --message "secrets ${GITHUB_REF_NAME}" | tee "$RUNNER_TEMP/secrets.txt"
+            grep -oE 'Created version [0-9a-f-]{36}' "$RUNNER_TEMP/secrets.txt" | awk '{print $3}' > "$RUNNER_TEMP/new_version"
+          fi
           rm -f "$RUNNER_TEMP/secrets.json"
       - name: Check the new version's keys, then make it live
         env:
@@ -161,8 +165,9 @@ jobs:
           FIRST_PREVIEW: ${{ steps.upload.outputs.preview }}
         run: |
           set -euo pipefail
-          # The newest version (the upload, plus the secrets step if it ran) is the one that would go live.
-          NEW=$(npx wrangler versions list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const a=JSON.parse(d);console.log(a[a.length-1].id)})')
+          # The version made by the upload (or by the secrets step after it) is the one that would go live.
+          NEW=$(cat "$RUNNER_TEMP/new_version")
+          [[ "$NEW" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::Could not tell which version was uploaded — nothing went live."; exit 1; }
           PREVIEW="https://${NEW:0:8}-${FIRST_PREVIEW#https://*-}"
           echo "New version $NEW — checking $PREVIEW/healthz/keys"
           ok=""
