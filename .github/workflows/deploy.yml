@@ -113,7 +113,15 @@ jobs:
           S_MOYASAR_SECRET_KEY: ${{ secrets.MOYASAR_SECRET_KEY }}
         run: |
           set -euo pipefail
-          EXISTING=$(npx wrangler secret list --format json 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).map(s=>s.name).join(" "))}catch{console.log("")}})')
+          # A failed or empty listing must stop the deploy: treating it as "no secrets yet" would replace
+          # TOKEN_ENC_KEY and PASSWORD_PEPPER and lock everyone out (this happened once).
+          LIST=$(npx wrangler secret list --format json)
+          EXISTING=$(printf '%s' "$LIST" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const a=JSON.parse(d);if(!Array.isArray(a))throw new Error("bad secret list");console.log(a.map(s=>s.name).join(" "))})')
+          if [ "${ALLOW_FIRST_SECRETS:-}" != "yes" ]; then
+            for k in TOKEN_ENC_KEY PASSWORD_PEPPER; do
+              case " $EXISTING " in *" $k "*) ;; *) echo "::error::$k is missing from the Worker's secret list — refusing to generate a new one. Investigate before deploying."; exit 1;; esac
+            done
+          fi
           node -e '
             const crypto=require("crypto"), fs=require("fs");
             const existing=new Set(process.argv[1].split(" ").filter(Boolean));
