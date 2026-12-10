@@ -10,9 +10,9 @@ on:
         required: true
         default: list
         type: choice
-        options: [list, rollback]
+        options: [list, rollback, seed-keys]
       version_id:
-        description: "Version to roll back to (rollback only)"
+        description: "Version to roll back to (rollback), or to take the secrets from (seed-keys)"
         required: false
         default: ""
       message:
@@ -58,3 +58,34 @@ jobs:
           [[ "$VERSION_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::version_id must be a version UUID"; exit 1; }
           npx wrangler rollback "$VERSION_ID" --message "$MESSAGE" --yes
           curl -fsS "${{ vars.PUBLIC_BASE_URL }}/healthz"
+      # Repair after a secret overwrite: wrangler uploads inherit secrets from the newest uploaded version only.
+      # This uploads a tiny placeholder version (never deployed) whose secrets are inherited from version_id,
+      # so the next release inherits the right ones. Only the Workers API accepts a specific version here.
+      - name: Seed the secrets from a version (not deployed)
+        if: inputs.action == 'seed-keys'
+        env:
+          VERSION_ID: ${{ inputs.version_id }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::version_id must be a version UUID"; exit 1; }
+          node --input-type=module - <<'JS'
+          const api = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/workers/workers/hsn-autoreply/versions`;
+          const h = { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" };
+          const src = process.env.VERSION_ID;
+          const got = await (await fetch(`${api}/${src}`, { headers: h })).json();
+          if (!got.success) { console.log(JSON.stringify(got.errors)); process.exit(1); }
+          const names = (got.result.bindings || []).filter((b) => b.type === "secret_text" || b.type === "secret_key").map((b) => b.name);
+          console.log("secrets in source version:", names.join(", "));
+          for (const k of ["TOKEN_ENC_KEY", "PASSWORD_PEPPER"]) if (!names.includes(k)) { console.log(`::error::${k} not in source version`); process.exit(1); }
+          const code = 'export default { fetch() { return new Response("placeholder", { status: 404 }); } };';
+          const body = {
+            main_module: "index.js",
+            modules: [{ name: "index.js", content_type: "application/javascript+module", content_base64: Buffer.from(code).toString("base64") }],
+            compatibility_date: got.result.compatibility_date || "2026-08-20",
+            bindings: names.map((name) => ({ type: "inherit", name, version_id: src })),
+            annotations: { "workers/message": `secrets from ${src} (placeholder, not deployed)` },
+          };
+          const r = await (await fetch(`${api}?deploy=false`, { method: "POST", headers: h, body: JSON.stringify(body) })).json();
+          if (!r.success) { console.log(JSON.stringify(r.errors)); process.exit(1); }
+          console.log("Placeholder version created (not deployed):", r.result.id);
+          JS
