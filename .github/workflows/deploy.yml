@@ -14,6 +14,10 @@ on:
         description: "Upload and check the new version on its preview link only — nothing goes live, no migrations"
         type: boolean
         default: false
+      version:
+        description: "Version label for a manual run (e.g. 2.72.1); tag runs use the tag"
+        required: false
+        default: ""
       keys_from_version:
         description: "Take TOKEN_ENC_KEY and PASSWORD_PEPPER from this Worker version (repair after a key overwrite)"
         required: false
@@ -54,6 +58,7 @@ jobs:
           [[ "$PUBLIC_BASE_URL" =~ ^https:// ]] || { echo "::error::vars.PUBLIC_BASE_URL must be https"; exit 1; }
           VERSION=$(node -p "require('./package.json').version")
           [[ "$GITHUB_REF" == refs/tags/v* ]] && VERSION="${GITHUB_REF#refs/tags/v}"
+          [ -n "${{ inputs.version }}" ] && VERSION="${{ inputs.version }}"
           node -e '
             const fs=require("fs");let s=fs.readFileSync("wrangler.jsonc","utf8");
             s=s.replace("00000000-0000-0000-0000-000000000000",process.env.D1_DATABASE_ID)
@@ -123,12 +128,20 @@ jobs:
           LIVE=$(npx wrangler deployments list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const a=JSON.parse(d);console.log(a[a.length-1].versions[0].version_id)})')
           echo "live=$LIVE" >> "$GITHUB_OUTPUT"
           echo "Live version before this release: $LIVE"
+          if [ -n "${{ inputs.keys_from_version }}" ] && [ "${{ inputs.check_only }}" != "true" ]; then
+            # Repair: only a full deploy can take secrets from a given version. It goes live at once;
+            # the smoke test below checks the keys and rolls back to $LIVE if they are wrong.
+            npx wrangler deploy --message "repair keys from ${{ inputs.keys_from_version }}" | tee "$RUNNER_TEMP/upload.txt"
+            echo "repair=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           npx wrangler versions upload --message "${GITHUB_REF_NAME}" | tee "$RUNNER_TEMP/upload.txt"
           PREVIEW=$(grep -oE 'https://[0-9a-f]{8}-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/upload.txt" | head -1 || true)
           [ -n "$PREVIEW" ] || { echo "::error::No preview link for the new version — the release stops here (nothing went live)."; exit 1; }
           echo "preview=$PREVIEW" >> "$GITHUB_OUTPUT"
           echo "$(grep -oE 'Worker Version ID: [0-9a-f-]{36}' "$RUNNER_TEMP/upload.txt" | awk '{print $4}')" > "$RUNNER_TEMP/new_version"
       - name: Sync Worker secrets
+        if: ${{ steps.upload.outputs.repair != '1' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -177,6 +190,7 @@ jobs:
           fi
           rm -f "$RUNNER_TEMP/secrets.json"
       - name: Check the new version's keys, then make it live
+        if: ${{ steps.upload.outputs.repair != '1' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -208,8 +222,13 @@ jobs:
           LIVE_BEFORE: ${{ steps.upload.outputs.live }}
         run: |
           set -uo pipefail
-          sleep 5
-          if curl -fsS "$PUBLIC_BASE_URL/healthz" && curl -fsS "$PUBLIC_BASE_URL/healthz/keys" && curl -fsS -o /dev/null "$PUBLIC_BASE_URL/privacy"; then exit 0; fi
+          sleep 3
+          for i in 1 2 3; do
+            if curl -fsS "$PUBLIC_BASE_URL/healthz" && curl -fsS "$PUBLIC_BASE_URL/healthz/keys" && curl -fsS -o /dev/null "$PUBLIC_BASE_URL/privacy"; then exit 0; fi
+            # A wrong key answers 503 at once; only retry what looks like a short network hiccup.
+            curl -sS "$PUBLIC_BASE_URL/healthz/keys" | grep -q '"ok":false' && break
+            sleep 5
+          done
           echo "::error::The live site failed its checks — rolling back to $LIVE_BEFORE"
           npx wrangler rollback "$LIVE_BEFORE" --message "auto rollback ${GITHUB_REF_NAME}" --yes
           exit 1
