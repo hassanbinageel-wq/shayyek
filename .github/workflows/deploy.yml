@@ -4,6 +4,7 @@
 # Required variables: D1_DATABASE_ID, PUBLIC_BASE_URL, INSTAGRAM_APP_ID
 # Optional secrets synced to the Worker: INSTAGRAM_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, SETUP_TOKEN
 # TOKEN_ENC_KEY and PASSWORD_PEPPER are generated once on the Worker if missing (never leave Cloudflare).
+# A release uploads a version, checks /healthz/keys on its preview link, and only then makes it live.
 name: Deploy (Cloudflare)
 
 on:
@@ -87,11 +88,21 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler d1 migrations apply hsn_autoreply --remote
-      - name: Deploy Worker
+      # A new version is uploaded and checked on its own preview link before any customer gets it.
+      - name: Upload the new version (not live yet)
+        id: upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: |
+          set -euo pipefail
+          LIVE=$(npx wrangler deployments list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const a=JSON.parse(d);console.log(a[a.length-1].versions[0].version_id)})')
+          echo "live=$LIVE" >> "$GITHUB_OUTPUT"
+          echo "Live version before this release: $LIVE"
+          npx wrangler versions upload --message "${GITHUB_REF_NAME}" | tee "$RUNNER_TEMP/upload.txt"
+          PREVIEW=$(grep -oE 'https://[0-9a-f]{8}-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/upload.txt" | head -1 || true)
+          [ -n "$PREVIEW" ] || { echo "::error::No preview link for the new version — the release stops here (nothing went live)."; exit 1; }
+          echo "preview=$PREVIEW" >> "$GITHUB_OUTPUT"
       - name: Sync Worker secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -135,11 +146,39 @@ jobs:
             if (!process.env.S_SETUP_TOKEN && existing.has("SETUP_TOKEN")) out.SETUP_TOKEN=null;
             fs.writeFileSync(process.env.RUNNER_TEMP+"/secrets.json", JSON.stringify(out), {mode:0o600});
             console.log("Secrets to set:", Object.keys(out).join(", ") || "(none)");' "$EXISTING"
-          if [ "$(cat "$RUNNER_TEMP/secrets.json")" != "{}" ]; then npx wrangler secret bulk "$RUNNER_TEMP/secrets.json"; fi
+          if [ "$(cat "$RUNNER_TEMP/secrets.json")" != "{}" ]; then npx wrangler versions secret bulk "$RUNNER_TEMP/secrets.json" --message "secrets ${GITHUB_REF_NAME}"; fi
           rm -f "$RUNNER_TEMP/secrets.json"
-      - name: Smoke test
+      - name: Check the new version's keys, then make it live
         env:
-          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIRST_PREVIEW: ${{ steps.upload.outputs.preview }}
         run: |
-          curl -fsS "$PUBLIC_BASE_URL/healthz"
-          curl -fsS -o /dev/null "$PUBLIC_BASE_URL/privacy"
+          set -euo pipefail
+          # The newest version (the upload, plus the secrets step if it ran) is the one that would go live.
+          NEW=$(npx wrangler versions list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const a=JSON.parse(d);console.log(a[a.length-1].id)})')
+          PREVIEW="https://${NEW:0:8}-${FIRST_PREVIEW#https://*-}"
+          echo "New version $NEW — checking $PREVIEW/healthz/keys"
+          ok=""
+          for i in 1 2 3 4 5 6; do
+            body=$(curl -sS "$PREVIEW/healthz/keys" || true); echo "$body"
+            if printf '%s' "$body" | grep -q '"ok":true'; then ok=1; break; fi
+            if printf '%s' "$body" | grep -q '"ok":false'; then break; fi
+            sleep 10
+          done
+          [ -n "$ok" ] || { echo "::error::The new version does not have the same encryption key/pepper as the stored data (or could not be checked). Nothing went live; the site stays on the previous version."; exit 1; }
+          npx wrangler versions deploy "$NEW@100%" --message "${GITHUB_REF_NAME}" --yes
+          npx wrangler triggers deploy
+      - name: Smoke test (rolls back if the live site fails)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+          LIVE_BEFORE: ${{ steps.upload.outputs.live }}
+        run: |
+          set -uo pipefail
+          sleep 5
+          if curl -fsS "$PUBLIC_BASE_URL/healthz" && curl -fsS "$PUBLIC_BASE_URL/healthz/keys" && curl -fsS -o /dev/null "$PUBLIC_BASE_URL/privacy"; then exit 0; fi
+          echo "::error::The live site failed its checks — rolling back to $LIVE_BEFORE"
+          npx wrangler rollback "$LIVE_BEFORE" --message "auto rollback ${GITHUB_REF_NAME}" --yes
+          exit 1

@@ -1,3 +1,4 @@
+import { checkKeys } from "./services/keycheck";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -335,6 +336,11 @@ export function createApp() {
   });
 
   app.get("/healthz", (c) => c.json({ ok: true, version: c.env.APP_VERSION }));
+  // The release calls this on a new version before it goes live: same encryption key and pepper as the stored data?
+  app.get("/healthz/keys", async (c) => {
+    const r = await checkKeys(c.env);
+    return c.json({ ...r, version: c.env.APP_VERSION }, r.ok ? 200 : 503);
+  });
 
   // ------------------------------------------------------------------ Public legal pages
   const html = (c: C, body: string) => {

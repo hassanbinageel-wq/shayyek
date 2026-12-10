@@ -16,8 +16,8 @@ export function setPushFetch(f: Fetch | null): void {
 }
 
 const enc = new TextEncoder();
-const VAPID_SETTING = "vapid_key";
-const VAPID_AAD = "vapid-key";
+export const VAPID_SETTING = "vapid_key";
+export const VAPID_AAD = "vapid-key";
 const MAX_DEVICES_PER_USER = 10;
 
 /** Push services a browser may hand us (anything else is refused, so the server never posts to arbitrary hosts). */
