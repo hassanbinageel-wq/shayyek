@@ -14,6 +14,10 @@ on:
         description: "Upload and check the new version on its preview link only — nothing goes live, no migrations"
         type: boolean
         default: false
+      keys_from_version:
+        description: "Take TOKEN_ENC_KEY and PASSWORD_PEPPER from this Worker version (repair after a key overwrite)"
+        required: false
+        default: ""
   push:
     tags: ["v*.*.*"]
 
@@ -57,6 +61,20 @@ jobs:
                .replace(/"INSTAGRAM_APP_ID": "[^"]*"/,`"INSTAGRAM_APP_ID": "${process.env.INSTAGRAM_APP_ID}"`)
                .replace(/"APP_VERSION": "[^"]*"/,`"APP_VERSION": "${process.argv[1]}"`);
             fs.writeFileSync("wrangler.jsonc",s);' "$VERSION"
+      - name: Take the keys from a given version (repair only)
+        if: ${{ inputs.keys_from_version != '' }}
+        env:
+          KEYS_FROM: ${{ inputs.keys_from_version }}
+        run: |
+          set -euo pipefail
+          [[ "$KEYS_FROM" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::keys_from_version must be a version UUID"; exit 1; }
+          node -e '
+            const fs=require("fs");let s=fs.readFileSync("wrangler.jsonc","utf8");
+            const v=process.argv[1];
+            const unsafe=`"unsafe": { "bindings": [ { "name": "TOKEN_ENC_KEY", "type": "inherit", "version_id": "${v}" }, { "name": "PASSWORD_PEPPER", "type": "inherit", "version_id": "${v}" } ] },\n  `;
+            s=s.replace(/"assets": \{/, unsafe+"\"assets\": {");
+            fs.writeFileSync("wrangler.jsonc",s);' "$KEYS_FROM"
+          grep -n '"unsafe"' wrangler.jsonc
       - run: npm run build:web
       # The newest Android APK is served at a stable link on the site: <domain>/app.apk
       - name: Add the latest Android APK to the site
