@@ -1,0 +1,60 @@
+# Lists the Worker's versions and deployments, or rolls the live Worker back to one earlier version.
+# Manual only. A rollback changes production: run it with action=rollback only when the owner asked for it.
+name: Worker versions (list / rollback)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "list or rollback"
+        required: true
+        default: list
+        type: choice
+        options: [list, rollback]
+      version_id:
+        description: "Version to roll back to (rollback only)"
+        required: false
+        default: ""
+      message:
+        description: "Rollback note"
+        required: false
+        default: "rollback"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Versions and deployments
+        run: |
+          npx wrangler versions list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{for(const v of JSON.parse(d).slice(-15))console.log(v.id, v.metadata?.created_on, v.metadata?.source, JSON.stringify(v.annotations??{}))})'
+          npx wrangler deployments list --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{for(const x of JSON.parse(d).slice(-5))console.log("deployment", x.created_on, x.source, JSON.stringify(x.versions))})'
+      - name: Roll back
+        if: inputs.action == 'rollback'
+        env:
+          VERSION_ID: ${{ inputs.version_id }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::version_id must be a version UUID"; exit 1; }
+          npx wrangler rollback "$VERSION_ID" --message "$MESSAGE" --yes
+          curl -fsS "${{ vars.PUBLIC_BASE_URL }}/healthz"
