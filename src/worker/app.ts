@@ -1994,8 +1994,7 @@ export function createApp() {
     const force = c.req.query("refresh") === "1" && (await rateLimit(c.env.DB, "cf_usage_refresh", 12, 3_600_000));
     const plan = await cfPlan(c.env.DB, Date.now(), c.env, force);
     const [cf, domain] = await Promise.all([cloudflareUsage(c.env, Date.now(), force, undefined, plan.cycleStart ?? undefined), domainInfo(c.env, Date.now(), force)]);
-    const cfPaidSince = await getSetting<number | null>(c.env.DB, OWNER_TENANT, "cf_paid_since", null);
-    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf, plan.paid)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cf_paid_since: cfPaidSince, cycle_end: plan.cycleEnd, cf_plan: plan });
+    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf, plan.paid)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cycle_end: plan.cycleEnd, cf_plan: plan });
   });
   // Plan of one customer, set by hand (e.g. a payment received outside the codes).
   owner.post("/tenants/:tid/plan", async (c) => {
@@ -2599,8 +2598,6 @@ export function createApp() {
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
     const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(),
-      // The day the Cloudflare Workers Paid subscription started (renews monthly); null clears it.
-      cf_paid_since: z.number().int().positive().nullable().optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2617,7 +2614,6 @@ export function createApp() {
     if (p.data.silence_alert !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "silence_alert", p.data.silence_alert);
     if (p.data.price_note !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "price_note", p.data.price_note);
     if (p.data.code_box) await setSetting(c.env.DB, OWNER_TENANT, "code_box", p.data.code_box);
-    if (p.data.cf_paid_since !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "cf_paid_since", p.data.cf_paid_since);
     if (p.data.human_agent !== undefined) {
       // Replies after the 24 hours (Meta's Human Agent tag): turned on once Meta has approved the feature.
       await setSetting(c.env.DB, OWNER_TENANT, "human_agent", p.data.human_agent);

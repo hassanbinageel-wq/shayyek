@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { useState } from "react";
-import { Alert, Card, InfoDot, PageHeader, Spinner, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
+import { Alert, Card, InfoDot, PageHeader, Spinner, fmtDate, fmtTime, useAsync } from "../components/ui";
 import { Icon } from "../components/Icon";
 
 /** Owner-only: how close the service is to Cloudflare's free limits. */
@@ -50,7 +50,7 @@ export function UsagePage() {
             <Alert tone="info">الأرقام اليومية تقديرية. لأرقام دقيقة من Cloudflare: أضف توكن قراءة الإحصاءات في GitHub Secrets باسم <span dir="ltr">CF_ANALYTICS_TOKEN</span> (الخطوات في المحادثة / docs/DEPLOY.md).</Alert>
           )}
           {data.domain && <DomainCard d={data.domain} />}
-          <CloudflarePlanCard since={data.cf_paid_since ?? null} plan={data.cf_plan ?? null} onSaved={reload} />
+          <CloudflarePlanCard plan={data.cf_plan ?? null} />
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
             {data.meters.map((m: any) => {
               const tone = m.pct >= 90 ? "bg-red-500" : m.pct >= 70 ? "bg-amber-500" : "bg-emerald-500";
@@ -107,78 +107,27 @@ function TimeLeftBar({ from, to, left, warn = 30, danger = 7 }: { from: number; 
   );
 }
 
-/** Cloudflare Workers Paid ($5/month): the owner sets the start day; it renews on the same day every month. */
-function CloudflarePlanCard({ since, plan, onSaved }: { since: number | null; plan: { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: string } | null; onSaved: () => void }) {
-  const [edit, setEdit] = useState(false);
-  const [day, setDay] = useState(() => new Date(since ?? Date.now()).toISOString().slice(0, 10));
-  // Read from Cloudflare itself (Billing: Read on the token): the real billing period, nothing to type.
-  if (plan?.source === "auto") {
-    const ok = plan.paid && plan.cycleStart && plan.cycleEnd;
-    const left = ok ? Math.max(0, Math.ceil((plan.cycleEnd! - Date.now()) / 86_400_000)) : null;
-    const tone = left === null ? "" : left <= 1 ? "text-red-600 dark:text-red-400" : left <= 3 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
-    return (
-      <Card>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1 font-semibold">اشتراك Cloudflare <span className="muted text-xs font-normal" dir="ltr">{plan.paid ? "Workers Paid · $5" : "Free"}</span><InfoDot text="يُقرأ تلقائيًا من Cloudflare مرة باليوم: الخطة وفترة الفوترة الحالية. يتجدد تلقائيًا من البطاقة المسجلة في Cloudflare، والتجديد والإلغاء من لوحة Cloudflare." /></div>
-            <div className="muted text-xs">{ok ? `الفترة الحالية من ${fmtDate(plan.cycleStart!)} · تلقائي من Cloudflare` : "على الخطة المجانية (تلقائي من Cloudflare)"}</div>
-          </div>
-          {ok && left !== null ? (
-            <div className="text-left">
-              <div className={`font-display text-xl font-extrabold tabular-nums ${tone}`}>{left} يوم</div>
-              <div className="muted text-xs">التجديد {fmtDate(plan.cycleEnd!)}</div>
-            </div>
-          ) : null}
-        </div>
-        {ok && left !== null && <TimeLeftBar from={plan.cycleStart!} to={plan.cycleEnd!} left={left} warn={3} danger={1} />}
-      </Card>
-    );
-  }
-  let from = 0;
-  let to = 0;
-  if (since) {
-    const s = new Date(since);
-    const now = Date.now();
-    let n = 0;
-    while (new Date(s.getFullYear(), s.getMonth() + n + 1, s.getDate()).getTime() <= now) n++;
-    from = new Date(s.getFullYear(), s.getMonth() + n, s.getDate()).getTime();
-    to = new Date(s.getFullYear(), s.getMonth() + n + 1, s.getDate()).getTime();
-  }
-  const left = since ? Math.max(0, Math.ceil((to - Date.now()) / 86_400_000)) : null;
+/** Cloudflare's plan and billing period, read from Cloudflare itself once a day. */
+function CloudflarePlanCard({ plan }: { plan: { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: string } | null }) {
+  const ok = !!plan?.paid && !!plan.cycleStart && !!plan.cycleEnd;
+  const left = ok ? Math.max(0, Math.ceil((plan!.cycleEnd! - Date.now()) / 86_400_000)) : null;
   const tone = left === null ? "" : left <= 1 ? "text-red-600 dark:text-red-400" : left <= 3 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
-  const save = async (v: number | null) => {
-    try {
-      await api("/api/owner/settings", { method: "PUT", body: { cf_paid_since: v } });
-      setEdit(false);
-      onSaved();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    }
-  };
+  const status = plan?.source !== "auto" ? "تعذّرت قراءة الاشتراك من Cloudflare — يحتاج صلاحية Billing: Read في توكن الإحصاءات" : ok ? `الفترة الحالية من ${fmtDate(plan!.cycleStart!)} · تلقائي من Cloudflare` : "على الخطة المجانية (تلقائي من Cloudflare)";
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1 font-semibold">اشتراك Cloudflare <span className="muted text-xs font-normal" dir="ltr">Workers Paid · $5</span><InfoDot text="الاشتراك الشهري في Cloudflare (الاستضافة وقاعدة البيانات). يتجدد تلقائيًا كل شهر بنفس اليوم من البطاقة المسجلة في Cloudflare. هنا للتذكير فقط — التجديد والإلغاء من لوحة Cloudflare." /></div>
-          <div className="muted text-xs">{since ? `مشترك من ${fmtDate(since)} · يتجدد شهريًا` : "حدّد تاريخ بداية الاشتراك"}</div>
+          <div className="flex items-center gap-1 font-semibold">اشتراك Cloudflare <span className="muted text-xs font-normal" dir="ltr">{plan?.paid ? "Workers Paid · $5" : plan?.source === "auto" ? "Free" : ""}</span><InfoDot text="يُقرأ تلقائيًا من Cloudflare مرة باليوم: الخطة وفترة الفوترة الحالية. يتجدد تلقائيًا من البطاقة المسجلة في Cloudflare، والتجديد والإلغاء من لوحة Cloudflare." /></div>
+          <div className="muted text-xs">{status}</div>
         </div>
-        {since && left !== null ? (
+        {ok && left !== null ? (
           <div className="text-left">
             <div className={`font-display text-xl font-extrabold tabular-nums ${tone}`}>{left} يوم</div>
-            <div className="muted text-xs">التجديد {fmtDate(to)}</div>
+            <div className="muted text-xs">التجديد {fmtDate(plan!.cycleEnd!)}</div>
           </div>
         ) : null}
       </div>
-      {since && left !== null && <TimeLeftBar from={from} to={to} left={left} warn={3} danger={1} />}
-      {edit || !since ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input type="date" className="input !w-auto" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ بداية الاشتراك" />
-          <button className="btn btn-primary min-h-10" disabled={!day} onClick={() => save(new Date(`${day}T12:00:00`).getTime())}>حفظ</button>
-          {since && <button className="btn btn-ghost min-h-10" onClick={() => setEdit(false)}>إلغاء</button>}
-        </div>
-      ) : (
-        <button className="mt-2 text-xs font-semibold text-violet-600 underline dark:text-violet-300" onClick={() => setEdit(true)}>تعديل تاريخ البداية</button>
-      )}
+      {ok && left !== null && <TimeLeftBar from={plan!.cycleStart!} to={plan!.cycleEnd!} left={left} warn={3} danger={1} />}
     </Card>
   );
 }

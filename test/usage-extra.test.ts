@@ -52,17 +52,6 @@ describe("usage on Cloudflare Workers Paid", () => {
     await DB.prepare("DELETE FROM app_settings WHERE key LIKE '%cf_paid_since%'").run();
   });
 
-  it("the plan is paid once its start day is set; the billing cycle renews on the same day each month", async () => {
-    const { cfPlan } = await import("../src/worker/services/usage");
-    expect((await cfPlan(DB)).paid).toBe(false);
-    const since = Date.UTC(2026, 11, 11, 12);
-    await DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('cf_paid_since', ?, 0)").bind(JSON.stringify(since)).run();
-    const p = await cfPlan(DB, Date.UTC(2027, 1, 20));
-    expect(p.paid).toBe(true);
-    expect(new Date(p.cycleStart!).toISOString().slice(0, 10)).toBe("2027-02-11");
-    expect(new Date(p.cycleEnd!).toISOString().slice(0, 10)).toBe("2027-03-11");
-  });
-
   it("paid meters are monthly against what the plan includes (not the free daily limits)", async () => {
     const cf = { at: Date.now(), errors: [], requests_month: 1_000_000, d1_rows_read_month: 2_500_000_000, d1_rows_written_month: 5_000_000, d1_size_bytes: 1024 ** 3 };
     const u = await platformUsage(DB, false, Date.now(), cf as any, true);
@@ -103,13 +92,12 @@ describe("Cloudflare plan read automatically (Billing: Read)", () => {
     expect(await cfPlan(DB, now)).toMatchObject({ paid: true, source: "auto", cycleEnd: Date.UTC(2026, 11, 17) });
   });
 
-  it("no Workers Paid → free plan; Cloudflare unreadable → the owner's typed day is used", async () => {
+  it("no Workers Paid → free plan; Cloudflare unreadable → unknown (no typed day any more)", async () => {
     const { cfSubscription, cfPlan } = await import("../src/worker/services/usage");
     expect(await cfSubscription(env(), Date.now(), true, reply([{ rate_plan: { id: "free" }, state: "Paid" }]))).toMatchObject({ paid: false });
     expect(await cfPlan(DB)).toMatchObject({ paid: false, source: "auto" });
     await DB.prepare("DELETE FROM app_settings WHERE key LIKE '%cf_subscription%'").run();
     expect(await cfSubscription(env(), Date.now(), true, reply(null, false))).toBeNull();
-    await DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('cf_paid_since', ?, 0)").bind(JSON.stringify(Date.now() - 86_400_000)).run();
-    expect(await cfPlan(DB)).toMatchObject({ paid: true, source: "manual" });
+    expect(await cfPlan(DB)).toMatchObject({ paid: false, source: "none" });
   });
 });

@@ -70,7 +70,7 @@ export const PAID_LIMITS = {
 } as const;
 
 /** Which Cloudflare plan the owner is on: Workers Paid once its start day is set in «الاستهلاك». */
-export type CfPlan = { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: "auto" | "manual" | "none" };
+export type CfPlan = { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: "auto" | "none" };
 
 /**
  * Cloudflare's own record of the Workers Paid subscription (needs «Billing: Read» on the analytics token), read at
@@ -95,19 +95,11 @@ export async function cfSubscription(env: Env, now = Date.now(), force = false, 
   }
 }
 
-/**
- * Which Cloudflare plan the service is on: read from Cloudflare when the token allows it, otherwise from the start
- * day the owner typed in «الاستهلاك».
- */
+/** Which Cloudflare plan the service is on, as Cloudflare itself reports it (none when it cannot be read). */
 export async function cfPlan(db: D1Database, now = Date.now(), env?: Env, force = false): Promise<CfPlan> {
   const sub = env ? await cfSubscription(env, now, force) : await getSetting<{ paid: boolean; start: number | null; end: number | null } | null>(db, OWNER_TENANT, "cf_subscription", null);
-  if (sub) return sub.paid ? { paid: true, cycleStart: sub.start, cycleEnd: sub.end, source: "auto" } : { paid: false, cycleStart: null, cycleEnd: null, source: "auto" };
-  const since = await getSetting<number | null>(db, OWNER_TENANT, "cf_paid_since", null);
-  if (!since || since > now) return { paid: false, cycleStart: null, cycleEnd: null, source: "none" };
-  const s = new Date(since);
-  let n = 0;
-  while (Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()) <= now) n++;
-  return { paid: true, cycleStart: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n, s.getUTCDate()), cycleEnd: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()), source: "manual" };
+  if (!sub) return { paid: false, cycleStart: null, cycleEnd: null, source: "none" };
+  return sub.paid ? { paid: true, cycleStart: sub.start, cycleEnd: sub.end, source: "auto" } : { paid: false, cycleStart: null, cycleEnd: null, source: "auto" };
 }
 
 /** Free-plan limits of the other Cloudflare resources the service uses. */
