@@ -107,7 +107,7 @@ describe("Human Agent: manual replies after the 24-hour window", () => {
     await setAge(30);
     const r = await call(`/api/inbox/${pid}/send`, json({ text: "رد" }, auth));
     expect(r.status).toBe(502);
-    expect(((await r.json()) as any).error.message).toContain("Human Agent");
+    expect(((await r.json()) as any).error.message).toContain("تعذّر إرسال الرد");
   });
 
   it("only the owner can turn it on", async () => {

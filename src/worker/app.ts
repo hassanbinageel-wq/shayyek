@@ -4658,7 +4658,7 @@ export function createApp() {
         r.error.kind === "uncertain"
           ? "انقطع الاتصال — قد تكون الرسالة وصلت، تحقق قبل إعادة الإرسال"
           : humanAgent
-            ? "إنستقرام رفض الرد بعد 24 ساعة — يحتاج موافقة ميتا على خاصية Human Agent"
+            ? "تعذّر إرسال الرد — انتظر لين يراسلك الشخص مرة ثانية"
             : r.error.kind === "window_closed"
               ? "انتهت نافذة المراسلة (24 ساعة)"
               : r.error.message;

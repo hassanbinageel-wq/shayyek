@@ -148,7 +148,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
         <div className="border-t border-[var(--border)] pt-2.5">
           {agent && (
             <div className="mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] leading-relaxed text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
-              👤 مرّت 24 ساعة على آخر رسالة منه — تقدر ترد <b>بنفسك</b> لخدمة العميل لين {left(remaining)} (حسب سياسة إنستقرام لردود الموظفين). <b>ممنوع العروض والتسويق</b> في هذا الرد.
+              👤 مرّت 24 ساعة على آخر رسالة منه — تقدر ترد عليه <b>بنفسك</b> لين {left(remaining)}.
             </div>
           )}
           <SavedReplies onPick={(body) => { setText((t) => (t.trim() ? `${t.trim()}\n${body}` : body)); inputRef.current?.focus(); }} username={p.username} />
