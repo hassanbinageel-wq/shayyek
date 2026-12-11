@@ -17,6 +17,13 @@ jobs:
     timeout-minutes: 5
     environment: production
     steps:
+      - name: Cloudflare subscriptions (read-only, plan and period only)
+        env:
+          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/subscriptions" -H "Authorization: Bearer $CF_ANALYTICS_TOKEN" \
+            | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(!j.success){console.log(JSON.stringify(j.errors));return}for(const s of j.result??[])console.log(JSON.stringify({plan:s.rate_plan?.id,name:s.rate_plan?.public_name,state:s.state,frequency:s.frequency,start:s.current_period_start,end:s.current_period_end,product:s.product?.name??s.component_values?.length}))}catch(e){console.log(d.slice(0,300))}})'
       - name: Is the database answering? (light check)
         env:
           PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
