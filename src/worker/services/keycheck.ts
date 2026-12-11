@@ -42,9 +42,12 @@ export async function checkKeys(env: Env): Promise<KeyCheck> {
   const k = settingKey(OWNER_TENANT, PEPPER_SETTING);
   const stored = await first<{ value: string }>(env.DB, "SELECT value FROM app_settings WHERE key = ?", k);
   let pepper: KeyCheck["pepper"];
-  if (stored) pepper = stored.value === print ? "ok" : "bad";
-  else if (key === "ok") {
-    await run(env.DB, "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING", k, print, Date.now());
+  if (stored) {
+    // Stored as JSON like every other setting (the first version stored the bare text: accept and rewrite it).
+    pepper = stored.value === JSON.stringify(print) || stored.value === print ? "ok" : "bad";
+    if (pepper === "ok" && stored.value === print) await run(env.DB, "UPDATE app_settings SET value = ? WHERE key = ?", JSON.stringify(print), k);
+  } else if (key === "ok") {
+    await run(env.DB, "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING", k, JSON.stringify(print), Date.now());
     pepper = "seeded";
   } else pepper = "unknown";
   return { ok: key !== "bad" && pepper !== "bad", key, pepper };

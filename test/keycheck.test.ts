@@ -45,6 +45,22 @@ describe("release key check", () => {
     expect(await checkKeys({ ...TEST_ENV, PASSWORD_PEPPER: "another_pepper" })).toEqual({ ok: false, key: "ok", pepper: "bad" });
   });
 
+  it("the stored fingerprint never breaks the owner's settings page (also the first, bare-text format)", async () => {
+    await sealToken(acc, TEST_ENV.TOKEN_ENC_KEY);
+    await checkKeys(TEST_ENV);
+    const k = (await DB.prepare("SELECT key, value FROM app_settings WHERE key LIKE '%key_check_pepper%'").first<any>());
+    expect(() => JSON.parse(k.value)).not.toThrow();
+    await DB.prepare("UPDATE app_settings SET value = ? WHERE key = ?").bind(JSON.parse(k.value), k.key).run(); // the old bare format
+    expect((await checkKeys(TEST_ENV)).pepper).toBe("ok");
+    const SELF2 = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
+    const j = (b: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    await SELF2.fetch(new Request("https://hsn.example.workers.dev/api/auth/setup", j({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" })));
+    const t = ((await (await SELF2.fetch(new Request("https://hsn.example.workers.dev/api/auth/login", j({ username: "admin", password: "a-very-strong-password", client: "app" })))).json()) as any).token;
+    await DB.prepare("UPDATE app_settings SET value = 'abc' WHERE key = ?").bind(k.key).run(); // even a broken value
+    const r = await SELF2.fetch(new Request("https://hsn.example.workers.dev/api/settings", { headers: { Authorization: `Bearer ${t}` } }));
+    expect(r.status).toBe(200);
+  });
+
   it("with nothing stored yet there is nothing to compare", async () => {
     await DB.prepare("UPDATE instagram_accounts SET token_ciphertext = NULL, token_iv = NULL").run();
     expect(await checkKeys(TEST_ENV)).toEqual({ ok: true, key: "no_data", pepper: "unknown" });

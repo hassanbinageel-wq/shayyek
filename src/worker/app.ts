@@ -205,8 +205,13 @@ async function publicSettings(db: D1Database, tenantId: number): Promise<Record<
   const out: Record<string, unknown> = {};
   for (const r of rows) {
     const k = f.strip(r.key);
-    if (k.startsWith("telegram") || k.startsWith("notify")) continue;
-    out[k] = JSON.parse(r.value);
+    if (k.startsWith("telegram") || k.startsWith("notify") || k === "key_check_pepper" || k === "vapid_key") continue;
+    // One unreadable value must not break the whole settings page.
+    try {
+      out[k] = JSON.parse(r.value);
+    } catch {
+      continue;
+    }
   }
   // New customers have no saved zone yet: show the default instead of an empty choice.
   if (!out.timezone) out.timezone = "Asia/Riyadh";
