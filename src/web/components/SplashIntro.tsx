@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { APP_TARGET } from "../platform";
 
 /**
- * The opening animation: the mark flies in from off the left edge like a paper plane — an arc before the words,
- * then along their line, bigger than them so it covers them — and the words appear right behind it (a sharp edge
+ * The opening animation: the mark flies like a paper plane — an arc before the words, then along their line,
+ * bigger than them so it covers them — and the words appear right behind it. The flight is the same as the
+ * original one (from off the left edge) but starts partway, near the middle of the left side, to keep it short (a sharp edge
  * just left of the mark's inner cut, so no letter ever shows inside the plane). It lands with a soft settle and
  * the screen fades away. On the web once per visit (tab), in the app on every cold start; a tap skips it, and
  * with "reduce motion" the logo just shows briefly.
@@ -19,6 +20,8 @@ const CUT = 1392; // the words' edge: just left of the mark's inner cut
 const FLY = 2.3; // flight
 const HOLD = 2.75; // start fading out
 const END = 3.05;
+const START_AT = 0.25; // where the plane shows up: this share of the screen width from the left (it fades in)
+const APPEAR = 0.15;
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -115,9 +118,22 @@ export function SplashIntro() {
       const k = rect.width / VB.w; // px per source unit
       const { pointAt, total } = buildPath(rect.left, k);
       const progress = (t: number) => 1 - Math.pow(1 - clamp(t / FLY), 3);
-      const start = performance.now();
+      // Skip the part of the original flight before the plane reaches START_AT of the screen width.
+      const screenX = (sv: number) => rect.left + (pointAt(sv)[0] - VB.x) * k;
+      let lo = 0;
+      let hi = 0.5;
+      for (let i = 0; i < 30; i++) {
+        const mid = (lo + hi) / 2;
+        if (screenX(mid) < window.innerWidth * START_AT) lo = mid;
+        else hi = mid;
+      }
+      const t0 = FLY * (1 - Math.cbrt(1 - lo)); // the time on the original clock where that point is reached
+      // The app loads behind the intro: a busy moment must slow the plane down, never make it jump.
+      let t = t0;
+      let last = 0;
       const frame = (now: number) => {
-        const t = (now - start) / 1000;
+        t += last ? Math.min(now - last, 1000 / 30) / 1000 : 0;
+        last = now;
         const sv = progress(t);
         const [px, py] = pointAt(sv);
         const [ax, ay] = pointAt(Math.max(0, sv - 0.004));
@@ -127,7 +143,10 @@ export function SplashIntro() {
         const land = clamp((t - FLY + 0.05) / 0.5);
         const grow = smooth(clamp(sv / 0.12)) * (1 - smooth(clamp((sv - 0.74) / 0.26)));
         const sc = (1 + 0.32 * grow) * (1 + (0.04 * (1 - Math.cos(2 * Math.PI * land))) / 2);
-        if (plane.current) plane.current.style.transform = `translate(${(px - M.cx) * k}px, ${(py - M.cy) * k}px) rotate(${tilt}deg) scale(${sc})`;
+        if (plane.current) {
+          plane.current.style.transform = `translate(${(px - M.cx) * k}px, ${(py - M.cy) * k}px) rotate(${tilt}deg) scale(${sc})`;
+          plane.current.style.opacity = String(smooth(clamp((t - t0) / APPEAR)));
+        }
         // the words: everything left of the edge, which sits under the plane
         const edge = t >= FLY ? VB.x + VB.w : px + (CUT - M.cx) * sc;
         if (words.current) words.current.style.clipPath = `inset(0 ${clamp(1 - (edge - VB.x) / VB.w) * 100}% 0 0)`;
@@ -140,13 +159,19 @@ export function SplashIntro() {
             if (q >= 0) tail.push(pointAt(q).join(","));
           }
           trail.current.setAttribute("d", tail.length > 1 ? `M${tail.join(" L")}` : "");
-          trail.current.style.opacity = String(0.5 * (1 - smooth(clamp((t - FLY + 0.6) / 0.6))));
+          trail.current.style.opacity = String(0.5 * smooth(clamp((t - t0) / APPEAR)) * (1 - smooth(clamp((t - FLY + 0.6) / 0.6))));
         }
         if (glow.current) glow.current.style.opacity = String(0.45 * Math.max(0, Math.sin(Math.PI * clamp((t - FLY + 0.1) / 0.8))));
         if (t >= HOLD) return finish();
         raf = requestAnimationFrame(frame);
       };
-      raf = requestAnimationFrame(frame);
+      // Start once the page has settled (or after 300 ms at most), so the first frames are smooth.
+      const go = () => {
+        if (!done) raf = requestAnimationFrame(frame);
+      };
+      const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
+      if (ric) ric(go, { timeout: 300 });
+      else setTimeout(go, 120);
     });
     return () => {
       done = true;
@@ -187,6 +212,7 @@ export function SplashIntro() {
             transformOrigin: `${pct(M.cx - MARK_FILE.x, MARK_FILE.w)} ${pct(M.cy - MARK_FILE.y, MARK_FILE.h)}`,
             willChange: "transform",
             transform: `translate(-200vw, 0)`,
+            opacity: 0,
           }}
         >
           <img ref={glow} src={`${base}brand/mark.svg`} alt="" className="absolute inset-0 h-full w-full" style={{ filter: "blur(10px)", opacity: 0 }} />

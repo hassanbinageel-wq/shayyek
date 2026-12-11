@@ -140,6 +140,7 @@ export function termsPage(lang: Lang = "ar"): string {
 <li>We never ask for your Instagram password; the connection is made through Meta's official login.</li></ul>
 <h2>3. Acceptable use</h2>
 <p>You agree to follow Meta's and Instagram's policies (including the Platform Terms and the Community Standards on spam) and the laws of the Kingdom of Saudi Arabia. It is not allowed to: send unsolicited bulk messages, message people who have not interacted with your account, get around platform limits, send unlawful, misleading or offensive content, or try to access other customers' data or attack the service.</p>
+<p>Replies sent more than 24 hours after a person's last message are for following up on that person's own question or request only; they must not be used to send offers or advertising, in line with Meta's policy.</p>
 <h2>4. Plans and payment</h2>
 <ul><li>Plans are paid in advance, monthly. Prices are in Saudi riyals and include 15% VAT, and they are shown before payment.</li>
 <li>Payment is by card through the licensed gateway Moyasar, by bank transfer, or by an activation code. Plans do not renew automatically and nothing is charged again without your action.</li>
@@ -176,6 +177,7 @@ ${contact(lang)}
 <li>لا نطلب كلمة مرور إنستقرام أبدًا؛ الربط يتم عبر تسجيل الدخول الرسمي من Meta.</li></ul>
 <h2>3. الاستخدام المقبول</h2>
 <p>تلتزم بسياسات Meta وإنستقرام (ومنها شروط المنصة ومعايير المجتمع الخاصة بالرسائل غير المرغوبة) وبأنظمة المملكة العربية السعودية. ويُمنع: إرسال رسائل جماعية غير مرغوبة، أو مراسلة من لم يتفاعل مع حسابك، أو التحايل على حدود المنصة، أو إرسال محتوى مخالف للأنظمة أو مضلّل أو مسيء، أو محاولة الوصول لبيانات عملاء آخرين أو مهاجمة الخدمة.</p>
+<p>الرد بعد 24 ساعة مخصص لمتابعة استفسار أو طلب العميل، ويُمنع استخدامه لإرسال العروض أو الإعلانات وفق سياسة Meta.</p>
 <h2>4. الباقات والدفع</h2>
 <ul><li>الباقات تُدفع مقدمًا بشكل شهري. الأسعار بالريال السعودي شاملة ضريبة القيمة المضافة 15%، وتظهر قبل الدفع.</li>
 <li>الدفع بالبطاقة عبر بوابة الدفع المرخّصة «ميسّر»، أو بالتحويل البنكي، أو بكود تفعيل. لا تتجدد الباقات تلقائيًا، ولا يُخصم أي مبلغ مرة ثانية بدون إجراء منك.</li>
