@@ -392,7 +392,9 @@ export class HttpMetaClient implements MetaClient {
 
   sendMessage(token: string, igUserId: string, recipientId: string, msg: OutgoingMessage) {
     const url = `${this.graphBase}/${encodeURIComponent(igUserId)}/messages`;
-    const plain = () => this.request<{ message_id?: string }>(url, this.authJson(token, { recipient: { id: recipientId }, message: this.messageBody(msg) }), true);
+    const tag = msg.humanAgent ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : {};
+    const plain = () => this.request<{ message_id?: string }>(url, this.authJson(token, { recipient: { id: recipientId }, message: this.messageBody(msg), ...tag }), true);
+    if (msg.humanAgent) return plain();
     if (msg.menu) return this.sendMenu(token, url, { id: recipientId }, msg);
     if (msg.linkButton) return this.sendLinkButton(token, url, { id: recipientId }, msg.linkButton, plain, msg.accountButton);
     if (msg.accountButton) return this.sendAccountButtons(token, url, { id: recipientId }, msg, plain);

@@ -30,6 +30,7 @@ const SOURCE: Record<string, string> = { bot: "🤖 تلقائي", manual: "✍�
 function left(ms: number): string {
   const h = Math.floor(ms / 3_600_000);
   const m = Math.floor((ms % 3_600_000) / 60_000);
+  if (h >= 24) return `${Math.floor(h / 24)} يوم و${h % 24} ساعة`;
   return h > 0 ? `${h} ساعة و${m} دقيقة` : `${m} دقيقة`;
 }
 
@@ -77,7 +78,8 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
 
   if (!data) return <Spinner />;
   const p = data.participant;
-  const remaining = data.window_expires_at ? data.window_expires_at - Date.now() : 0;
+  const agent = !data.window_open && !!data.agent_open;
+  const remaining = (agent ? data.agent_expires_at : data.window_expires_at) ? (agent ? data.agent_expires_at : data.window_expires_at) - Date.now() : 0;
   return (
     <div className="flex flex-col lg:h-full lg:min-h-0">
       <div className="flex items-center gap-2.5 border-b border-[var(--border)] pb-3">
@@ -104,6 +106,8 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
       <div className="flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none]">
         {data.window_open ? (
           <span className="chip shrink-0 bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300"><Icon name="clock" size={13} />يمكن الرد · باقي {left(remaining)}</span>
+        ) : agent ? (
+          <span className="chip shrink-0 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"><Icon name="clock" size={13} />رد يدوي فقط · باقي {left(remaining)}</span>
         ) : (
           <span className="chip surface-2 muted shrink-0"><Icon name="clock" size={13} />انتهت مدة الرد</span>
         )}
@@ -140,8 +144,13 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
           </div>
         ))}
       </div>
-      {data.window_open ? (
+      {data.window_open || agent ? (
         <div className="border-t border-[var(--border)] pt-2.5">
+          {agent && (
+            <div className="mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] leading-relaxed text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+              👤 مرّت 24 ساعة على آخر رسالة منه — تقدر ترد <b>بنفسك</b> لخدمة العميل لين {left(remaining)} (حسب سياسة إنستقرام لردود الموظفين). <b>ممنوع العروض والتسويق</b> في هذا الرد.
+            </div>
+          )}
           <SavedReplies onPick={(body) => { setText((t) => (t.trim() ? `${t.trim()}\n${body}` : body)); inputRef.current?.focus(); }} username={p.username} />
           <div className="flex items-end gap-2">
             <textarea
@@ -161,7 +170,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
               <Icon name="send" size={18} /><span className="hidden sm:inline">{busy ? "…" : "إرسال"}</span>
             </button>
           </div>
-          <div className="muted mt-1.5 text-[11px]">يُرسل من حسابك · تقدر ترد خلال {left(remaining)} (24 ساعة من آخر رسالة منه).</div>
+          {!agent && <div className="muted mt-1.5 text-[11px]">يُرسل من حسابك · تقدر ترد خلال {left(remaining)} (24 ساعة من آخر رسالة منه).</div>}
         </div>
       ) : (
         <div className="pt-3"><Alert tone="info">مرّت 24 ساعة على آخر رسالة من هذا الشخص، وإنستقرام ما يسمح بالرد لين يراسلك مرة ثانية.</Alert></div>
@@ -314,6 +323,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <LabelChip label={c.inbox_label} auto={c.inbox_label_source === "auto"} />
                       {c.window_open && <span className="text-[10px] text-emerald-600">● يمكن الرد</span>}
+                      {!c.window_open && c.agent_open && <span className="text-[10px] text-amber-600">● رد يدوي لخدمة العميل</span>}
                     </div>
                   </div>
                 </button>

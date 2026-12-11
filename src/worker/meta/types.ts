@@ -35,6 +35,11 @@ export interface LinkButton {
 export interface OutgoingMessage {
   /** Full plain-text version (used as-is when no template is sent, or as the fallback). */
   text: string;
+  /**
+   * A reply typed by a person in the inbox after the 24-hour window (up to 7 days): sent with Meta's
+   * HUMAN_AGENT message tag. Only for manual customer-service replies — never automation or promotions.
+   */
+  humanAgent?: boolean;
   quickReplies?: QuickReply[];
   /**
    * Instagram does not make links tappable in a business message the person has not replied to yet,

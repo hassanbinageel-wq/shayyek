@@ -691,7 +691,7 @@ const LIMIT_FIELDS: Array<[string, string]> = [
 function PlansTab() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/plans"), []);
   const { data: catalog, reload: reloadCatalog } = useAsync(() => api<any>("/api/public/plans"), []);
-  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; publish_scope_customers: boolean; follow_step_customers: boolean }>("/api/owner/settings"), []);
+  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; publish_scope_customers: boolean; follow_step_customers: boolean; human_agent?: boolean }>("/api/owner/settings"), []);
   const [contact, setContact] = useState<string | null>(null);
   const [download, setDownload] = useState<string | null>(null);
   const [cardLabel, setCardLabel] = useState<string | null>(null);
@@ -724,6 +724,18 @@ function PlansTab() {
           description={settings.publish_scope_customers ? "مفعّل: كل عميل يُطلب منه إذن النشر عند الربط، والجدولة تشتغل حسب باقته (الترقية تشتغل بدون إعادة ربط)." : "موقوف: الإذن يُطلب من حسابك فقط — الجدولة ما تشتغل للعملاء."}
         />
         <p className="muted mt-2 text-xs">صمّام أمان: أوقفه فقط لو رفضت Meta إذن النشر في المراجعة، عشان يقدر العملاء يربطون حساباتهم.</p>
+      </Card>
+      <Card title="🧑‍💼 الرد بعد 24 ساعة (Human Agent)">
+        <Toggle
+          checked={!!settings.human_agent}
+          onChange={async (on) => {
+            if (on && !(await askConfirm({ title: "تشغيل الرد بعد 24 ساعة؟", message: "العميل يقدر يرد بنفسه من «الرسائل» لين 7 أيام من آخر رسالة من الشخص — لخدمة العملاء فقط، بدون عروض.\n\nشغّله بعد ما توافق Meta على خاصية Human Agent في مراجعة التطبيق (أو للتجربة على الحسابات المختبِرة) — وإلا يرفض إنستقرام الرد.", confirmLabel: "شغّل" }))) return;
+            saveSetting({ human_agent: on });
+          }}
+          label="السماح بالرد اليدوي لين 7 أيام"
+          description={settings.human_agent ? "مفعّل: بعد 24 ساعة يظهر للعميل صندوق الرد مع تنبيه «لخدمة العميل فقط»، والرسالة تنرسل بعلامة Human Agent." : "موقوف: الرد متاح خلال 24 ساعة فقط من آخر رسالة من الشخص."}
+        />
+        <p className="muted mt-2 text-xs">الردود التلقائية ما تتأثر — تبقى خلال 24 ساعة فقط حسب سياسة Meta.</p>
       </Card>
       <Card title="👤 خطوة المتابعة في الأتمتة">
         <Toggle

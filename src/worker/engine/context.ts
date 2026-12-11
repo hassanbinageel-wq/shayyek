@@ -136,6 +136,8 @@ export interface FlowRow {
 }
 
 export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Meta's Human Agent tag: a person (never the bot) may still answer up to 7 days after the user's last message. */
+export const HUMAN_AGENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const PRIVATE_REPLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const FLOW_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 

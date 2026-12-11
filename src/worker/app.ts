@@ -65,7 +65,7 @@ import { INBOX_LABELS, markRead, recordMessage, refreshAvatars, type InboxLabel 
 import { handleInboundEmail, sendSupportReply, verifySvix } from "./services/inbound-email";
 import { deviceCount, fcmConfigured, pushToTenant, removeSubscription, saveSubscription, vapidPublicKey } from "./services/push";
 import { buildDailyReport, deleteOwnerMessage, detectChat, getNotifySettings, hasBotToken, isTelegramToken, notify, receiptUpdate, remindOwnerMessage, saveBotToken, sendOwnerMessage, sendTelegram } from "./services/notify";
-import { MESSAGING_WINDOW_MS } from "./engine/context";
+import { HUMAN_AGENT_WINDOW_MS, MESSAGING_WINDOW_MS } from "./engine/context";
 import { estimateUsage, platformUsage } from "./services/usage";
 import { cloudflareUsage } from "./services/cfusage";
 import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook } from "./services/salla";
@@ -151,6 +151,11 @@ const idParam = (c: C) => {
  * Second login step: a current authenticator code (never the same step twice) or an unused recovery code
  * (consumed). Returns which one matched, or null.
  */
+/** Whether the owner turned on replies after the 24 hours (Meta's Human Agent tag) for the service. */
+async function humanAgentOn(db: D1Database): Promise<boolean> {
+  return (await getSetting<boolean>(db, OWNER_TENANT, "human_agent", false)) === true;
+}
+
 async function checkSecondFactor(
   env: Env,
   u: { id: number; totp_ciphertext: string | null; totp_iv: string | null; totp_last_step: number | null; totp_recovery: string | null },
@@ -2559,11 +2564,12 @@ export function createApp() {
       code_box: await codeBoxOf(c.env.DB),
       publish_scope_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, PUBLISH_SCOPE_SWITCH, true),
       follow_step_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, true),
+      human_agent: await humanAgentOn(c.env.DB),
     }),
   );
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
-    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(),
+    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2580,6 +2586,11 @@ export function createApp() {
     if (p.data.silence_alert !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "silence_alert", p.data.silence_alert);
     if (p.data.price_note !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "price_note", p.data.price_note);
     if (p.data.code_box) await setSetting(c.env.DB, OWNER_TENANT, "code_box", p.data.code_box);
+    if (p.data.human_agent !== undefined) {
+      // Replies after the 24 hours (Meta's Human Agent tag): turned on once Meta has approved the feature.
+      await setSetting(c.env.DB, OWNER_TENANT, "human_agent", p.data.human_agent);
+      await audit(c.env.DB, T(c), c.get("session").username, "human_agent.updated", undefined, { enabled: p.data.human_agent });
+    }
     if (p.data.follow_step_customers !== undefined) {
       await setSetting(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, p.data.follow_step_customers);
       await audit(c.env.DB, T(c), c.get("session").username, "follow_step.updated", undefined, { customers: p.data.follow_step_customers });
@@ -4333,7 +4344,13 @@ export function createApp() {
     );
     const rows = lists.flat().sort((x, y) => y.last_message_at - x.last_message_at).slice(0, 150);
     const now = Date.now();
-    return c.json(rows.map((r) => ({ ...r, window_open: !!r.last_user_message_at && now - r.last_user_message_at < MESSAGING_WINDOW_MS })));
+    const agent = await humanAgentOn(c.env.DB);
+    return c.json(
+      rows.map((r) => {
+        const age = r.last_user_message_at ? now - r.last_user_message_at : Infinity;
+        return { ...r, window_open: age < MESSAGING_WINDOW_MS, agent_open: agent && age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS };
+      }),
+    );
   });
   // The unread badge: conversations where the person wrote after the merchant last opened them (last 30 days).
   // Cheap on purpose: the app asks every minute.
@@ -4373,7 +4390,10 @@ export function createApp() {
     const now = Date.now();
     await markRead(c.env.DB, id!, now);
     const expires = p.last_user_message_at ? p.last_user_message_at + MESSAGING_WINDOW_MS : null;
-    return c.json({ participant: p, messages: messages.reverse(), flows, window_open: !!expires && expires > now, window_expires_at: expires });
+    // After the 24 hours a person may still answer (Meta's Human Agent tag, 7 days) once the owner has turned it on.
+    const agentExpires = p.last_user_message_at && (await humanAgentOn(c.env.DB)) ? p.last_user_message_at + HUMAN_AGENT_WINDOW_MS : null;
+    const windowOpen = !!expires && expires > now;
+    return c.json({ participant: p, messages: messages.reverse(), flows, window_open: windowOpen, window_expires_at: expires, agent_open: !windowOpen && !!agentExpires && agentExpires > now, agent_expires_at: agentExpires });
   });
   // Label of a conversation, set by the merchant (kept over automatic suggestions); null clears it.
   api.put("/inbox/:id/label", async (c) => {
@@ -4621,22 +4641,32 @@ export function createApp() {
     const p = id && (await first<any>(c.env.DB, "SELECT * FROM participants WHERE id = ? AND is_demo = 0", id));
     if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
     const now = Date.now();
-    if (!p.last_user_message_at || now - p.last_user_message_at >= MESSAGING_WINDOW_MS) {
+    const age = p.last_user_message_at ? now - p.last_user_message_at : Infinity;
+    // 0–24h: a normal reply. 24h–7 days: only a person's reply, tagged HUMAN_AGENT (when turned on). Later: closed.
+    const humanAgent = age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS && (await humanAgentOn(c.env.DB));
+    if (age >= MESSAGING_WINDOW_MS && !humanAgent) {
       return apiError(c, 409, "window_closed", "مرّت 24 ساعة على آخر رسالة من الشخص — إنستقرام لا يسمح بالرد حتى يراسلك مرة أخرى");
     }
     const a = await first<AccountRow>(c.env.DB, "SELECT * FROM instagram_accounts WHERE id = ?", p.account_id);
     if (!a || a.status !== "active") return apiError(c, 409, "no_account", "الحساب غير مربوط");
     const token = await getAccessToken(c.env, c.env.DB, a);
     if (!token) return apiError(c, 409, "no_token", "التفويض غير متاح — أعد الربط");
-    const r = await metaClient(c.env).sendMessage(token, a.ig_user_id, p.igsid, { text: body.data.text });
+    const r = await metaClient(c.env).sendMessage(token, a.ig_user_id, p.igsid, { text: body.data.text, humanAgent });
     if (!r.ok) {
       if (r.error.kind === "auth") await engineContext(c.env).onAuthError?.(a, r.error.message);
-      const msg = r.error.kind === "window_closed" ? "انتهت نافذة المراسلة (24 ساعة)" : r.error.kind === "uncertain" ? "انقطع الاتصال — قد تكون الرسالة وصلت، تحقق قبل إعادة الإرسال" : r.error.message;
+      const msg =
+        r.error.kind === "uncertain"
+          ? "انقطع الاتصال — قد تكون الرسالة وصلت، تحقق قبل إعادة الإرسال"
+          : humanAgent
+            ? "إنستقرام رفض الرد بعد 24 ساعة — يحتاج موافقة ميتا على خاصية Human Agent"
+            : r.error.kind === "window_closed"
+              ? "انتهت نافذة المراسلة (24 ساعة)"
+              : r.error.message;
       return apiError(c, 502 as any, "meta_error", msg);
     }
     await recordMessage(c.env.DB, { accountId: a.id, participantId: p.id, direction: "out", source: "manual", kind: "message", text: body.data.text, mid: r.data.message_id ?? null, at: now, sentBy: c.get("session").role === "staff" ? (c.get("session").display_name ?? c.get("session").username) : null });
     await markRead(c.env.DB, p.id, now);
-    await audit(c.env.DB, T(c), c.get("session").username, "inbox.sent", String(p.id));
+    await audit(c.env.DB, T(c), c.get("session").username, humanAgent ? "inbox.sent_human_agent" : "inbox.sent", String(p.id));
     return c.json({ ok: true });
   });
 
