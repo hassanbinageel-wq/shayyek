@@ -109,13 +109,15 @@ function ago(at: number): string {
 }
 
 function CustomersTab() {
-  const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/owner/tenants"), []);
-  // Who is online changes by the minute: refresh the list while the page is in front of the owner.
+  const { data: full, loading, error, reload } = useAsync(() => api<any[]>("/api/owner/tenants"), []);
+  // Who is online changes by the minute: only that part refreshes (one light query), not the whole list.
+  const [presence, setPresence] = useState<Record<number, { last_seen_at: number | null; last_seen_kind: string | null; online_kind: string | null }>>({});
   useEffect(() => {
-    const t = setInterval(() => !document.hidden && reload(), 60_000);
+    const load = () => !document.hidden && api<any[]>("/api/owner/presence").then((rows) => setPresence(Object.fromEntries(rows.map((r) => [r.id, r])))).catch(() => undefined);
+    const t = setInterval(load, 60_000);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const data = full?.map((t) => (presence[t.id] ? { ...t, ...presence[t.id] } : t));
   const { data: plans } = useAsync(() => api<any[]>("/api/owner/plans"), []);
   const [planFor, setPlanFor] = useState<any>(null);
   const [creditsFor, setCreditsFor] = useState<any>(null);

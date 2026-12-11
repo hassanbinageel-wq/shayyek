@@ -44,6 +44,17 @@ describe("who is online now", () => {
     expect((await row(tA)).last_seen_kind).toBe("app");
   });
 
+  it("the light refresh (/owner/presence) gives the same answer as the full list, and only to the owner", async () => {
+    const pres = async (id: number) => ((await call("/api/owner/presence", OWNER)).body as any[]).find((r) => r.id === id);
+    await call("/api/presence", A, "POST", { state: "here" });
+    expect(await pres(tA)).toMatchObject({ online_kind: "app", last_seen_kind: "app" });
+    expect((await pres(tB))?.online_kind ?? null).toBeNull();
+    await call("/api/presence", A, "POST", { state: "left" });
+    expect((await pres(tA)).online_kind).toBeNull();
+    expect((await row(tA)).online_kind).toBeNull();
+    expect((await call("/api/owner/presence", A)).status).toBe(403);
+  });
+
   it("at most one write a minute per session while it stays in front", async () => {
     await call("/api/presence", A, "POST", { state: "here" });
     const seen = async () => (await DB.prepare("SELECT last_seen_at FROM sessions WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_a')").first<any>()).last_seen_at;

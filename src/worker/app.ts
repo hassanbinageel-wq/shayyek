@@ -1906,6 +1906,28 @@ export function createApp() {
     const dup = await duplicateIgFlags(c.env.DB);
     return c.json(rows.map((r) => ({ ...r, plan_free: !!r.plan_free, dup_ig: dup.get(r.id) ?? null, ig_change_allowed: !!r.ig_change_allowed, ig_change_request: r.ig_change_request ? JSON.parse(r.ig_change_request) : null })));
   });
+  // Who is online / last seen, for the customer list's refresh every minute: sessions only, nothing else.
+  owner.get("/presence", async (c) => {
+    const now = Date.now();
+    const rows = await all<{ id: number; last_seen_at: number; client: string | null; kind: string; online: number }>(
+      c.env.DB,
+      `SELECT u.tenant_id AS id, s.last_seen_at, s.client, s.kind,
+              (s.revoked_at IS NULL AND s.last_seen_at > ? AND (s.left_at IS NULL OR s.left_at < s.last_seen_at)) AS online
+         FROM sessions s JOIN admin_users u ON u.id = s.user_id
+        WHERE s.last_seen_at > ?
+        ORDER BY s.last_seen_at DESC`,
+      now - ONLINE_MS,
+      now - 30 * 86_400_000,
+    );
+    const out = new Map<number, { id: number; last_seen_at: number; last_seen_kind: string; online_kind: string | null }>();
+    for (const r of rows) {
+      const kind = r.client ?? (r.kind === "device" ? "app" : "web");
+      const cur = out.get(r.id);
+      if (!cur) out.set(r.id, { id: r.id, last_seen_at: r.last_seen_at, last_seen_kind: kind, online_kind: r.online ? kind : null });
+      else if (!cur.online_kind && r.online) cur.online_kind = kind;
+    }
+    return c.json([...out.values()]);
+  });
   owner.post("/tenants", async (c) => {
     const p = await parseBody(c, tenantCreateSchema);
     if (!p.ok) return p.res;
