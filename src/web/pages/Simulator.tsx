@@ -9,7 +9,7 @@ import { openExternal } from "../platform";
 import { REASONS } from "./Logs";
 import { MenuSimulator } from "../components/DmMenuEditor";
 
-/** The common cases shown first; the rest are under «سيناريوهات أخرى». */
+/** The cases offered in the simulator. */
 const MAIN_SCENARIOS = ["non_follower_then_follow", "known_follower", "follower"];
 
 type TimelineItem = { title: string; sub?: string; color: string };
@@ -175,7 +175,7 @@ export function SimulatorPage() {
         <Card title="💬 تجربة القائمة التلقائية"><MenuSimulator /></Card>
       ) : (<>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_330px_minmax(0,0.9fr)]">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_320px_minmax(0,1fr)]">
         <Card title="السيناريو">
           <div className="space-y-4">
             <Field label="الأتمتة" hint="اختيار أتمتة يسمح بتجربة المسودات. بدون اختيار تُستخدم الأتمتة النشطة.">
@@ -204,10 +204,6 @@ export function SimulatorPage() {
               <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">حالة الشخص</div>
               <div className="space-y-2">
                 {MAIN_SCENARIOS.map(scenarioRadio)}
-                <details className="group" open={!MAIN_SCENARIOS.includes(scenario)}>
-                  <summary className="muted cursor-pointer select-none py-1 text-sm font-semibold">سيناريوهات أخرى ({Object.keys(SCENARIOS).length - MAIN_SCENARIOS.length})</summary>
-                  <div className="mt-2 space-y-2">{Object.keys(SCENARIOS).filter((k) => !MAIN_SCENARIOS.includes(k)).map(scenarioRadio)}</div>
-                </details>
               </div>
             </div>
             <button className="btn btn-primary w-full !min-h-[52px] text-base" disabled={busy} onClick={() => run(event, true)}>
@@ -226,6 +222,7 @@ export function SimulatorPage() {
             defaultTab="dm"
             busy={busy || !result}
             inputPlaceholder={result ? "اكتب رسالة كأنك الشخص…" : "شغّل السيناريو أولًا"}
+            emptyHint="اختر الأتمتة وحالة الشخص، واضغط «تشغيل» — وتظهر الرسائل هنا مثل ما يشوفها الشخص."
             onSend={(t) => run("message", false, t)}
             onButton={(a) => {
               if (a.type === "start") run("start_button", false);

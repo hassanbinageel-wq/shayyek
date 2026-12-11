@@ -79,7 +79,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
   const p = data.participant;
   const remaining = data.window_expires_at ? data.window_expires_at - Date.now() : 0;
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col lg:h-full lg:min-h-0">
       <div className="flex items-center gap-2.5 border-b border-[var(--border)] pb-3">
         <button type="button" className="btn btn-ghost h-10 w-10 shrink-0 p-0 lg:hidden" aria-label="رجوع للمحادثات" onClick={onBack}>
           <Icon name="arrowL" size={18} className="rotate-180" />
@@ -129,7 +129,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
           <option value="__new">✏️ تصنيف جديد…</option>
         </select>
       </div>
-      <div ref={boxRef} className="-mx-3 h-[calc(100dvh-23rem)] min-h-[220px] space-y-2 overflow-y-auto overscroll-contain bg-[var(--surface-2)] px-3 py-3 sm:-mx-4 sm:px-4 lg:h-[56vh] lg:min-h-[280px]">
+      <div ref={boxRef} className="-mx-3 h-[calc(100dvh-23rem)] min-h-[220px] space-y-2 overflow-y-auto overscroll-contain bg-[var(--surface-2)] px-3 py-3 sm:-mx-4 sm:px-4 lg:h-auto lg:min-h-[200px] lg:flex-1">
         {data.messages.map((m: any) => (
           <div key={m.id} className={`flex ${m.direction === "in" ? "justify-start" : "justify-end"}`}>
             <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[15px] leading-relaxed shadow-sm sm:max-w-[78%] sm:px-3.5 sm:py-2.5 sm:text-sm ${m.direction === "in" ? "rounded-br-md border border-[var(--border)] bg-[var(--surface)]" : "rounded-bl-md bg-gradient-to-br from-violet-600 to-indigo-500 text-white"}`}>
@@ -146,7 +146,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
           <div className="flex items-end gap-2">
             <textarea
               ref={inputRef}
-              className="input min-h-[44px] min-w-0 flex-1 resize-none rounded-3xl py-2.5 leading-snug"
+              className="input !min-h-[44px] max-h-40 min-w-0 flex-1 resize-none rounded-3xl py-2.5 leading-snug [field-sizing:content]"
               rows={1}
               maxLength={1000}
               value={text}
@@ -268,7 +268,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
             <input className="input min-w-0 flex-1" placeholder="بحث باسم الحساب…" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn btn-ghost shrink-0 px-3" title="تعديل أسماء التصنيفات" aria-label="تعديل أسماء التصنيفات" onClick={() => setEditNames({ ...names })}>✏️</button>
           </div>
-          <div className="mb-2 flex shrink-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]" role="group" aria-label="تصفية حسب التصنيف">
+          <div className="mb-2 flex shrink-0 flex-wrap gap-1.5 pb-1" role="group" aria-label="تصفية حسب التصنيف">
             {[["", "الكل", ""], ...Object.entries(LABELS).map(([k, l]) => [k, l.text, l.icon]), ...custom.map((c) => [c, c, "🏷️"]), ["none", "بدون تصنيف", "🏷️"]].map(([k, t, ic]) => (
               <button key={k} type="button" aria-pressed={label === k} onClick={() => setLabel(k)} className={`chip shrink-0 ${label === k ? "grad text-white" : "surface-2"}`}>
                 {ic} {t}{k && counts[k] ? <span className="opacity-75"> {counts[k]}</span> : null}
@@ -295,7 +295,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
           {!list ? (
             <Spinner />
           ) : !list.length ? (
-            <p className="muted py-6 text-center text-sm">لا توجد محادثات بعد. ستظهر هنا بعد أول رسالة.</p>
+            <p className="muted py-6 text-center text-sm">{label || q.trim() ? "ما فيه محادثات بهذا التصنيف أو البحث." : "لا توجد محادثات بعد. ستظهر هنا بعد أول رسالة."}</p>
           ) : (
             <div className="-mx-1 min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain px-1">
               {list.map((c) => (
@@ -321,7 +321,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
             </div>
           )}
         </div>
-        <div className={`card min-w-0 p-3 sm:p-4 lg:sticky lg:top-20 ${open === null ? "hidden lg:block" : ""}`}>
+        <div className={`card min-w-0 p-3 sm:p-4 lg:sticky lg:top-20 lg:flex lg:h-[calc(100dvh-15rem)] lg:min-h-[420px] lg:flex-col ${open === null ? "hidden" : ""}`}>
           {open === null ? (
             <p className="muted py-10 text-center text-sm">اختر محادثة من القائمة.</p>
           ) : (

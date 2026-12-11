@@ -24,6 +24,8 @@ export interface PhonePreviewProps {
   postCaption?: string | null;
   comments?: CommentMsg[];
   dm: ChatMsg[];
+  /** Shown in the empty chat (nothing sent yet). */
+  emptyHint?: string;
   defaultTab?: "post" | "comments" | "dm";
   footnote?: string;
   /** Interactive mode (simulator): tap buttons inside messages and type in the message bar. */
@@ -70,7 +72,7 @@ export function PhonePreview(p: PhonePreviewProps) {
           <span className="mr-auto text-sm text-white/70" aria-hidden>📞 🎥</span>
         </div>
         {/* body */}
-        <div ref={bodyRef} tabIndex={0} role="region" aria-label="معاينة المحادثة" className="h-[460px] overflow-y-auto scroll-smooth px-3 py-3 text-[13px] leading-relaxed text-white">
+        <div ref={bodyRef} tabIndex={0} role="region" aria-label="معاينة المحادثة" className="h-[min(460px,calc(100dvh-20rem))] min-h-[300px] overflow-y-auto scroll-smooth px-3 py-3 text-[13px] leading-relaxed text-white">
           {tab === "post" && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -100,6 +102,9 @@ export function PhonePreview(p: PhonePreviewProps) {
                 </div>
               ))}
             </div>
+          )}
+          {tab === "dm" && !p.dm.length && p.emptyHint && (
+            <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-white/50">{p.emptyHint}</div>
           )}
           {tab === "dm" && (
             <div className="flex flex-col gap-2.5">
