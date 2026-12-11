@@ -599,7 +599,7 @@ async function runTenantNotifications(env: Env, tenantId: number, now: number): 
   if (s.alert_usage && tenantId === OWNER_TENANT) {
     // Storage (database, R2) once an hour: an early warning at 70%.
     if (Math.floor(now / 60_000) % 60 === 0) {
-      const plan = await cfPlan(env.DB, now);
+      const plan = await cfPlan(env.DB, now, env);
       const p = await platformUsage(env.DB, !!env.MEDIA, now, await cloudflareUsage(env, now, false, undefined, plan.cycleStart ?? undefined).catch(() => null), plan.paid);
       const full = p.meters.filter((x) => x.pct >= (["requests", "writes", "reads"].includes(x.key) ? 80 : 70));
       if (full.length) await notify(env, tenantId, "usage", plan.paid ? `⚠️ اقتربت مما تشمله باقة Cloudflare: ${full.map((x) => `${x.label} ${x.pct}%`).join("، ")}. الخدمة ما تتوقف، بس الزيادة تنحسب. التفاصيل في «الاستهلاك».` : `⚠️ اقتربت من حد Cloudflare المجاني: ${full.map((x) => `${x.label} ${x.pct}%`).join("، ")}. التفاصيل في «الاستهلاك» بلوحة الإدارة.`);

@@ -1992,10 +1992,10 @@ export function createApp() {
   // Cloudflare free-plan usage (requests, database writes and size, R2 storage) for the owner.
   owner.get("/usage", async (c) => {
     const force = c.req.query("refresh") === "1" && (await rateLimit(c.env.DB, "cf_usage_refresh", 12, 3_600_000));
-    const plan = await cfPlan(c.env.DB);
+    const plan = await cfPlan(c.env.DB, Date.now(), c.env, force);
     const [cf, domain] = await Promise.all([cloudflareUsage(c.env, Date.now(), force, undefined, plan.cycleStart ?? undefined), domainInfo(c.env, Date.now(), force)]);
     const cfPaidSince = await getSetting<number | null>(c.env.DB, OWNER_TENANT, "cf_paid_since", null);
-    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf, plan.paid)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cf_paid_since: cfPaidSince, cycle_end: plan.cycleEnd });
+    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf, plan.paid)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cf_paid_since: cfPaidSince, cycle_end: plan.cycleEnd, cf_plan: plan });
   });
   // Plan of one customer, set by hand (e.g. a payment received outside the codes).
   owner.post("/tenants/:tid/plan", async (c) => {

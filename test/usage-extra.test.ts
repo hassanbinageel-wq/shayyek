@@ -76,3 +76,40 @@ describe("usage on Cloudflare Workers Paid", () => {
     expect(free.meters.find((m) => m.key === "d1_size")!.limit).toBe(500 * 1024 * 1024);
   });
 });
+
+describe("Cloudflare plan read automatically (Billing: Read)", () => {
+  beforeEach(async () => {
+    await resetDb();
+    await DB.prepare("DELETE FROM app_settings WHERE key LIKE '%cf_subscription%' OR key LIKE '%cf_paid_since%'").run();
+  });
+  const env = () => ({ ...TEST_ENV, CF_ANALYTICS_TOKEN: "t", CF_ACCOUNT_ID: "a" });
+  const reply = (result: unknown, success = true) => (async () => new Response(JSON.stringify({ success, result }), { status: 200 })) as any;
+
+  it("Workers Paid with its billing period, from Cloudflare; read once a day", async () => {
+    const { cfSubscription, cfPlan } = await import("../src/worker/services/usage");
+    let calls = 0;
+    const f = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ success: true, result: [
+        { rate_plan: { id: "free" }, state: "Paid" },
+        { rate_plan: { id: "workers_paid" }, state: "Paid", current_period_start: "2026-11-17T00:00:00Z", current_period_end: "2026-12-17T00:00:00Z" },
+      ] }), { status: 200 });
+    }) as any;
+    const now = Date.UTC(2026, 11, 12);
+    const s = await cfSubscription(env(), now, false, f);
+    expect(s).toMatchObject({ paid: true, start: Date.UTC(2026, 10, 17), end: Date.UTC(2026, 11, 17) });
+    await cfSubscription(env(), now + 3_600_000, false, f);
+    expect(calls).toBe(1);
+    expect(await cfPlan(DB, now)).toMatchObject({ paid: true, source: "auto", cycleEnd: Date.UTC(2026, 11, 17) });
+  });
+
+  it("no Workers Paid → free plan; Cloudflare unreadable → the owner's typed day is used", async () => {
+    const { cfSubscription, cfPlan } = await import("../src/worker/services/usage");
+    expect(await cfSubscription(env(), Date.now(), true, reply([{ rate_plan: { id: "free" }, state: "Paid" }]))).toMatchObject({ paid: false });
+    expect(await cfPlan(DB)).toMatchObject({ paid: false, source: "auto" });
+    await DB.prepare("DELETE FROM app_settings WHERE key LIKE '%cf_subscription%'").run();
+    expect(await cfSubscription(env(), Date.now(), true, reply(null, false))).toBeNull();
+    await DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('cf_paid_since', ?, 0)").bind(JSON.stringify(Date.now() - 86_400_000)).run();
+    expect(await cfPlan(DB)).toMatchObject({ paid: true, source: "manual" });
+  });
+});

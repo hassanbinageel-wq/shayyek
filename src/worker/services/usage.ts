@@ -1,4 +1,5 @@
-import { first, getSetting, OWNER_TENANT } from "../lib/db";
+import type { Env } from "../env";
+import { first, getSetting, OWNER_TENANT, setSetting } from "../lib/db";
 import type { CfUsage } from "./cfusage";
 
 /** Cloudflare free plan daily limits (reset at 00:00 UTC). */
@@ -69,13 +70,44 @@ export const PAID_LIMITS = {
 } as const;
 
 /** Which Cloudflare plan the owner is on: Workers Paid once its start day is set in «الاستهلاك». */
-export async function cfPlan(db: D1Database, now = Date.now()): Promise<{ paid: boolean; cycleStart: number | null; cycleEnd: number | null }> {
+export type CfPlan = { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: "auto" | "manual" | "none" };
+
+/**
+ * Cloudflare's own record of the Workers Paid subscription (needs «Billing: Read» on the analytics token), read at
+ * most once a day: the plan and the current billing period. null when it cannot be read.
+ */
+export async function cfSubscription(env: Env, now = Date.now(), force = false, f: typeof fetch = (i, init) => fetch(i, init)): Promise<{ paid: boolean; start: number | null; end: number | null; checked_at: number } | null> {
+  if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) return null;
+  const cached = await getSetting<{ paid: boolean; start: number | null; end: number | null; checked_at: number } | null>(env.DB, OWNER_TENANT, "cf_subscription", null);
+  // Re-read daily, and as soon as the billing period has ended (the renewal moves it).
+  if (!force && cached && now - cached.checked_at < 86_400_000 && !(cached.end && now >= cached.end)) return cached;
+  try {
+    const r = await f(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/subscriptions`, { headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` } });
+    const j = (await r.json()) as { success?: boolean; result?: any[] };
+    if (!j.success) return cached ?? null;
+    const w = (j.result ?? []).find((s) => s?.rate_plan?.id === "workers_paid" && !/cancel/i.test(String(s?.state ?? "")));
+    const t = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);
+    const out = { paid: !!w, start: w ? t(w.current_period_start) : null, end: w ? t(w.current_period_end) : null, checked_at: now };
+    await setSetting(env.DB, OWNER_TENANT, "cf_subscription", out, now);
+    return out;
+  } catch {
+    return cached ?? null;
+  }
+}
+
+/**
+ * Which Cloudflare plan the service is on: read from Cloudflare when the token allows it, otherwise from the start
+ * day the owner typed in «الاستهلاك».
+ */
+export async function cfPlan(db: D1Database, now = Date.now(), env?: Env, force = false): Promise<CfPlan> {
+  const sub = env ? await cfSubscription(env, now, force) : await getSetting<{ paid: boolean; start: number | null; end: number | null } | null>(db, OWNER_TENANT, "cf_subscription", null);
+  if (sub) return sub.paid ? { paid: true, cycleStart: sub.start, cycleEnd: sub.end, source: "auto" } : { paid: false, cycleStart: null, cycleEnd: null, source: "auto" };
   const since = await getSetting<number | null>(db, OWNER_TENANT, "cf_paid_since", null);
-  if (!since || since > now) return { paid: false, cycleStart: null, cycleEnd: null };
+  if (!since || since > now) return { paid: false, cycleStart: null, cycleEnd: null, source: "none" };
   const s = new Date(since);
   let n = 0;
   while (Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()) <= now) n++;
-  return { paid: true, cycleStart: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n, s.getUTCDate()), cycleEnd: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()) };
+  return { paid: true, cycleStart: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n, s.getUTCDate()), cycleEnd: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()), source: "manual" };
 }
 
 /** Free-plan limits of the other Cloudflare resources the service uses. */
