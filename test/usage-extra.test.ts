@@ -45,3 +45,34 @@ describe("usage: domain and exact Cloudflare figures", () => {
     expect(await cloudflareUsage(TEST_ENV)).toBeNull();
   });
 });
+
+describe("usage on Cloudflare Workers Paid", () => {
+  beforeEach(async () => {
+    await resetDb();
+    await DB.prepare("DELETE FROM app_settings WHERE key LIKE '%cf_paid_since%'").run();
+  });
+
+  it("the plan is paid once its start day is set; the billing cycle renews on the same day each month", async () => {
+    const { cfPlan } = await import("../src/worker/services/usage");
+    expect((await cfPlan(DB)).paid).toBe(false);
+    const since = Date.UTC(2026, 11, 11, 12);
+    await DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('cf_paid_since', ?, 0)").bind(JSON.stringify(since)).run();
+    const p = await cfPlan(DB, Date.UTC(2027, 1, 20));
+    expect(p.paid).toBe(true);
+    expect(new Date(p.cycleStart!).toISOString().slice(0, 10)).toBe("2027-02-11");
+    expect(new Date(p.cycleEnd!).toISOString().slice(0, 10)).toBe("2027-03-11");
+  });
+
+  it("paid meters are monthly against what the plan includes (not the free daily limits)", async () => {
+    const cf = { at: Date.now(), errors: [], requests_month: 1_000_000, d1_rows_read_month: 2_500_000_000, d1_rows_written_month: 5_000_000, d1_size_bytes: 1024 ** 3 };
+    const u = await platformUsage(DB, false, Date.now(), cf as any, true);
+    const by = Object.fromEntries(u.meters.map((m) => [m.key, m]));
+    expect(u.paid).toBe(true);
+    expect(by.requests).toMatchObject({ period: "month", limit: 10_000_000, pct: 10 });
+    expect(by.reads).toMatchObject({ period: "month", limit: 25_000_000_000, pct: 10 });
+    expect(by.writes).toMatchObject({ period: "month", limit: 50_000_000, pct: 10 });
+    expect(by.d1_size).toMatchObject({ limit: 5 * 1024 ** 3, pct: 20 });
+    const free = await platformUsage(DB, false, Date.now(), cf as any, false);
+    expect(free.meters.find((m) => m.key === "d1_size")!.limit).toBe(500 * 1024 * 1024);
+  });
+});

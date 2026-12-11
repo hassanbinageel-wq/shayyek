@@ -1,4 +1,4 @@
-import { first } from "../lib/db";
+import { first, getSetting, OWNER_TENANT } from "../lib/db";
 import type { CfUsage } from "./cfusage";
 
 /** Cloudflare free plan daily limits (reset at 00:00 UTC). */
@@ -60,6 +60,24 @@ export async function estimateUsage(db: D1Database, now = Date.now()): Promise<U
   };
 }
 
+/** Workers Paid ($5/month): included per billing cycle (more is billed, nothing stops). */
+export const PAID_LIMITS = {
+  requests: 10_000_000,
+  d1RowsRead: 25_000_000_000,
+  d1RowsWritten: 50_000_000,
+  d1Bytes: 5 * 1024 ** 3, // included storage (a database can grow to 10 GB)
+} as const;
+
+/** Which Cloudflare plan the owner is on: Workers Paid once its start day is set in «الاستهلاك». */
+export async function cfPlan(db: D1Database, now = Date.now()): Promise<{ paid: boolean; cycleStart: number | null; cycleEnd: number | null }> {
+  const since = await getSetting<number | null>(db, OWNER_TENANT, "cf_paid_since", null);
+  if (!since || since > now) return { paid: false, cycleStart: null, cycleEnd: null };
+  const s = new Date(since);
+  let n = 0;
+  while (Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()) <= now) n++;
+  return { paid: true, cycleStart: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n, s.getUTCDate()), cycleEnd: Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + n + 1, s.getUTCDate()) };
+}
+
 /** Free-plan limits of the other Cloudflare resources the service uses. */
 export const FREE_STORAGE = {
   d1Bytes: 500 * 1024 * 1024, // D1 Free: 500 MB per database
@@ -86,7 +104,7 @@ export interface Meter {
  * every R2 file is uploaded and deleted by this system and recorded); request / write / R2-read figures are
  * estimates — the exact numbers are in the Cloudflare dashboard.
  */
-export async function platformUsage(db: D1Database, r2Enabled: boolean, now = Date.now(), cf: CfUsage | null = null): Promise<{ meters: Meter[]; generated_at: number; exact: boolean; cf_errors: string[] }> {
+export async function platformUsage(db: D1Database, r2Enabled: boolean, now = Date.now(), cf: CfUsage | null = null, paid = false): Promise<{ meters: Meter[]; generated_at: number; exact: boolean; cf_errors: string[]; paid: boolean }> {
   const daily = await estimateUsage(db, now);
   const size = (await db.prepare("SELECT 1").run()).meta.size_after ?? 0;
   const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
@@ -99,7 +117,18 @@ export async function platformUsage(db: D1Database, r2Enabled: boolean, now = Da
   const pct = (u: number, l: number) => Math.min(100, Math.round((u / l) * 1000) / 10);
   const m = (x: Omit<Meter, "pct">): Meter => ({ ...x, pct: pct(x.used, x.limit) });
   const has = (v: number | undefined): v is number => typeof v === "number";
-  const meters: Meter[] = [
+  const meters: Meter[] = paid ? [
+    has(cf?.requests_month)
+      ? m({ key: "requests", label: "طلبات الخادم هذا الشهر", used: cf!.requests_month, limit: PAID_LIMITS.requests, unit: "count", period: "month", estimate: false, note: "المشمول في الباقة 10 ملايين طلب لكل شهر اشتراك. الزيادة تنحسب 0.30$ لكل مليون، والخدمة ما تتوقف." })
+      : m({ key: "requests", label: "طلبات الخادم اليوم", used: daily.requests.used, limit: Math.round(PAID_LIMITS.requests / 30), unit: "count", period: "day", estimate: true, note: "تقدير اليوم مقابل حصة يوم من الباقة (10 ملايين ÷ 30). للرقم الشهري الدقيق اربط توكن الإحصاءات." }),
+    has(cf?.d1_rows_read_month)
+      ? m({ key: "reads", label: "قراءات قاعدة البيانات هذا الشهر", used: cf!.d1_rows_read_month, limit: PAID_LIMITS.d1RowsRead, unit: "count", period: "month", estimate: false, note: "المشمول 25 مليار صف لكل شهر اشتراك. الزيادة تنحسب 0.001$ لكل مليون، والخدمة ما تتوقف." })
+      : null,
+    has(cf?.d1_rows_written_month)
+      ? m({ key: "writes", label: "عمليات الكتابة في قاعدة البيانات هذا الشهر", used: cf!.d1_rows_written_month, limit: PAID_LIMITS.d1RowsWritten, unit: "count", period: "month", estimate: false, note: "المشمول 50 مليون صف لكل شهر اشتراك. الزيادة تنحسب 1$ لكل مليون، والخدمة ما تتوقف." })
+      : m({ key: "writes", label: "عمليات الكتابة في قاعدة البيانات اليوم", used: daily.writes.used, limit: Math.round(PAID_LIMITS.d1RowsWritten / 30), unit: "count", period: "day", estimate: true, note: "تقدير اليوم مقابل حصة يوم من الباقة (50 مليون ÷ 30)." }),
+    m({ key: "d1_size", label: "حجم قاعدة البيانات", used: has(cf?.d1_size_bytes) ? cf!.d1_size_bytes : size, limit: PAID_LIMITS.d1Bytes, unit: "bytes", period: "now", estimate: false, note: "المشمول 5 جيجا (قاعدة البيانات تقدر توصل 10 جيجا). ينظف تلقائيًا حسب مدة الاحتفاظ في الإعدادات." }),
+  ].filter((x): x is Meter => !!x) : [
     m({ key: "requests", label: "طلبات الخادم اليوم", used: has(cf?.requests_today) ? cf!.requests_today : daily.requests.used, limit: daily.requests.limit, unit: "count", period: "day", estimate: !has(cf?.requests_today), note: "كل رسالة من Meta، وكل ضغطة رابط، وكل فتح للتطبيق، وكل تشغيل للمهام. يتصفّر 03:00 بتوقيت السعودية." }),
     m({ key: "writes", label: "عمليات الكتابة في قاعدة البيانات اليوم", used: has(cf?.d1_rows_written_today) ? cf!.d1_rows_written_today : daily.writes.used, limit: daily.writes.limit, unit: "count", period: "day", estimate: !has(cf?.d1_rows_written_today), note: "صفوف مكتوبة في قاعدة البيانات. يتصفّر 03:00 بتوقيت السعودية." }),
     ...(has(cf?.d1_rows_read_today)
@@ -114,5 +143,5 @@ export async function platformUsage(db: D1Database, r2Enabled: boolean, now = Da
       m({ key: "r2_b", label: "عمليات قراءة الملفات هذا الشهر (R2)", used: has(cf?.r2_class_b_month) ? cf!.r2_class_b_month : (r2?.uploads ?? 0) * 3, limit: FREE_STORAGE.r2ClassB, unit: "count", period: "month", estimate: !has(cf?.r2_class_b_month), note: "قراءة Meta للملف وقت النشر ومعاينات العميل (تقدير: 3 لكل ملف)." }),
     );
   }
-  return { meters, generated_at: now, exact: !!cf && cf.errors.length === 0, cf_errors: cf?.errors ?? [] };
+  return { meters, generated_at: now, exact: !!cf && cf.errors.length === 0, cf_errors: cf?.errors ?? [], paid };
 }

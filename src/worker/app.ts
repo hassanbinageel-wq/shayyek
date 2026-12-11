@@ -66,7 +66,7 @@ import { handleInboundEmail, sendSupportReply, verifySvix } from "./services/inb
 import { deviceCount, fcmConfigured, pushToTenant, removeSubscription, saveSubscription, vapidPublicKey } from "./services/push";
 import { buildDailyReport, deleteOwnerMessage, detectChat, getNotifySettings, hasBotToken, isTelegramToken, notify, receiptUpdate, remindOwnerMessage, saveBotToken, sendOwnerMessage, sendTelegram } from "./services/notify";
 import { HUMAN_AGENT_WINDOW_MS, MESSAGING_WINDOW_MS } from "./engine/context";
-import { estimateUsage, platformUsage } from "./services/usage";
+import { cfPlan, estimateUsage, PAID_LIMITS, platformUsage } from "./services/usage";
 import { cloudflareUsage } from "./services/cfusage";
 import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook } from "./services/salla";
 import { bestTimes, postSales, weeklyReport } from "./services/growth";
@@ -1992,9 +1992,10 @@ export function createApp() {
   // Cloudflare free-plan usage (requests, database writes and size, R2 storage) for the owner.
   owner.get("/usage", async (c) => {
     const force = c.req.query("refresh") === "1" && (await rateLimit(c.env.DB, "cf_usage_refresh", 12, 3_600_000));
-    const [cf, domain] = await Promise.all([cloudflareUsage(c.env, Date.now(), force), domainInfo(c.env, Date.now(), force)]);
+    const plan = await cfPlan(c.env.DB);
+    const [cf, domain] = await Promise.all([cloudflareUsage(c.env, Date.now(), force, undefined, plan.cycleStart ?? undefined), domainInfo(c.env, Date.now(), force)]);
     const cfPaidSince = await getSetting<number | null>(c.env.DB, OWNER_TENANT, "cf_paid_since", null);
-    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cf_paid_since: cfPaidSince });
+    return c.json({ ...(await platformUsage(c.env.DB, !!c.env.MEDIA, Date.now(), cf, plan.paid)), cf_connected: !!c.env.CF_ANALYTICS_TOKEN && !!c.env.CF_ACCOUNT_ID, domain, cf_paid_since: cfPaidSince, cycle_end: plan.cycleEnd });
   });
   // Plan of one customer, set by hand (e.g. a payment received outside the codes).
   owner.post("/tenants/:tid/plan", async (c) => {
@@ -3880,7 +3881,13 @@ export function createApp() {
       getSetting<Record<string, unknown> | null>(c.env.DB, T(c), "recover_last", null),
       getSetting(c.env.DB, T(c), "auto_recover_comments", true),
     ]);
-    return c.json({ usage, recover_last, auto_recover });
+    // On Workers Paid there is no daily limit: the owner sees this billing cycle's requests (cached figures only).
+    let paid: { requests_month: number | null; limit: number } | null = null;
+    if (c.get("session").is_owner && (await cfPlan(c.env.DB)).paid) {
+      const cached = await getSetting<{ requests_month?: number } | null>(c.env.DB, OWNER_TENANT, "cf_usage_cache", null);
+      paid = { requests_month: cached?.requests_month ?? null, limit: PAID_LIMITS.requests };
+    }
+    return c.json({ usage: paid ? null : usage, paid, recover_last, auto_recover });
   });
   api.post("/recover", async (c) => {
     const blocked = await planBlock(c, "recover");

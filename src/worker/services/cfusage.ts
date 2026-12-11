@@ -12,6 +12,11 @@ export interface CfUsage {
   requests_today?: number;
   d1_rows_read_today?: number;
   d1_rows_written_today?: number;
+  /** Since the start of the current billing cycle (Workers Paid), or the calendar month. */
+  cycle_start?: number;
+  requests_month?: number;
+  d1_rows_read_month?: number;
+  d1_rows_written_month?: number;
   d1_size_bytes?: number;
   r2_class_a_month?: number;
   r2_class_b_month?: number;
@@ -36,17 +41,18 @@ async function gql(f: typeof fetch, env: Env, query: string, variables: Record<s
   return j?.data?.viewer?.accounts?.[0] ?? {};
 }
 
-export async function cloudflareUsage(env: Env, now = Date.now(), force = false, f: typeof fetch = (i, init) => fetch(i, init)): Promise<CfUsage | null> {
+export async function cloudflareUsage(env: Env, now = Date.now(), force = false, f: typeof fetch = (i, init) => fetch(i, init), cycleStart?: number): Promise<CfUsage | null> {
   if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) return null;
   const cached = await getSetting<CfUsage | null>(env.DB, OWNER_TENANT, "cf_usage_cache", null);
-  if (!force && cached && now - cached.at < 10 * 60_000) return cached;
+  if (!force && cached && now - cached.at < 10 * 60_000 && (cycleStart === undefined || cached.cycle_start === cycleStart)) return cached;
 
   const day = new Date(now).toISOString().slice(0, 10);
   const dayStart = `${day}T00:00:00Z`;
   const monthStart = `${day.slice(0, 7)}-01T00:00:00Z`;
   const nowIso = new Date(now).toISOString();
   const acct = env.CF_ACCOUNT_ID;
-  const out: CfUsage = { at: now, errors: [] };
+  const out: CfUsage = { at: now, errors: [], cycle_start: cycleStart };
+  const cycleIso = new Date(cycleStart ?? Date.parse(monthStart)).toISOString();
   const run = async (name: string, fn: () => Promise<void>) => {
     try {
       await fn();
@@ -55,6 +61,18 @@ export async function cloudflareUsage(env: Env, now = Date.now(), force = false,
     }
   };
   await Promise.all([
+    run("workers_month", async () => {
+      const a = await gql(f, env, `query($a: string!, $s: Time!, $e: Time!) { viewer { accounts(filter: { accountTag: $a }) {
+        workersInvocationsAdaptive(limit: 10000, filter: { datetime_geq: $s, datetime_lt: $e }) { sum { requests } } } } }`, { a: acct, s: cycleIso, e: nowIso });
+      out.requests_month = (a.workersInvocationsAdaptive ?? []).reduce((n: number, x: any) => n + (x.sum?.requests ?? 0), 0);
+    }),
+    run("d1_month", async () => {
+      const a = await gql(f, env, `query($a: string!, $s: Date!, $e: Date!) { viewer { accounts(filter: { accountTag: $a }) {
+        d1AnalyticsAdaptiveGroups(limit: 10000, filter: { date_geq: $s, date_leq: $e }) { sum { rowsRead rowsWritten } } } } }`, { a: acct, s: cycleIso.slice(0, 10), e: day });
+      const g = a.d1AnalyticsAdaptiveGroups ?? [];
+      out.d1_rows_read_month = g.reduce((n: number, x: any) => n + (x.sum?.rowsRead ?? 0), 0);
+      out.d1_rows_written_month = g.reduce((n: number, x: any) => n + (x.sum?.rowsWritten ?? 0), 0);
+    }),
     run("workers", async () => {
       const a = await gql(f, env, `query($a: string!, $s: Time!, $e: Time!) { viewer { accounts(filter: { accountTag: $a }) {
         workersInvocationsAdaptive(limit: 10000, filter: { datetime_geq: $s, datetime_lt: $e }) { sum { requests } } } } }`, { a: acct, s: dayStart, e: nowIso });

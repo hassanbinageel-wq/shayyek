@@ -21,12 +21,18 @@ export function UsagePage() {
     <div className="space-y-5">
       <PageHeader
         title="الاستهلاك"
-        subtitle="قرب الخدمة من حدود Cloudflare المجانية — لكل العملاء مع بعض."
+        subtitle={data?.paid ? "استهلاك الخدمة من باقة Cloudflare المدفوعة (Workers Paid) — لكل العملاء مع بعض." : "قرب الخدمة من حدود Cloudflare المجانية — لكل العملاء مع بعض."}
         actions={<button className="btn btn-ghost" onClick={() => (force ? reload() : setForce(1))} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button>}
       />
       {!data ? <Spinner /> : (
         <>
-          {worst >= 90 ? (
+          {data.paid ? (
+            worst >= 80 ? (
+              <Alert tone="warn">تجاوزت 80% مما تشمله الباقة في أحد البنود — الخدمة ما تتوقف، بس الزيادة تنحسب على البطاقة.</Alert>
+            ) : (
+              <Alert tone="good">كل شي داخل ما تشمله باقة Cloudflare المدفوعة.</Alert>
+            )
+          ) : worst >= 90 ? (
             <Alert tone="bad">وصلت لأكثر من 90% من أحد الحدود. فعّل خطة Workers Paid (5$ شهريًا) من لوحة Cloudflare قبل ما تتوقف الخدمة.</Alert>
           ) : worst >= 70 ? (
             <Alert tone="warn">تجاوزت 70% من أحد الحدود — راقبه، وفكّر في خطة Workers Paid (5$ شهريًا) إذا استمر.</Alert>
@@ -69,8 +75,18 @@ export function UsagePage() {
           <Card title="معلومات">
             <ul className="muted list-disc space-y-1.5 pr-5 text-sm">
               <li>«دقيق» = من Cloudflare نفسه أو من سجلات النظام المؤكدة. «تقديري» = محسوب من اللي سجّله النظام، وغالبًا أعلى شوي من الحقيقي.</li>
-              <li>الحدود اليومية تتصفّر 03:00 بتوقيت السعودية. إذا وصلت 100%، تتوقف الردود لين التصفير، وبعدها النظام يسترجع التعليقات الفائتة.</li>
-              <li>يوصلك تنبيه (تيليجرام) إذا تجاوز أي حد 70% للمساحة أو 80% للحدود اليومية — من الإعدادات › التنبيهات.</li>
+              {data.paid ? (
+                <>
+                  <li>الأرقام الشهرية من بداية شهر الاشتراك الحالي ({data.cycle_end ? `يتجدد ${fmtDate(data.cycle_end)}` : "حسب تاريخ الاشتراك"}). ما فيه حد يومي يوقف الخدمة.</li>
+                  <li>إذا تجاوزت ما تشمله الباقة، الخدمة تكمل عادي والزيادة تنحسب على البطاقة. يوصلك تنبيه عند 80%.</li>
+                  <li>إذا ما تجدد الاشتراك، يرجع Cloudflare للخطة المجانية وحدودها اليومية.</li>
+                </>
+              ) : (
+                <>
+                  <li>الحدود اليومية تتصفّر 03:00 بتوقيت السعودية. إذا وصلت 100%، تتوقف الردود لين التصفير، وبعدها النظام يسترجع التعليقات الفائتة.</li>
+                  <li>يوصلك تنبيه (تيليجرام) إذا تجاوز أي حد 70% للمساحة أو 80% للحدود اليومية — من الإعدادات › التنبيهات.</li>
+                </>
+              )}
               <li>آخر تحديث: {fmtTime(data.generated_at)}</li>
             </ul>
           </Card>
@@ -80,13 +96,13 @@ export function UsagePage() {
   );
 }
 
-/** A bar of the time left in a period: full at the start, empty at the end. */
-function TimeLeftBar({ from, to, left }: { from: number; to: number; left: number }) {
-  const pct = Math.max(0, Math.min(100, ((to - Date.now()) / Math.max(1, to - from)) * 100));
-  const bg = left <= 7 ? "bg-red-500" : left <= 30 ? "bg-amber-500" : "bg-emerald-500";
+/** A bar of the time used in a period (like the messages bar): empty at the start, full when it ends. */
+function TimeLeftBar({ from, to, left, warn = 30, danger = 7 }: { from: number; to: number; left: number; warn?: number; danger?: number }) {
+  const pct = Math.max(0, Math.min(100, ((Date.now() - from) / Math.max(1, to - from)) * 100));
+  const bg = left <= danger ? "bg-red-500" : left <= warn ? "bg-amber-500" : "bg-emerald-500";
   return (
     <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-[var(--border)]" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`h-full rounded-full ${bg}`} style={{ width: `${Math.max(pct, left > 0 ? 1 : 0)}%` }} />
+      <div className={`h-full rounded-full ${bg}`} style={{ width: `${Math.max(pct, 1)}%` }} />
     </div>
   );
 }
@@ -106,7 +122,7 @@ function CloudflarePlanCard({ since, onSaved }: { since: number | null; onSaved:
     to = new Date(s.getFullYear(), s.getMonth() + n + 1, s.getDate()).getTime();
   }
   const left = since ? Math.max(0, Math.ceil((to - Date.now()) / 86_400_000)) : null;
-  const tone = left === null ? "" : left <= 3 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  const tone = left === null ? "" : left <= 1 ? "text-red-600 dark:text-red-400" : left <= 3 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
   const save = async (v: number | null) => {
     try {
       await api("/api/owner/settings", { method: "PUT", body: { cf_paid_since: v } });
@@ -130,7 +146,7 @@ function CloudflarePlanCard({ since, onSaved }: { since: number | null; onSaved:
           </div>
         ) : null}
       </div>
-      {since && left !== null && <TimeLeftBar from={from} to={to} left={left} />}
+      {since && left !== null && <TimeLeftBar from={from} to={to} left={left} warn={3} danger={1} />}
       {edit || !since ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input type="date" className="input !w-auto" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ بداية الاشتراك" />

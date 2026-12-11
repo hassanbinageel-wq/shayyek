@@ -261,7 +261,7 @@ export function App() {
   useEffect(() => setMenuOpen(false), [route]);
   const [flash, setFlash] = useState(false);
   const usageAt = useRef<{ at: number; req: any }>({ at: 0, req: null });
-  const [shell, setShell] = useState<{ account?: any; unread: number; usagePct?: number; usageUsed?: number; cycle?: { used: number; limit: number | null; extra: number; expires_at?: number | null } | null }>({ unread: 0 });
+  const [shell, setShell] = useState<{ account?: any; unread: number; usagePct?: number; usageUsed?: number; usagePaid?: boolean; cycle?: { used: number; limit: number | null; extra: number; expires_at?: number | null } | null }>({ unread: 0 });
   useEffect(() => {
     if (auth !== "in") return;
     let alive = true;
@@ -271,10 +271,15 @@ export function App() {
         api<{ unread: number }>("/api/inbox-unread").then((r) => r.unread).catch(() => 0),
         // The usage bar changes slowly: asked at most every 10 minutes (its counts read many rows).
         isOwner && Date.now() - usageAt.current.at > 600_000
-          ? api<any>("/api/usage").then((r) => { usageAt.current = { at: Date.now(), req: r.usage?.requests }; return r.usage?.requests; }).catch(() => null)
+          ? api<any>("/api/usage").then((r) => {
+              // Workers Paid: this billing cycle's requests against the plan; free plan: today's estimate.
+              const req = r.paid ? (r.paid.requests_month == null ? null : { used: r.paid.requests_month, limit: r.paid.limit, pct: (r.paid.requests_month / r.paid.limit) * 100, paid: true }) : r.usage?.requests;
+              usageAt.current = { at: Date.now(), req };
+              return req;
+            }).catch(() => null)
           : Promise.resolve(isOwner ? usageAt.current.req : null),
         isOwner ? Promise.resolve(null) : api<any>("/api/cycle").catch(() => null),
-      ]).then(([account, unread, req, cycle]) => alive && setShell({ account, unread, usagePct: req?.pct, usageUsed: req?.used, cycle: cycle?.used == null ? null : cycle }));
+      ]).then(([account, unread, req, cycle]) => alive && setShell({ account, unread, usagePct: req?.pct, usageUsed: req?.used, usagePaid: !!req?.paid, cycle: cycle?.used == null ? null : cycle }));
     };
     load();
     // Kept current: on every page change, when the app comes back to the screen, when a page saw newer usage
@@ -432,8 +437,8 @@ export function App() {
         </nav>
         {shell.usagePct != null && (
           <Link to="/" className="mt-3 block rounded-2xl border border-[var(--border)] p-3" >
-            <b className="block text-xs">استهلاك اليوم</b>
-            <span className="muted text-[11px]">{(shell.usageUsed ?? 0).toLocaleString("en-US")} من 100,000 طلب · مجاني</span>
+            <b className="block text-xs">{shell.usagePaid ? "استهلاك الشهر" : "استهلاك اليوم"}</b>
+            <span className="muted text-[11px]">{(shell.usageUsed ?? 0).toLocaleString("en-US")} من {shell.usagePaid ? "10,000,000" : "100,000"} طلب · {shell.usagePaid ? "مدفوع" : "مجاني"}</span>
             <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]"><span className="grad block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, shell.usagePct))}%` }} /></span>
           </Link>
         )}
