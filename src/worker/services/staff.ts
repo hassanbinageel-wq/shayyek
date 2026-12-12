@@ -17,6 +17,7 @@ const RULES: Rule[] = [
   { re: /^\/(dashboard|account|settings|subscription|usage|promos|topups|cycle)$/, perms: "any", read: true },
   { re: /^\/offers\/\d+\/click$/, perms: "any" },
 
+  { re: /^\/fb-inbox\/\d+(\/(label|send))?$/, perms: ["inbox"] },
   { re: /^\/(inbox|inbox-labels|inbox-label-names|inbox-unread|saved-replies|dm-menu)(\/.*)?$/, perms: ["inbox"] },
   { re: /^\/(campaigns|templates)(\/.*)?$/, perms: ["campaigns"] },
   { re: /^\/campaigns(\/.*)?$/, perms: ["analytics"], read: true },

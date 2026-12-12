@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { askConfirm } from "./Confirm";
 import { Field, Modal, fmtTime, toast, useAsync } from "./ui";
 
-type Rule = { id: number; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null };
+type Kind = "comment" | "message" | "welcome";
+type Rule = { id: number; kind: Kind; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null };
 type Reply = { id: number; rule_name: string | null; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number };
-const EMPTY: Omit<Rule, "id"> = { name: "", status: "active", match_all: false, keywords: [], public_reply_text: "", dm_text: "", dm_url: "" };
+const EMPTY: Omit<Rule, "id"> = { kind: "comment", name: "", status: "active", match_all: false, keywords: [], public_reply_text: "", dm_text: "", dm_url: "" };
 
 const STATUS: Record<string, [string, string]> = {
   sent: ["✓", "text-emerald-600 dark:text-emerald-400"],
@@ -15,7 +16,15 @@ const STATUS: Record<string, [string, string]> = {
 const REASON: Record<string, string> = { cooldown: "نفس الشخص خلال 24 ساعة", quota: "خلصت رسائل الباقة", no_token: "الصفحة تحتاج إعادة ربط" };
 
 /** Automatic replies to Facebook Page comments (shown once a page is connected and the plan includes Facebook). */
-export function FacebookRules() {
+const KINDS: Array<[Kind, string, string]> = [
+  ["comment", "تعليقات الصفحة", "💬"],
+  ["message", "رسائل ماسنجر", "✉️"],
+  ["welcome", "رسالة ترحيب", "👋"],
+];
+const KIND_LABEL = Object.fromEntries(KINDS.map(([k, l, i]) => [k, `${i} ${l}`])) as Record<Kind, string>;
+
+/** `newSignal` changes when «أتمتة جديدة» → فيسبوك is picked: the form opens. */
+export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
   const fb = useAsync(() => api<any>("/api/facebook"), []);
   const show = !!fb.data?.allowed && !!fb.data?.page;
   const { data, reload } = useAsync(() => (show ? api<{ rules: Rule[]; replies: Reply[]; max: number }>("/api/facebook/rules") : Promise.resolve(null)), [show]);
@@ -23,7 +32,14 @@ export function FacebookRules() {
   const [kw, setKw] = useState("");
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState(false);
+  useEffect(() => {
+    if (newSignal > 0) {
+      setKw("");
+      setEdit({ ...EMPTY });
+    }
+  }, [newSignal]);
   if (!show || !data) return null;
+  const hasWelcome = data.rules.some((r) => r.kind === "welcome");
 
   const save = async () => {
     if (!edit) return;
@@ -66,8 +82,8 @@ export function FacebookRules() {
       <header className="flex flex-wrap items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#1877f2] font-[Arial] text-2xl font-black text-white" aria-hidden>f</span>
         <div className="min-w-0 flex-1">
-          <div className="font-display font-extrabold">ردود تعليقات فيسبوك</div>
-          <div className="muted truncate text-xs">صفحة «{fb.data.page.name ?? "فيسبوك"}» — رد تحت التعليق ورسالة خاصة في ماسنجر</div>
+          <div className="font-display font-extrabold">أتمتة فيسبوك</div>
+          <div className="muted truncate text-xs">صفحة «{fb.data.page.name ?? "فيسبوك"}» — تعليقات الصفحة ورسائل ماسنجر</div>
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
           {data.replies.length > 0 && <button className="btn btn-ghost min-h-10 flex-1 text-sm sm:flex-none" onClick={() => setLog(true)}>آخر الردود</button>}
@@ -75,18 +91,19 @@ export function FacebookRules() {
         </div>
       </header>
       {data.rules.length === 0 ? (
-        <p className="muted mt-3 text-sm">ما عندك ردود تلقائية على فيسبوك. أضف كلمة مثل «السعر» وشيّك يرد على كل من يكتبها في تعليق.</p>
+        <p className="muted mt-3 text-sm">ما عندك ردود تلقائية على فيسبوك. أضف كلمة مثل «السعر» وشيّك يرد على كل من يكتبها في تعليق أو رسالة، أو رسالة ترحيب لكل من يراسل صفحتك أول مرة.</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {data.rules.map((r) => (
             <li key={r.id} className="surface-2 flex flex-wrap items-center gap-2 rounded-xl p-2.5">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
                 <div className="flex items-center gap-2 text-sm font-bold">
-                  {r.name}
+                  <span className="truncate">{r.name}</span>
+                  <span className="chip surface-2 shrink-0 text-[10px]">{KIND_LABEL[r.kind] ?? KIND_LABEL.comment}</span>
                   <span className={`chip text-[10px] ${r.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{r.status === "active" ? "نشط" : "متوقف"}</span>
                 </div>
                 <div className="muted truncate text-xs">
-                  {r.match_all ? "كل التعليقات" : r.keywords.map((k) => `«${k}»`).join(" · ")} ← {[r.dm_text && "رسالة خاصة", r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
+                  {r.kind === "welcome" ? "أول رسالة من أي شخص" : r.match_all ? (r.kind === "message" ? "كل الرسائل" : "كل التعليقات") : r.keywords.map((k) => `«${k}»`).join(" · ")} ← {[r.dm_text && (r.kind === "comment" ? "رسالة خاصة" : "رد في ماسنجر"), r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
                 </div>
               </div>
               <button className="btn btn-ghost min-h-9 text-xs" onClick={() => toggle(r)}>{r.status === "active" ? "إيقاف" : "تشغيل"}</button>
@@ -97,20 +114,31 @@ export function FacebookRules() {
         </ul>
       )}
 
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "تعديل رد فيسبوك" : "رد تلقائي جديد على فيسبوك"}>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "تعديل أتمتة فيسبوك" : "أتمتة فيسبوك جديدة"}>
         {edit && (
           <div className="space-y-3">
+            <Field label="نوع الرد">
+              <div className="seg flex-wrap" role="group">
+                {KINDS.map(([k, l, i]) => (
+                  <button key={k} type="button" disabled={k === "welcome" && hasWelcome && edit.kind !== "welcome"} className={edit.kind === k ? "on" : ""} onClick={() => setEdit({ ...edit, kind: k, name: edit.name || (k === "welcome" ? "رسالة ترحيب" : "") })}>{i} {l}</button>
+                ))}
+              </div>
+            </Field>
             <Field label="الاسم">
               <input className="input" maxLength={60} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="مثال: السعر" />
             </Field>
+            {edit.kind === "welcome" ? (
+              <p className="surface-2 rounded-xl p-2.5 text-xs leading-relaxed">👋 توصل لكل شخص يراسل صفحتك في ماسنجر <b>أول مرة</b> — مرة وحدة بس لكل شخص. لو رسالته فيها كلمة من ردود ماسنجر، ياخذ ذاك الرد بدلها.</p>
+            ) : (
             <Field label="متى يرد؟">
               <div className="seg" role="group">
-                <button type="button" className={!edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: false })}>تعليق فيه كلمة</button>
-                <button type="button" className={edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: true })}>كل التعليقات</button>
+                <button type="button" className={!edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: false })}>{edit.kind === "message" ? "رسالة فيها كلمة" : "تعليق فيه كلمة"}</button>
+                <button type="button" className={edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: true })}>{edit.kind === "message" ? "كل الرسائل" : "كل التعليقات"}</button>
               </div>
             </Field>
-            {!edit.match_all && (
-              <Field label="الكلمات" hint="افصل بينها بفاصلة. يرد إذا التعليق فيه أي كلمة منها.">
+            )}
+            {edit.kind !== "welcome" && !edit.match_all && (
+              <Field label="الكلمات" hint={`افصل بينها بفاصلة. يرد إذا ${edit.kind === "message" ? "الرسالة" : "التعليق"} فيه أي كلمة منها.`}>
                 <div className="flex flex-wrap gap-1.5">
                   {edit.keywords.map((k) => (
                     <button key={k} type="button" className="chip surface-2" onClick={() => setEdit({ ...edit, keywords: edit.keywords.filter((x) => x !== k) })}>{k} ✕</button>
@@ -119,16 +147,18 @@ export function FacebookRules() {
                 <input className="input mt-1.5" value={kw} onChange={(e) => setKw(e.target.value)} placeholder="السعر، بكم، تفاصيل" />
               </Field>
             )}
-            <Field label="رسالة خاصة في ماسنجر" hint="توصل للشخص في الخاص مرة وحدة لكل تعليق.">
+            <Field label={edit.kind === "comment" ? "رسالة خاصة في ماسنجر" : "الرد في ماسنجر"} hint={edit.kind === "comment" ? "توصل للشخص في الخاص مرة وحدة لكل تعليق." : undefined}>
               <textarea className="input min-h-20" maxLength={1000} value={edit.dm_text ?? ""} onChange={(e) => setEdit({ ...edit, dm_text: e.target.value })} placeholder="هلا! هذي التفاصيل…" />
             </Field>
             <Field label="رابط مع الرسالة (اختياري)">
               <input className="input" dir="ltr" maxLength={300} value={edit.dm_url ?? ""} onChange={(e) => setEdit({ ...edit, dm_url: e.target.value })} placeholder="https://" />
             </Field>
-            <Field label="رد تحت التعليق (اختياري)" hint="يظهر للكل تحت تعليق الشخص.">
-              <input className="input" maxLength={500} value={edit.public_reply_text ?? ""} onChange={(e) => setEdit({ ...edit, public_reply_text: e.target.value })} placeholder="أرسلنا لك التفاصيل في الخاص 👋" />
-            </Field>
-            <p className="muted text-xs">كل شخص ياخذ رد واحد من هذا الرد التلقائي كل 24 ساعة. الرسائل تنحسب من رصيد باقتك.</p>
+            {edit.kind === "comment" && (
+              <Field label="رد تحت التعليق (اختياري)" hint="يظهر للكل تحت تعليق الشخص.">
+                <input className="input" maxLength={500} value={edit.public_reply_text ?? ""} onChange={(e) => setEdit({ ...edit, public_reply_text: e.target.value })} placeholder="أرسلنا لك التفاصيل في الخاص 👋" />
+              </Field>
+            )}
+            <p className="muted text-xs">{edit.kind === "welcome" ? "مرة وحدة لكل شخص." : "كل شخص ياخذ رد واحد من هذا الرد التلقائي كل 24 ساعة."} الرسائل تنحسب من رصيد باقتك.</p>
             <button className="btn btn-primary w-full !bg-[#1877f2] !bg-none" disabled={busy} onClick={save}>حفظ</button>
           </div>
         )}

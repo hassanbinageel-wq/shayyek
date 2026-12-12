@@ -25,6 +25,7 @@ export interface FbRule {
   public_reply_text: string | null;
   dm_text: string | null;
   dm_url: string | null;
+  kind?: "comment" | "message" | "welcome";
 }
 
 /** A new comment from a page webhook (only what the reply needs; the comment text is not stored). */
@@ -83,6 +84,21 @@ async function post(f: Fetch, url: string, token: string, body: unknown): Promis
   }
 }
 
+/** May this customer's Facebook automation send right now? (plan, owner's switch, paused automation) */
+export async function fbAutomationGate(db: D1Database, tenantId: number, now = Date.now()): Promise<{ ent: Awaited<ReturnType<typeof getEntitlement>> } | { reason: string }> {
+  const ent = await getEntitlement(db, tenantId, now);
+  if (!ent.active || !ent.limits.facebook) return { reason: "plan" };
+  // Until the owner opens Facebook to customers, only the owner's page replies.
+  if (!ent.owner && tenantId !== OWNER_TENANT && (await getSetting<boolean>(db, OWNER_TENANT, "facebook_customers", false)) !== true) return { reason: "not_open" };
+  if (!(await getSetting(db, tenantId, "automation_enabled", true))) return { reason: "automation_paused" };
+  return { ent };
+}
+
+/** Room for one more message this cycle (null limit = unlimited). */
+export async function fbRoom(db: D1Database, tenantId: number, limit: number | null | undefined, now = Date.now()): Promise<boolean> {
+  return limit === null || limit === undefined || (await monthlyMessages(db, tenantId, now)) < limit;
+}
+
 export type FbReplyOutcome = { status: "replied" | "ignored"; reason: string };
 
 /** Handle one new comment: find the page's customer, check they may use it, match a rule, reply, count the messages. */
@@ -96,13 +112,11 @@ export async function replyToComment(env: Env, c: FbComment, f: Fetch = (i, init
   if (!page) return { status: "ignored", reason: "unknown_page" };
   const tenantId = page.tenant_id;
   if (page.tenant_status !== "active") return { status: "ignored", reason: "customer_suspended" };
-  const ent = await getEntitlement(db, tenantId, now);
-  if (!ent.active || !ent.limits.facebook) return { status: "ignored", reason: "plan" };
-  // Until the owner opens Facebook to customers, only the owner's page replies.
-  if (!ent.owner && tenantId !== OWNER_TENANT && (await getSetting<boolean>(db, OWNER_TENANT, "facebook_customers", false)) !== true) return { status: "ignored", reason: "not_open" };
-  if (!(await getSetting(db, tenantId, "automation_enabled", true))) return { status: "ignored", reason: "automation_paused" };
+  const gate = await fbAutomationGate(db, tenantId, now);
+  if ("reason" in gate) return { status: "ignored", reason: gate.reason };
+  const ent = gate.ent;
 
-  const rules = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? AND status = 'active' ORDER BY id", tenantId);
+  const rules = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? AND status = 'active' AND kind = 'comment' ORDER BY id", tenantId);
   const hit = matchRule(rules, c.message);
   if (!hit) return { status: "ignored", reason: "no_rule_match" };
   const { rule, keyword } = hit;

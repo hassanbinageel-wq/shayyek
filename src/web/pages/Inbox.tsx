@@ -34,7 +34,18 @@ function left(ms: number): string {
   return h > 0 ? `${h} ساعة و${m} دقيقة` : `${m} دقيقة`;
 }
 
-function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void; onBack: () => void; custom: string[] }) {
+/** A small Facebook / Instagram mark on an avatar. */
+function PlatformDot({ platform }: { platform?: string }) {
+  if (platform !== "facebook") return null;
+  return <span className="absolute -bottom-0.5 -left-0.5 grid size-4 place-items-center rounded-full bg-[#1877f2] font-[Arial] text-[10px] font-black text-white ring-2 ring-[var(--surface)]" title="ماسنجر">f</span>;
+}
+/** Conversation key in the list: "ig:<id>" (Instagram) or "fb:<id>" (Messenger). */
+const keyOf = (c: { id: number; platform?: string }) => `${c.platform === "facebook" ? "fb" : "ig"}:${c.id}`;
+const pathOf = (key: string) => (key.startsWith("fb:") ? `/api/fb-inbox/${key.slice(3)}` : `/api/inbox/${key.slice(3)}`);
+
+function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () => void; onBack: () => void; custom: string[] }) {
+  const fb = key.startsWith("fb:");
+  const path = pathOf(key);
   const [data, setData] = useState<any>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,14 +58,14 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text]);
-  const load = () => api(`/api/inbox/${id}`).then(setData).catch((e) => toast(e.message, "bad"));
+  const load = () => api(path).then(setData).catch((e) => toast(e.message, "bad"));
   useEffect(() => {
     setData(null);
     load();
     const t = setInterval(load, 15_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [key]);
   // Scroll only the conversation box (never the page) to the newest message.
   useEffect(() => {
     const el = boxRef.current;
@@ -65,7 +76,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
     if (!text.trim()) return;
     setBusy(true);
     try {
-      await api(`/api/inbox/${id}/send`, { body: { text } });
+      await api(`${path}/send`, { body: { text } });
       setText("");
       await load();
       onSent();
@@ -86,18 +97,20 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
         <button type="button" className="btn btn-ghost h-10 w-10 shrink-0 p-0 lg:hidden" aria-label="رجوع للمحادثات" onClick={onBack}>
           <Icon name="arrowL" size={18} className="rotate-180" />
         </button>
-        <UserAvatar url={p.profile_pic_url} name={p.username} size={40} />
+        <span className="relative shrink-0"><UserAvatar url={p.profile_pic_url} name={p.username} size={40} /><PlatformDot platform={fb ? "facebook" : "instagram"} /></span>
         <div className="min-w-0 flex-1">
-          {p.username ? (
+          {fb ? (
+            <span className="block truncate font-bold">{p.username ?? "شخص من ماسنجر"}</span>
+          ) : p.username ? (
             <a href={`https://www.instagram.com/${p.username}`} target="_blank" rel="noreferrer" className="block truncate font-bold hover:underline" dir="ltr" style={{ textAlign: "right" }}>@{p.username}</a>
           ) : (
             <span className="muted font-bold">حساب غير معروف</span>
           )}
           <div className="muted truncate text-xs">
-            {data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون أتمتة"}
+            {fb ? "ماسنجر · صفحة فيسبوك" : data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون أتمتة"}
           </div>
         </div>
-        {p.username && (
+        {!fb && p.username && (
           <a href={`https://www.instagram.com/${p.username}`} target="_blank" rel="noreferrer" className="btn btn-ghost h-10 shrink-0 px-2.5 text-xs" aria-label="فتح المحادثة في إنستقرام">
             <Icon name="instagram" size={17} /><span className="hidden sm:inline">إنستقرام</span>
           </a>
@@ -122,7 +135,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
               v = (await askText({ title: "تصنيف جديد", label: "اكتب اسم التصنيف (مثل: عميل مهم، بانتظار الدفع)", confirmLabel: "حفظ" }))?.trim().slice(0, 24) || null;
               if (!v) return;
             }
-            await api(`/api/inbox/${id}/label`, { method: "PUT", body: { label: v } }).catch((err) => toast(err.message, "bad"));
+            await api(`${path}/label`, { method: "PUT", body: { label: v } }).catch((err) => toast(err.message, "bad"));
             await load();
             onSent();
           }}
@@ -137,7 +150,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
         {data.messages.map((m: any) => (
           <div key={m.id} className={`flex ${m.direction === "in" ? "justify-start" : "justify-end"}`}>
             <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[15px] leading-relaxed shadow-sm sm:max-w-[78%] sm:px-3.5 sm:py-2.5 sm:text-sm ${m.direction === "in" ? "rounded-br-md border border-[var(--border)] bg-[var(--surface)]" : "rounded-bl-md bg-gradient-to-br from-violet-600 to-indigo-500 text-white"}`}>
-              {m.direction === "out" && SOURCE[m.source] && <div className="mb-0.5 text-[10.5px] opacity-75">{SOURCE[m.source]}{m.sent_by ? ` · ${m.sent_by}` : ""}</div>}
+              {m.direction === "out" && SOURCE[m.source] && <div className="mb-0.5 text-[10.5px] opacity-75">{fb && m.source === "app" ? "📱 من فيسبوك" : SOURCE[m.source]}{m.sent_by ? ` · ${m.sent_by}` : ""}</div>}
               <div className="whitespace-pre-wrap break-words">{m.text || <span className="opacity-60">(مرفق أو رسالة بدون نص)</span>}</div>
               <div className={`mt-1 text-[10.5px] ${m.direction === "in" ? "muted" : "opacity-75"}`}>{fmtTime(m.created_at)}</div>
             </div>
@@ -173,7 +186,7 @@ function Thread({ id, onSent, onBack, custom }: { id: number; onSent: () => void
           {!agent && <div className="muted mt-1.5 text-[11px]">يُرسل من حسابك · تقدر ترد خلال {left(remaining)} (24 ساعة من آخر رسالة منه).</div>}
         </div>
       ) : (
-        <div className="pt-3"><Alert tone="info">مرّت 24 ساعة على آخر رسالة من هذا الشخص، وإنستقرام ما يسمح بالرد لين يراسلك مرة ثانية.</Alert></div>
+        <div className="pt-3"><Alert tone="info">مرّت 24 ساعة على آخر رسالة من هذا الشخص، و{fb ? "ماسنجر" : "إنستقرام"} ما يسمح بالرد لين يراسلك مرة ثانية.</Alert></div>
       )}
     </div>
   );
@@ -211,8 +224,14 @@ function InboxTabs({ view, setView }: { view: "chats" | "menu"; setView: (v: "ch
 function Chats({ tabs }: { tabs: React.ReactNode }) {
   const [list, setList] = useState<any[] | null>(null);
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [label, setLabel] = useState("");
+  const [platform, setPlatform] = useState("");
+  // The platform filter shows once a Facebook page is connected.
+  const [hasFb, setHasFb] = useState(false);
+  useEffect(() => {
+    api<any>("/api/facebook").then((r) => setHasFb(!!r?.page)).catch(() => undefined);
+  }, []);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [editNames, setEditNames] = useState<Record<string, string> | null>(null);
@@ -230,7 +249,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
       lastCounts.current = Date.now();
       api<Array<{ label: string | null; n: number }>>("/api/inbox-labels").then((r) => setCounts(Object.fromEntries(r.map((x) => [x.label ?? "none", x.n])))).catch(() => undefined);
     }
-    return api<any[]>(`/api/inbox?q=${encodeURIComponent(q)}&label=${encodeURIComponent(label)}`).then(setList).catch((e) => toast(e.message, "bad"));
+    return api<any[]>(`/api/inbox?q=${encodeURIComponent(q)}&label=${encodeURIComponent(label)}&platform=${platform}`).then(setList).catch((e) => toast(e.message, "bad"));
   };
   const saveNames = async () => {
     if (!editNames) return;
@@ -262,7 +281,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
     const t = setInterval(() => load(), 20_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, label]);
+  }, [q, label, platform]);
 
   return (
     <div className="space-y-4">
@@ -277,6 +296,13 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
             <input className="input min-w-0 flex-1" placeholder="بحث باسم الحساب…" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn btn-ghost shrink-0 px-3" title="تعديل أسماء التصنيفات" aria-label="تعديل أسماء التصنيفات" onClick={() => setEditNames({ ...names })}>✏️</button>
           </div>
+          {(hasFb || list?.some((c) => c.platform === "facebook")) && (
+            <div className="seg mb-2 shrink-0" role="group" aria-label="تصفية حسب المنصة">
+              {[["", "الكل"], ["instagram", "إنستقرام"], ["facebook", "ماسنجر"]].map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={platform === k} className={platform === k ? "on" : ""} onClick={() => setPlatform(k)}>{t}</button>
+              ))}
+            </div>
+          )}
           <div className="mb-2 flex shrink-0 flex-wrap gap-1.5 pb-1" role="group" aria-label="تصفية حسب التصنيف">
             {[["", "الكل", ""], ...Object.entries(LABELS).map(([k, l]) => [k, l.text, l.icon]), ...custom.map((c) => [c, c, "🏷️"]), ["none", "بدون تصنيف", "🏷️"]].map(([k, t, ic]) => (
               <button key={k} type="button" aria-pressed={label === k} onClick={() => setLabel(k)} className={`chip shrink-0 ${label === k ? "grad text-white" : "surface-2"}`}>
@@ -308,11 +334,15 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
           ) : (
             <div className="-mx-1 min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain px-1">
               {list.map((c) => (
-                <button key={c.id} onClick={() => setOpen(c.id)} className={`flex w-full items-start gap-2.5 rounded-xl px-2 py-2.5 text-right transition hover:bg-[var(--surface-2)] ${open === c.id ? "bg-violet-500/10 shadow-[inset_-3px_0_0_#7c3aed]" : ""}`}>
-                  <UserAvatar url={c.profile_pic_url} name={c.username} size={40} />
+                <button key={keyOf(c)} onClick={() => setOpen(keyOf(c))} className={`flex w-full items-start gap-2.5 rounded-xl px-2 py-2.5 text-right transition hover:bg-[var(--surface-2)] ${open === keyOf(c) ? "bg-violet-500/10 shadow-[inset_-3px_0_0_#7c3aed]" : ""}`}>
+                  <span className="relative shrink-0"><UserAvatar url={c.profile_pic_url} name={c.username} size={40} /><PlatformDot platform={c.platform} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 truncate font-bold" dir="ltr">{c.username ? `@${c.username}` : "حساب غير معروف"}</span>
+                      {c.platform === "facebook" ? (
+                        <span className="min-w-0 truncate font-bold">{c.username ?? "شخص من ماسنجر"}</span>
+                      ) : (
+                        <span className="min-w-0 truncate font-bold" dir="ltr">{c.username ? `@${c.username}` : "حساب غير معروف"}</span>
+                      )}
                       {c.unread > 0 && <span className="rounded-full bg-pink-600 px-1.5 text-[11px] text-white">{c.unread}</span>}
                       <span className="muted mr-auto shrink-0 text-[11px]">{fmtTime(c.last_message_at)}</span>
                     </div>
@@ -335,7 +365,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
           {open === null ? (
             <p className="muted py-10 text-center text-sm">اختر محادثة من القائمة.</p>
           ) : (
-            <Thread id={open} onSent={() => load(true)} onBack={() => setOpen(null)} custom={custom} />
+            <Thread key={open} id={open} onSent={() => load(true)} onBack={() => setOpen(null)} custom={custom} />
           )}
         </div>
       </div>

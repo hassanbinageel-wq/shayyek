@@ -128,6 +128,8 @@ export function makeCtx(meta: MockMeta, clock?: { t: number }): EngineContext {
 }
 
 const TABLES = [
+  "fb_messages",
+  "fb_participants",
   "facebook_replies",
   "facebook_rules",
   "facebook_events",

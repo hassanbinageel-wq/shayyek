@@ -1,5 +1,5 @@
 import { checkKeys } from "./services/keycheck";
-import { choosePage, disconnectPage, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
+import { choosePage, disconnectPage, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -79,6 +79,7 @@ import { duplicateIgFlags, freePlanRefusal, networkRefusal, recordFreeStart } fr
 import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
+import { handleMessages, messagesOf, MESSENGER_WINDOW_MS, recordFbMessage, sendMessenger } from "./services/messenger";
 import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, type FbRule } from "./services/fbreplies";
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
@@ -461,6 +462,8 @@ export function createApp() {
     // Automatic comment replies run after the 200 (Meta wants a fast answer); each comment is claimed once.
     const comments = commentsOf(body);
     if (comments.length) c.executionCtx.waitUntil(replyToComments(c.env, comments));
+    const msgs = messagesOf(body);
+    if (msgs.length) c.executionCtx.waitUntil(handleMessages(c.env, msgs));
     return c.text("ok", 200);
   });
   app.get("/oauth/facebook/callback", async (c) => {
@@ -1027,6 +1030,7 @@ export function createApp() {
     support: "SELECT 1 FROM support_threads WHERE id = ? AND tenant_id = ?",
     undo: "SELECT 1 FROM undo_ops WHERE id = ? AND tenant_id = ?",
     inbox: `SELECT 1 FROM participants WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
+    "fb-inbox": "SELECT 1 FROM fb_participants WHERE id = ? AND tenant_id = ?",
     flows: `SELECT 1 FROM conversation_flows WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
     jobs: `SELECT 1 FROM action_jobs WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
   };
@@ -2851,6 +2855,7 @@ export function createApp() {
   const fbRuleSchema = z
     .object({
       name: z.string().trim().min(1).max(60),
+      kind: z.enum(["comment", "message", "welcome"]).default("comment"),
       status: z.enum(["active", "paused"]).default("active"),
       match_all: z.boolean().default(false),
       keywords: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
@@ -2858,13 +2863,13 @@ export function createApp() {
       dm_text: z.string().trim().max(1000).nullable().optional(),
       dm_url: z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://").nullable().optional(),
     })
-    .refine((d) => d.match_all || d.keywords.length > 0, { message: "أضف كلمة واحدة على الأقل، أو اختر «كل التعليقات»" })
-    .refine((d) => !!d.public_reply_text || !!d.dm_text, { message: "اكتب ردًا على التعليق أو رسالة خاصة على الأقل" });
+    .refine((d) => d.kind === "welcome" || d.match_all || d.keywords.length > 0, { message: "أضف كلمة واحدة على الأقل، أو اختر «الكل»" })
+    .refine((d) => !!d.dm_text || (d.kind === "comment" && !!d.public_reply_text), { message: "اكتب نص الرد" });
   const fbRulesGate = async (c: C) => {
     if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
     return planBlock(c, "facebook");
   };
-  const fbRuleOut = (r: FbRule) => ({ id: r.id, name: r.name, status: r.status, match_all: r.match_all === 1, keywords: ruleKeywords(r), public_reply_text: r.public_reply_text, dm_text: r.dm_text, dm_url: r.dm_url });
+  const fbRuleOut = (r: FbRule) => ({ id: r.id, kind: r.kind ?? "comment", name: r.name, status: r.status, match_all: r.match_all === 1, keywords: ruleKeywords(r), public_reply_text: r.public_reply_text, dm_text: r.dm_text, dm_url: r.dm_url });
   api.get("/facebook/rules", async (c) => {
     const blocked = await fbRulesGate(c);
     if (blocked) return blocked;
@@ -2883,15 +2888,21 @@ export function createApp() {
     if (!p.ok) return p.res;
     const d = p.data;
     const now = Date.now();
-    const vals = [d.name, d.status, d.match_all ? 1 : 0, JSON.stringify([...new Set(d.keywords)]), d.public_reply_text || null, d.dm_text || null, d.dm_url || null, now];
+    // A welcome message answers anyone, has no public reply; a Messenger keyword reply has no public reply either.
+    const welcome = d.kind === "welcome";
+    const vals = [d.name, d.kind, d.status, welcome ? 0 : d.match_all ? 1 : 0, JSON.stringify(welcome ? [] : [...new Set(d.keywords)]), d.kind === "comment" ? d.public_reply_text || null : null, d.dm_text || null, d.dm_url || null, now];
+    if (welcome) {
+      const other = await first<{ id: number }>(c.env.DB, "SELECT id FROM facebook_rules WHERE tenant_id = ? AND kind = 'welcome' AND id != ?", T(c), id ?? 0);
+      if (other) return apiError(c, 409, "welcome_exists", "عندك رسالة ترحيب — عدّلها بدل ما تضيف ثانية");
+    }
     if (id === null) {
       const n = (await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM facebook_rules WHERE tenant_id = ?", T(c)))?.n ?? 0;
       if (n >= FB_RULES_MAX) return apiError(c, 409, "limit", `الحد ${FB_RULES_MAX} ردود تلقائية`);
-      const r = await first<{ id: number }>(c.env.DB, "INSERT INTO facebook_rules (tenant_id, name, status, match_all, keywords, public_reply_text, dm_text, dm_url, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now);
+      const r = await first<{ id: number }>(c.env.DB, "INSERT INTO facebook_rules (tenant_id, name, kind, status, match_all, keywords, public_reply_text, dm_text, dm_url, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now);
       await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.created", String(r!.id));
       return c.json({ ok: true, id: r!.id });
     }
-    const r = await first<{ id: number }>(c.env.DB, "UPDATE facebook_rules SET name = ?, status = ?, match_all = ?, keywords = ?, public_reply_text = ?, dm_text = ?, dm_url = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, id, T(c));
+    const r = await first<{ id: number }>(c.env.DB, "UPDATE facebook_rules SET name = ?, kind = ?, status = ?, match_all = ?, keywords = ?, public_reply_text = ?, dm_text = ?, dm_url = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, id, T(c));
     if (!r) return apiError(c, 404, "not_found", "غير موجود");
     await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.updated", String(id));
     return c.json({ ok: true, id });
@@ -4518,6 +4529,7 @@ export function createApp() {
   api.get("/inbox", async (c) => {
     const q = (c.req.query("q") ?? "").trim().replace(/^@/, "").slice(0, 60);
     const label = c.req.query("label") ?? "";
+    const platform = c.req.query("platform") ?? "";
     const extra: unknown[] = [];
     let where = "p.account_id = ? AND p.is_demo = 0 AND p.last_message_at IS NOT NULL";
     if (q) {
@@ -4532,7 +4544,7 @@ export function createApp() {
     }
     // One indexed query per account (account_id, last_message_at): reads the newest conversations only, never
     // every person the account ever talked to. Unread is counted only where the person wrote after the last read.
-    const accounts = await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
+    const accounts = platform === "facebook" ? [] : await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
     const lists = await Promise.all(
       accounts.map((a) =>
         all<any>(
@@ -4549,15 +4561,84 @@ export function createApp() {
         ),
       ),
     );
-    const rows = lists.flat().sort((x, y) => y.last_message_at - x.last_message_at).slice(0, 150);
+    // Messenger conversations of the customer's Facebook page (same shape, platform "facebook").
+    let fbRows: any[] = [];
+    if (platform !== "instagram") {
+      let fw = "p.tenant_id = ? AND p.last_message_at IS NOT NULL";
+      const fx: unknown[] = [];
+      if (q) {
+        fw += " AND p.name LIKE ? ESCAPE '\\'";
+        fx.push(`%${q.replace(/[%_\\]/g, (m) => "\\" + m)}%`);
+      }
+      if (label === "none") fw += " AND p.inbox_label IS NULL";
+      else if (label) {
+        fw += " AND p.inbox_label = ?";
+        fx.push(label.slice(0, 24));
+      }
+      fbRows = await all<any>(
+        c.env.DB,
+        `SELECT p.id, p.name AS username, p.profile_pic_url, p.last_message_at, p.last_user_message_at, p.inbox_read_at, NULL AS last_follow_status, p.inbox_label, p.inbox_label_source,
+                (SELECT m.text FROM fb_messages m WHERE m.participant_id = p.id ORDER BY m.id DESC LIMIT 1) AS last_text,
+                (SELECT m.direction FROM fb_messages m WHERE m.participant_id = p.id ORDER BY m.id DESC LIMIT 1) AS last_direction,
+                CASE WHEN p.last_user_message_at > COALESCE(p.inbox_read_at, 0)
+                     THEN (SELECT COUNT(*) FROM fb_messages m WHERE m.participant_id = p.id AND m.direction = 'in' AND m.created_at > COALESCE(p.inbox_read_at, 0))
+                     ELSE 0 END AS unread
+           FROM fb_participants p WHERE ${fw} ORDER BY p.last_message_at DESC LIMIT 150`,
+        T(c),
+        ...fx,
+      );
+    }
+    const rows = [...lists.flat().map((r) => ({ ...r, platform: "instagram" })), ...fbRows.map((r) => ({ ...r, platform: "facebook" }))]
+      .sort((x, y) => y.last_message_at - x.last_message_at)
+      .slice(0, 150);
     const now = Date.now();
     const agent = await humanAgentOn(c.env.DB);
     return c.json(
       rows.map((r) => {
         const age = r.last_user_message_at ? now - r.last_user_message_at : Infinity;
-        return { ...r, window_open: age < MESSAGING_WINDOW_MS, agent_open: agent && age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS };
+        // Messenger: the 24-hour window only (no Human Agent replies there yet).
+        return { ...r, window_open: age < MESSAGING_WINDOW_MS, agent_open: r.platform === "instagram" && agent && age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS };
       }),
     );
+  });
+  // ---- Messenger conversations (Facebook page): same shape as an Instagram conversation.
+  api.get("/fb-inbox/:id", async (c) => {
+    const id = idParam(c);
+    const p = id && (await first<any>(c.env.DB, "SELECT id, name AS username, profile_pic_url, last_user_message_at, inbox_label, inbox_label_source FROM fb_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
+    const messages = await all<any>(c.env.DB, "SELECT id, direction, source, 'message' AS kind, text, created_at, sent_by FROM fb_messages WHERE participant_id = ? ORDER BY id DESC LIMIT 200", id);
+    const now = Date.now();
+    await run(c.env.DB, "UPDATE fb_participants SET inbox_read_at = ? WHERE id = ?", now, id);
+    const expires = p.last_user_message_at ? p.last_user_message_at + MESSENGER_WINDOW_MS : null;
+    return c.json({ platform: "facebook", participant: { ...p, last_follow_status: null }, messages: messages.reverse(), flows: [], window_open: !!expires && expires > now, window_expires_at: expires, agent_open: false, agent_expires_at: null });
+  });
+  api.put("/fb-inbox/:id/label", async (c) => {
+    const id = idParam(c);
+    const body = await parseBody(c, z.object({ label: z.string().trim().min(1).max(24).nullable() }));
+    if (!body.ok) return body.res;
+    await run(c.env.DB, "UPDATE fb_participants SET inbox_label = ?, inbox_label_source = ? WHERE id = ? AND tenant_id = ?", body.data.label, body.data.label ? "manual" : null, id, T(c));
+    return c.json({ ok: true });
+  });
+  api.post("/fb-inbox/:id/send", async (c) => {
+    const blocked = await planBlock(c, "inbox_manual");
+    if (blocked) return blocked;
+    const id = idParam(c);
+    const body = await parseBody(c, z.object({ text: z.string().trim().min(1).max(1000) }));
+    if (!body.ok) return body.res;
+    const p = id && (await first<{ id: number; page_id: string; psid: string; last_user_message_at: number | null }>(c.env.DB, "SELECT id, page_id, psid, last_user_message_at FROM fb_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
+    const now = Date.now();
+    if (!p.last_user_message_at || now - p.last_user_message_at >= MESSENGER_WINDOW_MS) return apiError(c, 409, "window_closed", "مرّت 24 ساعة على آخر رسالة من الشخص — ماسنجر لا يسمح بالرد حتى يراسلك مرة أخرى");
+    const page = await first<{ page_id: string }>(c.env.DB, "SELECT page_id FROM facebook_pages WHERE page_id = ? AND tenant_id = ? AND status = 'active'", p.page_id, T(c));
+    const token = page ? await pageToken(c.env, p.page_id) : null;
+    if (!token) return apiError(c, 409, "no_token", "صفحة فيسبوك غير مربوطة — أعد الربط من صفحة «الربط»");
+    const r = await sendMessenger(c.env, p.page_id, p.psid, body.data.text, token, (i, init) => fetch(i, init));
+    if (!r.ok) return apiError(c, 502 as any, "meta_error", "تعذّر إرسال الرد — حاول مرة ثانية");
+    const s = c.get("session");
+    await recordFbMessage(c.env.DB, { participantId: p.id, direction: "out", source: "manual", text: body.data.text, mid: r.mid, at: now, sentBy: s.role === "staff" ? (s.display_name ?? s.username) : null });
+    await run(c.env.DB, "UPDATE fb_participants SET inbox_read_at = ? WHERE id = ?", now, p.id);
+    await audit(c.env.DB, T(c), s.username, "inbox.sent_messenger", String(p.id));
+    return c.json({ ok: true });
   });
   // The unread badge: conversations where the person wrote after the merchant last opened them (last 30 days).
   // Cheap on purpose: the app asks every minute.
@@ -4574,6 +4655,8 @@ export function createApp() {
       );
       unread += r?.n ?? 0;
     }
+    const fb = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
+    unread += fb?.n ?? 0;
     return c.json({ unread });
   });
   // Fills missing / expired profile pictures (bounded batch; the client calls it when the inbox opens).
@@ -4618,7 +4701,10 @@ export function createApp() {
       `SELECT inbox_label AS label, COUNT(*) AS n FROM participants WHERE account_id IN ${TENANT_ACCOUNTS} AND is_demo = 0 AND last_message_at IS NOT NULL GROUP BY inbox_label`,
       T(c),
     );
-    return c.json(rows);
+    const fb = await all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c));
+    const merged = new Map<string | null, number>();
+    for (const r of [...rows, ...fb]) merged.set(r.label, (merged.get(r.label) ?? 0) + r.n);
+    return c.json([...merged].map(([label, n]) => ({ label, n })));
   });
 
   // Names of the built-in inbox labels as the merchant renamed them (empty = the default name).
