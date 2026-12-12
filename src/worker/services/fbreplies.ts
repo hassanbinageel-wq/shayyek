@@ -100,7 +100,13 @@ export async function fbAutomationGate(db: D1Database, tenantId: number, now = D
   const ent = await getEntitlement(db, tenantId, now);
   if (!ent.active || !ent.limits.facebook) return { reason: "plan" };
   // Until the owner opens Facebook to customers, only the owner's page replies.
-  if (!ent.owner && tenantId !== OWNER_TENANT && (await getSetting<boolean>(db, OWNER_TENANT, "facebook_customers", false)) !== true) return { reason: "not_open" };
+  if (
+    !ent.owner &&
+    tenantId !== OWNER_TENANT &&
+    (await getSetting<boolean>(db, OWNER_TENANT, "facebook_customers", false)) !== true &&
+    (await getSetting<boolean>(db, tenantId, "facebook_access", false)) !== true
+  )
+    return { reason: "not_open" };
   if (!(await getSetting(db, tenantId, "automation_enabled", true))) return { reason: "automation_paused" };
   return { ent };
 }

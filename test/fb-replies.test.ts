@@ -153,3 +153,24 @@ describe("automatic replies to Facebook comments", () => {
     expect((await call("/api/facebook/rules", A, "POST", { name: "r", match_all: true, dm_text: "x" })).status).toBe(200);
   });
 });
+
+describe("Facebook opened for one chosen customer (e.g. Meta's review account)", () => {
+  it("only that customer sees and uses Facebook; the others stay closed; the owner can close it again", async () => {
+    await call(`/api/owner/tenants/${tB}/plan`, OWNER, "POST", { plan_id: "max", days: 30 });
+    expect((await call(`/api/owner/tenants/${tA}/facebook`, OWNER, "POST", { allowed: true })).status).toBe(200);
+    expect((await call(`/api/owner/tenants/${tA}/facebook`, A, "POST", { allowed: true })).status).toBe(403); // owner only
+    expect(j(await call("/api/owner/tenants", OWNER)).find((t: any) => t.id === tA).facebook_access).toBe(1);
+    expect(j(await call("/api/facebook", A)).open).toBe(true);
+    expect(j(await call("/api/facebook", B)).open).toBe(false);
+    expect((await call("/api/facebook/rules", A, "POST", rule)).status).toBe(200);
+    expect((await call("/api/facebook/rules", B, "POST", rule)).status).toBe(403);
+    await connectPage(tA, "PA");
+    await connectPage(tB, "PB");
+    await DB.prepare("INSERT INTO facebook_rules (tenant_id, name, keywords, dm_text, created_at, updated_at) VALUES (?, 'r', '[\"السعر\"]', 'هلا', 0, 0)").bind(tB).run();
+    expect((await replyToComment(TEST_ENV, comment("PA", 1, "السعر"), graph)).status).toBe("replied");
+    expect((await replyToComment(TEST_ENV, comment("PB", 1, "السعر"), graph)).reason).toBe("not_open");
+    await call(`/api/owner/tenants/${tA}/facebook`, OWNER, "POST", { allowed: false });
+    expect(j(await call("/api/facebook", A)).open).toBe(false);
+    expect((await replyToComment(TEST_ENV, comment("PA", 2, "السعر", "u7"), graph)).reason).toBe("not_open");
+  });
+});

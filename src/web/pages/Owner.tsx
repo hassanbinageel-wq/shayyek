@@ -305,6 +305,19 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {!t.is_owner && (
+                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
+                  <Toggle
+                    checked={!!t.facebook_access}
+                    onChange={async (v) => {
+                      if (v && !(await askConfirm({ title: `فتح فيسبوك لـ «${t.name}»؟`, message: "يشوف ربط صفحة فيسبوك وأتمتة فيسبوك وماسنجر قبل باقي العملاء — مناسب لحساب مراجعة Meta. يحتاج الباقة الاحترافية.", confirmLabel: "افتح له" }))) return;
+                      act(() => api(`/api/owner/tenants/${t.id}/facebook`, { body: { allowed: v } }), v ? "فُتح فيسبوك لهذا العميل" : "قُفل فيسبوك عن هذا العميل");
+                    }}
+                    label="فتح فيسبوك لهذا العميل"
+                    description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
+                  />
+                </div>
+              )}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}

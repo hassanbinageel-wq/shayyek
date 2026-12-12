@@ -1955,6 +1955,7 @@ export function createApp() {
               (SELECT a.username FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS ig_username,
               (SELECT a.status FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS ig_status,
               (SELECT a.follow_gate_allowed FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS follow_gate_allowed,
+              (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_access') AS facebook_access,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL) AS campaigns,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL AND c.status = 'active') AS active_campaigns,
               (SELECT COUNT(*) FROM conversation_flows f WHERE f.is_demo = 0 AND f.created_at > ? AND f.account_id IN (SELECT id FROM instagram_accounts WHERE tenant_id = t.id)) AS flows_30d,
@@ -2054,6 +2055,16 @@ export function createApp() {
     if (!p.ok) return p.res;
     await run(c.env.DB, "UPDATE instagram_accounts SET follow_gate_allowed = ?, updated_at = ? WHERE tenant_id = ? AND is_demo = 0", p.data.allowed ? 1 : 0, Date.now(), t.id);
     await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "follow_gate.allowed" : "follow_gate.disallowed", `tenant:${t.id}`);
+    return c.json({ ok: true });
+  });
+  // Facebook for one chosen customer before it is opened to everyone (e.g. the account Meta's reviewers log in with).
+  owner.post("/tenants/:tid/facebook", async (c) => {
+    const t = await tenantParam(c);
+    if (!t) return apiError(c, 404, "not_found", "العميل غير موجود");
+    const p = await parseBody(c, z.object({ allowed: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, t.id, "facebook_access", p.data.allowed);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "facebook_access.allowed" : "facebook_access.removed", `tenant:${t.id}`);
     return c.json({ ok: true });
   });
   // Cloudflare free-plan usage (requests, database writes and size, R2 storage) for the owner.
@@ -2811,7 +2822,11 @@ export function createApp() {
 
   // ---- Facebook Page of this customer (top plan)
   // Customers see Facebook only once the owner turns it on (after Meta approves the permissions); the owner always does.
-  const facebookOpen = async (c: C) => c.get("session").is_owner || (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true;
+  // Open for the owner, for everyone once the owner turns it on, or for a customer the owner chose.
+  const facebookOpen = async (c: C) =>
+    c.get("session").is_owner ||
+    (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true ||
+    (await getSetting<boolean>(c.env.DB, T(c), "facebook_access", false)) === true;
   api.get("/facebook", async (c) => {
     const e = await ENT(c);
     const open = await facebookOpen(c);
