@@ -39,6 +39,7 @@ const lazyPage = <K extends string>(load: () => Promise<Record<K, ComponentType<
   );
 const ConnectionPage = lazyPage(() => import("./pages/Connection"), "ConnectionPage");
 const CampaignWizard = lazyPage(() => import("./pages/CampaignWizard"), "CampaignWizard");
+const FacebookWizard = lazyPage(() => import("./pages/FacebookWizard"), "FacebookWizard");
 const CampaignStatsPage = lazyPage(() => import("./pages/CampaignStats"), "CampaignStatsPage");
 const InboxPage = lazyPage(() => import("./pages/Inbox"), "InboxPage");
 const DrawsHomePage = lazyPage(() => import("./pages/Draws"), "DrawsHomePage");
@@ -312,6 +313,7 @@ export function App() {
   let page: ReactNode;
   const noAccess = !can(route);
   const m = route.match(/^\/campaigns\/(new|\d+)$/);
+  const mfb = route.match(/^\/campaigns\/fb\/(new|\d+)$/);
   const ms = route.match(/^\/campaigns\/(\d+)\/stats$/);
   const md = route.match(/^\/campaigns\/(\d+)\/draws$/);
   const mdr = route.match(/^\/draws\/(\d+)$/);
@@ -324,6 +326,7 @@ export function App() {
         <Link to="/" className="btn btn-primary mt-5">الرجوع للرئيسية</Link>
       </div>
     );
+  else if (mfb) page = <FacebookWizard key={mfb[1]} id={mfb[1] === "new" ? null : Number(mfb[1])} />;
   else if (m) page = <CampaignWizard id={m[1] === "new" ? null : Number(m[1])} />;
   else if (ms) page = <CampaignStatsPage id={Number(ms[1])} />;
   else if (md) page = <DrawsHomePage />;

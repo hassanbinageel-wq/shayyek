@@ -136,7 +136,6 @@ export function CampaignsPage() {
   const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
   const fbAvail = !!fb.data?.allowed && !!fb.data?.page;
   const [platformF, setPlatformF] = useState("");
-  const [fbNew, setFbNew] = useState(0);
   const [choose, setChoose] = useState(false);
   // Card size (min card width in px), remembered on this device.
   const [size, setSize] = useState(() => {
@@ -211,14 +210,14 @@ export function CampaignsPage() {
             <b className="font-display">إنستقرام</b>
             <span className="muted text-xs">تعليقات المنشورات والريلز، الستوري، المنشن</span>
           </button>
-          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-blue-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); setPlatformF((v) => (v === "instagram" ? "" : v)); setFbNew((n) => n + 1); }}>
+          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-blue-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/fb/new"); }}>
             <span className="grid size-12 place-items-center rounded-2xl bg-[#1877f2] font-[Arial] text-2xl font-black text-white">f</span>
             <b className="font-display">فيسبوك</b>
             <span className="muted text-xs">تعليقات الصفحة، رسائل ماسنجر، رسالة ترحيب</span>
           </button>
         </div>
       </Modal>
-      {platformF !== "instagram" && <FacebookRules newSignal={fbNew} />}
+      {platformF !== "instagram" && <FacebookRules />}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />
