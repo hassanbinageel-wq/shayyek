@@ -79,7 +79,7 @@ import { duplicateIgFlags, freePlanRefusal, networkRefusal, recordFreeStart } fr
 import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
-import { handleMessages, messagesOf, MESSENGER_WINDOW_MS, recordFbMessage, sendMessenger } from "./services/messenger";
+import { handleMessages, simulateFb, messagesOf, MESSENGER_WINDOW_MS, recordFbMessage, sendMessenger } from "./services/messenger";
 import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, rulePosts, type FbRule } from "./services/fbreplies";
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
@@ -2913,6 +2913,14 @@ export function createApp() {
     return c.json({ ok: true, id });
   };
   api.post("/facebook/rules", (c) => saveFbRule(c, null));
+  // Simulator: what the Facebook automation would answer (nothing is sent or stored).
+  api.post("/facebook/simulate", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({ event: z.enum(["comment", "message"]), text: z.string().max(1000).default(""), rule_id: z.number().int().positive().nullable().optional(), first_time: z.boolean().default(false), payload: z.string().max(100).nullable().optional() }));
+    if (!p.ok) return p.res;
+    return c.json(await simulateFb(c.env.DB, T(c), { event: p.data.event, text: p.data.text, ruleId: p.data.rule_id ?? null, firstTime: p.data.first_time, payload: p.data.payload ?? null }));
+  });
   // The page's latest posts, to pick which posts a comment rule answers.
   api.get("/facebook/posts", async (c) => {
     const blocked = await fbRulesGate(c);

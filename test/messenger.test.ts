@@ -178,3 +178,20 @@ describe("Messenger «القائمة التلقائية»", () => {
     expect(sent[2].body.message).toEqual({ text: "9 الصبح – 11 الليل" });
   });
 });
+
+describe("Facebook simulator (dry run)", () => {
+  it("answers like the live rules, sends nothing and stores nothing; closed to other customers", async () => {
+    await connectPage(1, "P1");
+    await call("/api/facebook/rules", OWNER, "POST", { kind: "comment", name: "السعر", keywords: ["السعر"], dm_text: "50 ريال", dm_url: "https://shop.example", public_reply_text: "أرسلنا لك" });
+    await call("/api/facebook/rules", OWNER, "POST", { kind: "welcome", name: "ترحيب", dm_text: "أهلين" });
+    const c = j(await call("/api/facebook/simulate", OWNER, "POST", { event: "comment", text: "بكم السعر" }));
+    expect(c).toMatchObject({ status: "replied", keyword: "السعر", replies: [{ channel: "dm", text: "50 ريال", buttons: [{ url: "https://shop.example" }] }, { channel: "public", text: "أرسلنا لك" }] });
+    expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "comment", text: "حلو" })).reason).toBe("no_rule_match");
+    expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "هلا", first_time: true })).reason).toBe("welcome");
+    expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "هلا" })).reason).toBe("no_rule_match");
+    const counts = await DB.prepare("SELECT (SELECT COUNT(*) FROM facebook_replies) AS r, (SELECT COUNT(*) FROM fb_messages) AS m, (SELECT COUNT(*) FROM usage_counters WHERE messages > 0) AS u").first<any>();
+    expect(counts).toEqual({ r: 0, m: 0, u: 0 });
+    expect(sent).toHaveLength(0);
+    expect((await call("/api/facebook/simulate", A, "POST", { event: "comment", text: "السعر" })).status).toBe(403);
+  });
+});

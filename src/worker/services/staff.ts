@@ -22,7 +22,7 @@ const RULES: Rule[] = [
   { re: /^\/(campaigns|templates)(\/.*)?$/, perms: ["campaigns"] },
   { re: /^\/campaigns(\/.*)?$/, perms: ["analytics"], read: true },
   { re: /^\/simulate$/, perms: ["campaigns"] },
-  { re: /^\/facebook\/(rules(\/\d+)?|posts)$/, perms: ["campaigns"] },
+  { re: /^\/facebook\/(rules(\/\d+)?|posts|simulate)$/, perms: ["campaigns"] },
   { re: /^\/media(\/refresh)?$/, perms: ["campaigns", "schedule", "draws"] },
   { re: /^\/growth\/best-times$/, perms: ["schedule"], read: true },
   { re: /^\/growth\/posts$/, perms: ["store"], read: true },

@@ -265,3 +265,62 @@ export async function handleMessages(env: Env, msgs: FbMessage[], f?: Fetch): Pr
     }
   }
 }
+
+export type FbSimReply = { channel: "dm" | "public"; text: string; buttons?: Array<{ title: string; payload?: string; url?: string }> };
+export type FbSimResult = { status: "replied" | "ignored"; reason: string; rule?: { id: number; name: string; kind: string } | null; keyword?: string | null; replies: FbSimReply[] };
+
+function simNode(n: MenuNode): FbSimReply {
+  const buttons: FbSimReply["buttons"] = n.children.map((c) => ({ title: c.label.slice(0, 20), payload: menuPayload(c.key) }));
+  if (n.link) buttons.push({ title: (n.link.title || "فتح الرابط").slice(0, 20), url: n.link.url });
+  return { channel: "dm", text: n.text, buttons };
+}
+
+/**
+ * Simulator (dry run): what Facebook automation would answer to a comment or a Messenger message, with the same
+ * rules and order as the live handlers. Nothing is sent and nothing is stored. `ruleId` tries one automation even if
+ * it is paused; `firstTime` = the person writes to the page for the first time (welcome); `payload` = a button tap.
+ */
+export async function simulateFb(db: D1Database, tenantId: number, input: { event: "comment" | "message"; text: string; ruleId?: number | null; firstTime?: boolean; payload?: string | null }): Promise<FbSimResult> {
+  const gate = await fbAutomationGate(db, tenantId);
+  if ("reason" in gate) return { status: "ignored", reason: gate.reason, replies: [] };
+  const all_ = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? ORDER BY id", tenantId);
+  const pick = input.ruleId ? all_.filter((r) => r.id === input.ruleId) : all_.filter((r) => r.status === "active");
+  const ruleOut = (r: FbRule) => ({ id: r.id, name: r.name, kind: r.kind ?? "comment" });
+  const dmOf = (r: FbRule): FbSimReply | null => (r.dm_text ? { channel: "dm", text: r.dm_text, buttons: r.dm_url ? [{ title: "فتح الرابط", url: r.dm_url }] : [] } : null);
+
+  if (input.event === "comment") {
+    const hit = matchRule(pick.filter((r) => (r.kind ?? "comment") === "comment"), input.text);
+    if (!hit) return { status: "ignored", reason: "no_rule_match", replies: [] };
+    const replies: FbSimReply[] = [];
+    const dm = dmOf(hit.rule);
+    if (dm) replies.push(dm);
+    if (hit.rule.public_reply_text) replies.push({ channel: "public", text: hit.rule.public_reply_text });
+    return { status: "replied", reason: "sent", rule: ruleOut(hit.rule), keyword: hit.keyword, replies };
+  }
+
+  const menu = await getSetting<DmMenu | null>(db, tenantId, "fb_dm_menu", null);
+  const menuOn = !!menu && menuParts(menu).auto && (gate.ent.owner || !!gate.ent.limits.dm_menu);
+  const tap = input.payload ? MENU_PAYLOAD.exec(input.payload) : null;
+  if (tap) {
+    const node = menuOn ? findNode(menu!.root, tap[1]) : null;
+    return node ? { status: "replied", reason: "menu_option", replies: [simNode(node)] } : { status: "ignored", reason: "menu_option_unavailable", replies: [] };
+  }
+  const msgRules = pick.filter((r) => r.kind === "message");
+  let hit = input.text ? matchRule(msgRules, input.text) : null;
+  if (!hit && input.firstTime) {
+    const w = pick.find((r) => r.kind === "welcome");
+    if (w) hit = { rule: w, keyword: null };
+  }
+  if (hit) {
+    const dm = dmOf(hit.rule);
+    return dm ? { status: "replied", reason: hit.rule.kind === "welcome" ? "welcome" : "keyword", rule: ruleOut(hit.rule), keyword: hit.keyword, replies: [dm] } : { status: "ignored", reason: "nothing_to_send", replies: [] };
+  }
+  if (menuOn && !input.ruleId) {
+    if (menu!.trigger === "keywords") {
+      const norm = normalizeText(input.text ?? "", { unifyAlef: true });
+      if (!(menu!.keywords ?? []).some((k) => k.trim() && matchKeyword(norm, k, "contains", { unifyAlef: true }))) return { status: "ignored", reason: "menu_no_keyword", replies: [] };
+    }
+    return { status: "replied", reason: "menu_sent", replies: [simNode(menu!.root)] };
+  }
+  return { status: "ignored", reason: "no_rule_match", replies: [] };
+}

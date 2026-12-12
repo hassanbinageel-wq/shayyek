@@ -8,6 +8,8 @@ import { PhonePreview, type ButtonAction, type ChatMsg, type CommentMsg } from "
 import { openExternal } from "../platform";
 import { REASONS } from "./Logs";
 import { MenuSimulator } from "../components/DmMenuEditor";
+import { FacebookSimulator } from "../components/FacebookSimulator";
+import { BrandTile } from "../components/BrandLogos";
 
 /** The cases offered in the simulator. */
 const MAIN_SCENARIOS = ["non_follower_then_follow", "known_follower", "follower"];
@@ -78,6 +80,10 @@ export function SimulatorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const { data: account } = useAsync(() => api("/api/account").then((r) => r.account).catch(() => null), []);
+  // Facebook: offered once a page is connected and the plan includes it.
+  const { data: fb } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  const fbAvail = !!fb?.allowed && !!fb?.page;
+  const [platform, setPlatform] = useState<"instagram" | "facebook">(() => (location.hash.includes("platform=facebook") ? "facebook" : "instagram"));
 
   const run = async (ev: string, reset: boolean, txt = text) => {
     setBusy(true);
@@ -162,10 +168,23 @@ export function SimulatorPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">المحاكاة</h1>
-          <p className="muted mt-1 text-sm">جرّب أي أتمتة بنفس محرك الإنتاج — لا يُرسل أي شيء إلى إنستقرام.</p>
+          <p className="muted mt-1 text-sm">جرّب أي أتمتة بنفس قواعد التشغيل — لا يُرسل أي شيء {fbAvail ? "لإنستقرام ولا لفيسبوك" : "إلى إنستقرام"}.</p>
         </div>
         <span className="chip bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />وضع تجريبي</span>
       </header>
+      {fbAvail && (
+        <div className="grid max-w-md grid-cols-2 gap-2" role="group" aria-label="المنصة">
+          {(["instagram", "facebook"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={platform === k} onClick={() => setPlatform(k)} className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-right font-bold transition ${platform === k ? (k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : "border-pink-500 bg-pink-500/5") : "border-[var(--border)] hover:bg-[var(--surface-2)]"}`}>
+              <BrandTile brand={k} size={36} />
+              {k === "instagram" ? "إنستقرام" : "فيسبوك وماسنجر"}
+            </button>
+          ))}
+        </div>
+      )}
+      {fbAvail && platform === "facebook" ? (
+        <FacebookSimulator pageName={fb.page.name ?? "صفحتك"} pictureUrl={fb.page.picture_url ?? null} />
+      ) : (<>
       <div className="surface-2 inline-flex rounded-full p-1 text-sm" role="tablist">
         {([["campaigns", "الأتمتة"], ["menu", "القائمة التلقائية"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={simTab === k} onClick={() => setSimTab(k)} className={`rounded-full px-4 py-1.5 font-semibold ${simTab === k ? "bg-[var(--surface)] shadow" : "muted"}`}>{l}</button>
@@ -262,6 +281,7 @@ export function SimulatorPage() {
         </Card>
       </div>
       <p className="muted text-center text-xs">المحاكاة تمرّ عبر نفس محرك الإنتاج (الطابور، الحالات، منع التكرار) مع عميل Meta وهمي. «افتح حسابنا» يفتح حسابك الحقيقي. لا ينتقل النظام لهذا الوضع تلقائيًا أبدًا.</p>
+      </>)}
       </>)}
     </div>
   );
