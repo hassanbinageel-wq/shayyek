@@ -40,90 +40,94 @@ export function ConnectionPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="الربط" subtitle={`١) حساب إنستقرام — أساسي لتشغيل الأتمتة · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
+      <PageHeader title="الربط" subtitle={`١) حساباتك في إنستقرام وفيسبوك — أساسي لتشغيل الأتمتة · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
       {status === "ok" && <Alert tone="good">عاد المتصفح من Meta. الحالة أدناه مقروءة من الخادم مباشرة.</Alert>}
       {status === "error" && <Alert tone="bad">لم يكتمل الربط. أكثر سبب شائع: حساب إنستقرام <b>شخصي</b> — حوّله إلى «احترافي» (الإعدادات ← نوع الحساب والأدوات ← التبديل إلى حساب احترافي) ثم أعد المحاولة.</Alert>}
       {!data.configured && <Alert tone="warn">لم تُضبط بيانات تطبيق Meta على الخادم (INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).</Alert>}
 
-      <Card title={<span className="flex items-center gap-2"><StepNo n={1} />حساب إنستقرام</span>}>
-        {connected ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <AccountAvatar url={a.profile_picture_url} name={a.username} size={64} />
-              <div>
-                <div className="text-lg font-bold">@{a.username ?? "—"}</div>
-                <div className="muted text-sm">{a.name ?? ""} {a.account_type ? `· ${a.account_type}` : ""}</div>
-                <div className="muted text-xs" dir="ltr">IG ID: {a.ig_user_id}</div>
+      <Card title={<span className="flex items-center gap-2"><StepNo n={1} />ربط الحسابات <span className="muted text-xs font-normal">(أساسي لتشغيل الأتمتة)</span></span>}>
+        <p className="muted mb-4 text-sm">اربط حساباتك عشان يرد شيّك تلقائيًا على التعليقات والرسائل. الربط رسمي من Meta، وما نطلب كلمة المرور.</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <section className={`rounded-2xl border p-4 ${connected ? (a.status === "active" ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]"}`} aria-label="إنستقرام">
+            <header className="flex items-center gap-3">
+              <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: "radial-gradient(circle at 30% 110%, #fdd96b 0 15%, #f5803e 32%, #dd2a7b 58%, #8134af 85%)" }} aria-hidden>
+                <span className="block size-5 rounded-md border-[3px] border-white" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-base font-extrabold">إنستقرام</div>
+                <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>Instagram</div>
               </div>
-            </div>
-            <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-              <div><dt className="muted">حالة التفويض</dt><dd><Badge value={a.status} label={a.status === "active" ? "فعّال" : a.status === "needs_reauth" ? "يحتاج إعادة ربط" : a.status} /></dd></div>
-              <div><dt className="muted">التفويض</dt><dd>{a.status === "active" ? <span className="font-semibold text-emerald-600 dark:text-emerald-400">يتجدد تلقائيًا ✓</span> : "أعد الربط ليرجع يتجدد"}</dd></div>
-              <div><dt className="muted">آخر حدث وصل</dt><dd>{fmtTime(a.last_webhook_at)}</dd></div>
-            </dl>
-            {a.follow_check_note && <Alert tone="warn">سبب تعذر التحقق من المتابعة: {a.follow_check_note}</Alert>}
-            {me?.is_owner && <div className="rounded-2xl border border-amber-300/60 px-4 py-1 dark:border-amber-800/60">
-              <Toggle
-                checked={!!a.follow_gate_allowed}
-                disabled={!!busy}
-                onChange={(v) =>
-                  run("gate", async () => {
-                    if (v && !(await askConfirm({ title: "تفعيل شرط المتابعة الإلزامي؟", message: "معيار Meta للسبام يمنع ربط المحتوى بالمتابعة، والمخاطرة على هذا الحساب تتحملها أنت. لا تعرضه في مراجعة Meta ولا تفعّله لحسابات العملاء.", confirmLabel: "أفهم المخاطرة — فعّل", danger: true }))) return;
-                    await api("/api/account/follow-gate", { body: { allowed: v } });
-                    toast(v ? "تم السماح بشرط المتابعة لهذا الحساب" : "أُوقف شرط المتابعة — الأتمتة تُرسل المحتوى للجميع");
-                    reload();
-                  })
-                }
-                label="السماح بشرط المتابعة الإلزامي (لحساباتك فقط)"
-                description="عند الإيقاف: أي أتمتة عليها الشرط ترسل المحتوى للجميع مباشرة. باقي الأتمتة تستخدم الدعوة الاختيارية."
-              />
-            </div>}
-            {a.last_error && <Alert tone="warn">آخر خطأ: {a.last_error}</Alert>}
-          </div>
-        ) : (
-          <div className="space-y-2">
-          <Alert tone="warn">
-            <b>حسابك في إنستقرام لازم يكون «احترافي»</b> (أعمال أو صانع محتوى) — الحساب الشخصي ما يقدر يرتبط.
-            <span className="mt-1 block text-xs leading-relaxed">من تطبيق إنستقرام: الإعدادات ← نوع الحساب والأدوات ← «التبديل إلى حساب احترافي» ← اختر «أعمال». مجاني، وتقدر ترجع عنه وقت ما تبغى.</span>
-          </Alert>
-          <Alert tone="info">لا يوجد حساب متصل. سيُفتح تسجيل الدخول الرسمي من Meta في متصفح النظام — لا نطلب كلمة المرور داخل التطبيق.</Alert>
+              {connected ? (
+                <span className={`chip ${a.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>{a.status === "active" ? "● متصل" : "يحتاج إعادة ربط"}</span>
+              ) : <span className="chip surface-2 muted">غير مربوط</span>}
+            </header>
+            {connected ? (
+              <div className="mt-3 space-y-3">
+                <div className="surface-2 flex items-center gap-3 rounded-xl p-2.5">
+                  <AccountAvatar url={a.profile_picture_url} name={a.username} size={40} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold" dir="ltr" style={{ textAlign: "right" }}>@{a.username ?? "—"}</div>
+                    <div className="muted truncate text-[11px]">{a.status === "active" ? "يتجدد تلقائيًا ✓" : "أعد الربط ليرجع يتجدد"} · آخر حدث {fmtTime(a.last_webhook_at)}</div>
+                  </div>
+                </div>
+                {a.follow_check_note && <Alert tone="warn">سبب تعذر التحقق من المتابعة: {a.follow_check_note}</Alert>}
+                {a.last_error && <Alert tone="warn">آخر خطأ: {a.last_error}</Alert>}
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn btn-ghost min-h-10 text-sm" onClick={connect} disabled={!!busy || !data.configured}>إعادة الربط</button>
+                  <button className="btn btn-ghost min-h-10 text-sm" disabled={!!busy} onClick={() => run("sub", async () => { await api("/api/account/resubscribe", { body: {} }); toast("تم تفعيل استقبال التعليقات والرسائل"); reload(); })}>تفعيل الاستقبال</button>
+                  <button className="btn btn-ghost min-h-10 text-sm" disabled={!!busy} onClick={() => run("ref", async () => { await api("/api/account/refresh-token", { body: {} }); toast("تم تجديد التفويض"); reload(); })}>تجديد التفويض</button>
+                  <button className="btn btn-ghost min-h-10 text-sm" disabled={!!busy} onClick={() => run("diag", async () => setDiagData(await api("/api/account/diagnostics")))}>تشخيص</button>
+                  <button
+                    className="btn btn-danger min-h-10 text-sm"
+                    disabled={!!busy}
+                    onClick={() =>
+                      run("disc", async () => {
+                        const choice = await askChoice({
+                          title: "فصل حساب إنستقرام؟",
+                          message: "تتوقف الأتمتة وتُلغى المهام المعلّقة ويُحذف التفويض. تقدر تربط نفس الحساب من جديد في أي وقت — ربط حساب إنستقرام ثاني يحتاج موافقة الإدارة.",
+                          choices: [
+                            { label: "فصل الحساب فقط (نحتفظ بالسجل)", value: "keep" },
+                            { label: "فصل وحذف بيانات المتفاعلين والمسارات", value: "purge", danger: true },
+                          ],
+                        });
+                        if (!choice) return;
+                        await api("/api/account/disconnect", { body: { purge: choice === "purge" } });
+                        toast("تم فصل الحساب");
+                        reload();
+                      })
+                    }
+                  >
+                    فصل
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-3">
+                <p className="muted text-xs leading-relaxed">حسابك لازم يكون <b>احترافي</b> (أعمال أو صانع محتوى). من تطبيق إنستقرام: الإعدادات ← نوع الحساب والأدوات ← «التبديل إلى حساب احترافي» ← «أعمال». مجاني.</p>
+                <button className="btn btn-primary w-full" onClick={connect} disabled={!!busy || !data.configured}>{busy === "connect" ? "…" : "ربط حساب إنستقرام"}</button>
+              </div>
+            )}
+          </section>
+          <FacebookConnect isOwner={!!me?.is_owner} />
+        </div>
+        {connected && me?.is_owner && (
+          <div className="mt-4 rounded-2xl border border-amber-300/60 px-4 py-1 dark:border-amber-800/60">
+            <Toggle
+              checked={!!a.follow_gate_allowed}
+              disabled={!!busy}
+              onChange={(v) =>
+                run("gate", async () => {
+                  if (v && !(await askConfirm({ title: "تفعيل شرط المتابعة الإلزامي؟", message: "معيار Meta للسبام يمنع ربط المحتوى بالمتابعة، والمخاطرة على هذا الحساب تتحملها أنت. لا تعرضه في مراجعة Meta ولا تفعّله لحسابات العملاء.", confirmLabel: "أفهم المخاطرة — فعّل", danger: true }))) return;
+                  await api("/api/account/follow-gate", { body: { allowed: v } });
+                  toast(v ? "تم السماح بشرط المتابعة لهذا الحساب" : "أُوقف شرط المتابعة — الأتمتة تُرسل المحتوى للجميع");
+                  reload();
+                })
+              }
+              label="السماح بشرط المتابعة الإلزامي (لحساباتك فقط)"
+              description="عند الإيقاف: أي أتمتة عليها الشرط ترسل المحتوى للجميع مباشرة. باقي الأتمتة تستخدم الدعوة الاختيارية."
+            />
           </div>
         )}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button className="btn btn-primary" onClick={connect} disabled={!!busy || !data.configured}>
-            {connected ? "إعادة الاتصال" : "ربط عبر Instagram"}
-          </button>
-          {connected && (
-            <>
-              <button className="btn btn-ghost" disabled={!!busy} onClick={() => run("sub", async () => { await api("/api/account/resubscribe", { body: {} }); toast("تم تفعيل استقبال التعليقات والرسائل"); reload(); })}>إعادة تفعيل الاستقبال</button>
-              <button className="btn btn-ghost" disabled={!!busy} onClick={() => run("ref", async () => { await api("/api/account/refresh-token", { body: {} }); toast("تم تجديد التفويض"); reload(); })}>تجديد التفويض</button>
-              <button className="btn btn-ghost" disabled={!!busy} onClick={() => run("diag", async () => setDiagData(await api("/api/account/diagnostics")))}>تشخيص الربط</button>
-              <button
-                className="btn btn-danger"
-                disabled={!!busy}
-                onClick={() =>
-                  run("disc", async () => {
-                    const choice = await askChoice({
-                      title: "فصل حساب إنستقرام؟",
-                      message: "تتوقف الأتمتة وتُلغى المهام المعلّقة ويُحذف التفويض. تقدر تربط نفس الحساب من جديد في أي وقت — ربط حساب إنستقرام ثاني يحتاج موافقة الإدارة.",
-                      choices: [
-                        { label: "فصل الحساب فقط (نحتفظ بالسجل)", value: "keep" },
-                        { label: "فصل وحذف بيانات المتفاعلين والمسارات", value: "purge", danger: true },
-                      ],
-                    });
-                    if (!choice) return;
-                    const purge = choice === "purge";
-                    await api("/api/account/disconnect", { body: { purge } });
-                    toast("تم فصل الحساب");
-                    reload();
-                  })
-                }
-              >
-                فصل الحساب وإيقاف الأتمتة
-              </button>
-            </>
-          )}
-        </div>
       </Card>
 
       {diagData && (
@@ -138,8 +142,6 @@ export function ConnectionPage() {
           </ul>
         </Card>
       )}
-
-      <FacebookConnect isOwner={!!me?.is_owner} />
 
       <StoreConnect />
 

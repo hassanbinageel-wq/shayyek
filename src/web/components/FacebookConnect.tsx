@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
 import { askConfirm } from "./Confirm";
-import { Alert, Card, Modal, fmtTime, toast, useAsync } from "./ui";
+import { Alert, Modal, fmtTime, toast, useAsync } from "./ui";
 
 /** Facebook Page connection (top plan): one page per subscription, comments and Messenger. */
 export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
@@ -46,34 +46,43 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
       reload();
     });
 
+  const tone = p ? (p.webhook_status === "subscribed" ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]";
   return (
     <>
-      <Card title={<span className="flex items-center gap-2"><span className="grid size-6 place-items-center rounded-full bg-[#1877f2] text-sm font-black text-white" aria-hidden>f</span>صفحة فيسبوك</span>}>
+      <section className={`rounded-2xl border p-4 ${tone}`} aria-label="فيسبوك">
+        <header className="flex items-center gap-3">
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#1877f2] font-[Arial] text-3xl font-black text-white" aria-hidden>f</span>
+          <div className="min-w-0 flex-1">
+            <div className="font-display text-base font-extrabold">فيسبوك</div>
+            <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>Facebook Page</div>
+          </div>
+          {!data.allowed && data.configured ? (
+            <span className="chip bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">الباقة الاحترافية</span>
+          ) : p ? (
+            <span className={`chip ${p.webhook_status === "subscribed" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>{p.webhook_status === "subscribed" ? "● متصل" : "يحتاج إعادة ربط"}</span>
+          ) : <span className="chip surface-2 muted">غير مربوط</span>}
+        </header>
         {!data.configured ? (
-          <Alert tone="warn">ربط فيسبوك يحتاج إعداد تطبيق Meta: أضف <span dir="ltr">FACEBOOK_APP_SECRET</span> في GitHub Secrets، ورابط الرجوع <span dir="ltr">{data.redirect_uri}</span> في Facebook Login، ورابط الاستقبال <span dir="ltr">{data.webhook_url}</span> في Webhooks ← Page.</Alert>
+          <div className="mt-3"><Alert tone="warn">يحتاج إعداد تطبيق Meta: أضف <span dir="ltr">FACEBOOK_APP_SECRET</span> في GitHub Secrets، ورابط الرجوع <span dir="ltr">{data.redirect_uri}</span> في Facebook Login، ورابط الاستقبال <span dir="ltr">{data.webhook_url}</span> في Webhooks ← Page.</Alert></div>
         ) : !data.allowed ? (
-          <div className="space-y-3">
-            <p className="muted text-sm">ردود تلقائية على تعليقات صفحتك ورسائل ماسنجر — نفس أتمتة إنستقرام.</p>
-            <Alert tone="info">متاح في <b>الباقة الاحترافية</b>. <a className="font-semibold underline" href="#/subscription">رقِّ باقتك</a></Alert>
+          <div className="mt-3 space-y-3">
+            <p className="muted text-xs leading-relaxed">ردود تلقائية على تعليقات صفحتك ورسائل ماسنجر — نفس أتمتة إنستقرام.</p>
+            <a className="btn btn-ghost w-full" href="#/subscription">رقِّ باقتك</a>
           </div>
         ) : p ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              {p.picture_url ? <img src={p.picture_url} alt="" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" /> : <div className="grid size-14 place-items-center rounded-full bg-[#1877f2] text-2xl font-black text-white">f</div>}
-              <div>
-                <div className="text-lg font-bold">{p.name ?? "صفحة فيسبوك"}</div>
-                <div className="muted text-xs" dir="ltr">Page ID: {p.page_id}</div>
+          <div className="mt-3 space-y-3">
+            <div className="surface-2 flex items-center gap-3 rounded-xl p-2.5">
+              {p.picture_url ? <img src={p.picture_url} alt="" referrerPolicy="no-referrer" className="size-10 rounded-full object-cover" /> : <span className="grid size-10 place-items-center rounded-full bg-[#1877f2] font-black text-white">f</span>}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold">{p.name ?? "صفحة فيسبوك"}</div>
+                <div className="muted truncate text-[11px]">{p.webhook_status === "subscribed" ? "استقبال التعليقات والرسائل مفعّل ✓" : "الاستقبال غير مفعّل — أعد الربط"} · آخر حدث {fmtTime(p.last_webhook_at)}</div>
               </div>
             </div>
-            <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-              <div><dt className="muted">استقبال التعليقات والرسائل</dt><dd>{p.webhook_status === "subscribed" ? <span className="font-semibold text-emerald-600 dark:text-emerald-400">مفعّل ✓</span> : "غير مفعّل — أعد الربط"}</dd></div>
-              <div><dt className="muted">آخر حدث وصل</dt><dd>{fmtTime(p.last_webhook_at)}</dd></div>
-            </dl>
-            <Alert tone="info">الردود التلقائية على فيسبوك جاية في التحديث الجاي — الحين الصفحة مربوطة وتستقبل التعليقات والرسائل.</Alert>
+            <p className="muted text-[11px]">الردود التلقائية على فيسبوك جاية في التحديث الجاي — الحين الصفحة مربوطة وتستقبل التعليقات والرسائل.</p>
             <div className="flex flex-wrap gap-2">
-              <button className="btn btn-ghost" disabled={busy} onClick={connect}>إعادة الربط</button>
+              <button className="btn btn-ghost min-h-10 text-sm" disabled={busy} onClick={connect}>إعادة الربط</button>
               <button
-                className="btn btn-danger"
+                className="btn btn-danger min-h-10 text-sm"
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
@@ -84,17 +93,17 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
                   })
                 }
               >
-                فصل الصفحة
+                فصل
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            <p className="muted text-sm">اربط <b>صفحة</b> فيسبوك (مو الحساب الشخصي) عشان يرد شيّك على تعليقاتها ورسائل ماسنجر. صفحة وحدة لكل اشتراك.</p>
-            <button className="btn btn-primary !bg-[#1877f2] !bg-none" disabled={busy} onClick={connect}>ربط صفحة فيسبوك</button>
+          <div className="mt-3 space-y-3">
+            <p className="muted text-xs leading-relaxed">اربط <b>صفحة</b> فيسبوك (مو الحساب الشخصي) عشان يرد شيّك على تعليقاتها ورسائل ماسنجر. صفحة وحدة لكل اشتراك.</p>
+            <button className="btn btn-primary w-full !bg-[#1877f2] !bg-none" disabled={busy} onClick={connect}>ربط صفحة فيسبوك</button>
           </div>
         )}
-      </Card>
+      </section>
       <Modal open={!!pick} onClose={() => setPick(null)} title="اختر صفحة فيسبوك">
         {pick && (
           <div className="space-y-2">
