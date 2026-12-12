@@ -314,9 +314,22 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
             <button type="button" className="btn btn-ghost shrink-0 px-3" title="تعديل أسماء التصنيفات" aria-label="تعديل أسماء التصنيفات" onClick={() => setEditNames({ ...names })}>✏️</button>
           </div>
           {(hasFb || list?.some((c) => c.platform === "facebook")) && (
-            <div className="seg mb-2 shrink-0" role="group" aria-label="تصفية حسب المنصة">
-              {[["", "الكل"], ["instagram", "إنستقرام"], ["facebook", "ماسنجر"]].map(([k, t]) => (
-                <button key={k} type="button" aria-pressed={platform === k} className={platform === k ? "on" : ""} onClick={() => setPlatform(k)}>{t}</button>
+            <div className="mb-2 grid shrink-0 grid-cols-3 gap-1.5" role="group" aria-label="تصفية حسب المنصة">
+              {([["", "الكل"], ["instagram", "إنستقرام"], ["facebook", "ماسنجر"]] as const).map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={platform === k}
+                  onClick={() => setPlatform(k)}
+                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border-2 px-1.5 text-sm font-bold transition ${
+                    platform === k
+                      ? k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : k === "instagram" ? "border-pink-500 bg-pink-500/5" : "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                      : "border-[var(--border)] hover:bg-[var(--surface-2)]"
+                  }`}
+                >
+                  {k && <BrandTile brand={k} size={26} />}
+                  {t}
+                </button>
               ))}
             </div>
           )}
