@@ -182,4 +182,6 @@ jobs:
       - name: Redeploy the site with the new APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+          V: ${{ steps.v.outputs.version }}
+        # The version label goes along, so the site reports the same version as the app.
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$V"
