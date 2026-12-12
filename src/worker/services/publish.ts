@@ -3,7 +3,6 @@ import type { AccountRow } from "../engine/context";
 import { all, audit, first, getSetting, OWNER_TENANT, run } from "../lib/db";
 
 /** Owner setting: ask customers (on plans with scheduling) for the publishing permission. */
-export const PUBLISH_SCOPE_SWITCH = "publish_scope_customers";
 import { hex, timingSafeEqual } from "../lib/crypto";
 import { INSIGHTS_SCOPE, PUBLISH_SCOPE, type HttpMetaClient } from "../meta/client";
 import type { MetaError, MetaResult } from "../meta/types";
@@ -83,14 +82,12 @@ export const LIMITS = {
 // ---- who is asked for the permission (same pattern as insights) -------------------------------------------------
 
 /**
- * The owner is always asked for the publishing permission when connecting. While the owner's switch is on (default)
- * every customer is asked too, whatever their plan: scheduling itself stays limited to plans that include it, and an
- * upgrade then works without reconnecting. The switch is the safety valve: off while Meta has not approved the
- * permission, so customers can still connect.
+ * Everyone (owner and every customer, whatever their plan) is asked for the publishing permission when connecting:
+ * Meta approved it, so the old owner switch is gone. Scheduling itself stays limited to plans that include it, and
+ * an upgrade then works without reconnecting.
  */
-export async function wantsPublishScope(db: D1Database, tenantId: number): Promise<boolean> {
-  if (tenantId === OWNER_TENANT) return true;
-  return getSetting<boolean>(db, OWNER_TENANT, PUBLISH_SCOPE_SWITCH, true);
+export async function wantsPublishScope(_db: D1Database, _tenantId: number): Promise<boolean> {
+  return true;
 }
 /**
  * Runs a plan change and, when it newly gives the customer scheduling while their connected Instagram account

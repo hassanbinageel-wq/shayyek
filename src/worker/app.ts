@@ -79,7 +79,7 @@ import { duplicateIgFlags, freePlanRefusal, networkRefusal, recordFreeStart } fr
 import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
-import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, PUBLISH_SCOPE_SWITCH, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
+import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
 import { deleteDraws, DrawFailure, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
@@ -2649,7 +2649,6 @@ export function createApp() {
       price_note: (await getSetting<string | null>(c.env.DB, OWNER_TENANT, "price_note", null)) ?? DEFAULT_PRICE_NOTE,
       exchange_rates: knownRates(await getSetting<ExchangeRates>(c.env.DB, OWNER_TENANT, "exchange_rates", DEFAULT_RATES)),
       code_box: await codeBoxOf(c.env.DB),
-      publish_scope_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, PUBLISH_SCOPE_SWITCH, true),
       follow_step_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, true),
       human_agent: await humanAgentOn(c.env.DB),
       facebook_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true,
@@ -2657,7 +2656,7 @@ export function createApp() {
   );
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
-    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(),
+    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2686,10 +2685,6 @@ export function createApp() {
     if (p.data.follow_step_customers !== undefined) {
       await setSetting(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, p.data.follow_step_customers);
       await audit(c.env.DB, T(c), c.get("session").username, "follow_step.updated", undefined, { customers: p.data.follow_step_customers });
-    }
-    if (p.data.publish_scope_customers !== undefined) {
-      await setSetting(c.env.DB, OWNER_TENANT, PUBLISH_SCOPE_SWITCH, p.data.publish_scope_customers);
-      await audit(c.env.DB, T(c), c.get("session").username, "publish_scope.updated", undefined, { customers: p.data.publish_scope_customers });
     }
     return c.json({ ok: true });
   });
