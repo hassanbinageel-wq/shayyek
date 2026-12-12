@@ -4,9 +4,10 @@ import { askConfirm } from "./Confirm";
 import { Field, Modal, fmtTime, toast, useAsync } from "./ui";
 
 type Kind = "comment" | "message" | "welcome";
-type Rule = { id: number; kind: Kind; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null };
+type Rule = { id: number; kind: Kind; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null; post_ids: string[] };
+type Post = { id: string; text: string | null; picture: string | null; created_at: number | null };
 type Reply = { id: number; rule_name: string | null; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number };
-const EMPTY: Omit<Rule, "id"> = { kind: "comment", name: "", status: "active", match_all: false, keywords: [], public_reply_text: "", dm_text: "", dm_url: "" };
+const EMPTY: Omit<Rule, "id"> = { kind: "comment", name: "", status: "active", match_all: false, keywords: [], public_reply_text: "", dm_text: "", dm_url: "", post_ids: [] };
 
 const STATUS: Record<string, [string, string]> = {
   sent: ["✓", "text-emerald-600 dark:text-emerald-400"],
@@ -32,9 +33,22 @@ export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
   const [kw, setKw] = useState("");
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState(false);
+  // The page's posts, loaded when a comment rule is limited to chosen posts.
+  const [posts, setPosts] = useState<Post[] | null>(null);
+  const [postsErr, setPostsErr] = useState("");
+  const [onPosts, setOnPosts] = useState(false);
+  const loadPosts = () => {
+    setPostsErr("");
+    api<{ posts: Post[] }>("/api/facebook/posts").then((r) => setPosts(r.posts)).catch((e) => setPostsErr(e.message));
+  };
+  useEffect(() => {
+    if (edit?.kind === "comment" && onPosts && !posts) loadPosts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit?.kind, onPosts]);
   useEffect(() => {
     if (newSignal > 0) {
       setKw("");
+      setOnPosts(false);
       setEdit({ ...EMPTY });
     }
   }, [newSignal]);
@@ -46,7 +60,12 @@ export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
     const keywords = [...edit.keywords, ...kw.split(/[,،\n]/).map((s) => s.trim()).filter(Boolean)];
     setBusy(true);
     try {
-      const body = { ...edit, keywords, public_reply_text: edit.public_reply_text || null, dm_text: edit.dm_text || null, dm_url: edit.dm_url || null };
+      if (edit.kind === "comment" && onPosts && !edit.post_ids.length) {
+        toast("اختر منشور واحد على الأقل، أو «كل المنشورات»", "bad");
+        setBusy(false);
+        return;
+      }
+      const body = { ...edit, post_ids: edit.kind === "comment" && onPosts ? edit.post_ids : [], keywords, public_reply_text: edit.public_reply_text || null, dm_text: edit.dm_text || null, dm_url: edit.dm_url || null };
       delete (body as any).id;
       await api(edit.id ? `/api/facebook/rules/${edit.id}` : "/api/facebook/rules", { method: edit.id ? "PUT" : "POST", body });
       toast("تم الحفظ");
@@ -87,7 +106,7 @@ export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
           {data.replies.length > 0 && <button className="btn btn-ghost min-h-10 flex-1 text-sm sm:flex-none" onClick={() => setLog(true)}>آخر الردود</button>}
-          {data.rules.length < data.max && <button className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#1877f2] !bg-none sm:flex-none" onClick={() => setEdit({ ...EMPTY })}>+ رد تلقائي</button>}
+          {data.rules.length < data.max && <button className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#1877f2] !bg-none sm:flex-none" onClick={() => { setOnPosts(false); setEdit({ ...EMPTY }); }}>+ رد تلقائي</button>}
         </div>
       </header>
       {data.rules.length === 0 ? (
@@ -103,11 +122,11 @@ export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
                   <span className={`chip text-[10px] ${r.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{r.status === "active" ? "نشط" : "متوقف"}</span>
                 </div>
                 <div className="muted truncate text-xs">
-                  {r.kind === "welcome" ? "أول رسالة من أي شخص" : r.match_all ? (r.kind === "message" ? "كل الرسائل" : "كل التعليقات") : r.keywords.map((k) => `«${k}»`).join(" · ")} ← {[r.dm_text && (r.kind === "comment" ? "رسالة خاصة" : "رد في ماسنجر"), r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
+                  {r.kind === "welcome" ? "أول رسالة من أي شخص" : r.match_all ? (r.kind === "message" ? "كل الرسائل" : "كل التعليقات") : r.keywords.map((k) => `«${k}»`).join(" · ")}{r.kind === "comment" ? (r.post_ids.length ? ` · ${r.post_ids.length} منشور` : " · كل المنشورات") : ""} ← {[r.dm_text && (r.kind === "comment" ? "رسالة خاصة" : "رد في ماسنجر"), r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
                 </div>
               </div>
               <button className="btn btn-ghost min-h-9 text-xs" onClick={() => toggle(r)}>{r.status === "active" ? "إيقاف" : "تشغيل"}</button>
-              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => { setKw(""); setEdit({ ...r, public_reply_text: r.public_reply_text ?? "", dm_text: r.dm_text ?? "", dm_url: r.dm_url ?? "" }); }}>تعديل</button>
+              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => { setKw(""); setOnPosts(r.post_ids.length > 0); setEdit({ ...r, public_reply_text: r.public_reply_text ?? "", dm_text: r.dm_text ?? "", dm_url: r.dm_url ?? "" }); }}>تعديل</button>
               <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={() => remove(r)}>حذف</button>
             </li>
           ))}
@@ -136,6 +155,45 @@ export function FacebookRules({ newSignal = 0 }: { newSignal?: number }) {
                 <button type="button" className={edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: true })}>{edit.kind === "message" ? "كل الرسائل" : "كل التعليقات"}</button>
               </div>
             </Field>
+            )}
+            {edit.kind === "comment" && (
+              <Field label="على أي منشور؟">
+                <div className="seg" role="group">
+                  <button type="button" className={!onPosts ? "on" : ""} onClick={() => { setOnPosts(false); setEdit({ ...edit, post_ids: [] }); }}>كل المنشورات</button>
+                  <button type="button" className={onPosts ? "on" : ""} onClick={() => setOnPosts(true)}>منشورات محددة</button>
+                </div>
+                {onPosts && (
+                  <div className="mt-2">
+                    {postsErr ? (
+                      <p className="text-xs text-red-600">{postsErr} <button type="button" className="underline" onClick={loadPosts}>حاول مرة ثانية</button></p>
+                    ) : !posts ? (
+                      <p className="muted text-xs">جاري جلب منشورات الصفحة…</p>
+                    ) : !posts.length ? (
+                      <p className="muted text-xs">ما لقينا منشورات في الصفحة.</p>
+                    ) : (
+                      <div className="grid max-h-64 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+                        {posts.map((p) => {
+                          const on = edit.post_ids.includes(p.id);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => setEdit({ ...edit, post_ids: on ? edit.post_ids.filter((x) => x !== p.id) : [...edit.post_ids, p.id] })}
+                              className={`relative aspect-square overflow-hidden rounded-xl border-2 text-right ${on ? "border-[#1877f2]" : "border-transparent"}`}
+                              title={p.text ?? ""}
+                            >
+                              {p.picture ? <img src={p.picture} alt="" referrerPolicy="no-referrer" loading="lazy" className="size-full object-cover" /> : <span className="surface-2 block size-full p-1.5 text-[10px] leading-snug">{p.text ?? "منشور"}</span>}
+                              {on && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-[#1877f2] text-[11px] font-bold text-white">✓</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {edit.post_ids.length > 0 && <p className="muted mt-1 text-xs">اخترت {edit.post_ids.length} منشور.</p>}
+                  </div>
+                )}
+              </Field>
             )}
             {edit.kind !== "welcome" && !edit.match_all && (
               <Field label="الكلمات" hint={`افصل بينها بفاصلة. يرد إذا ${edit.kind === "message" ? "الرسالة" : "التعليق"} فيه أي كلمة منها.`}>

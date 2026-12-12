@@ -80,7 +80,7 @@ import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
 import { handleMessages, messagesOf, MESSENGER_WINDOW_MS, recordFbMessage, sendMessenger } from "./services/messenger";
-import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, type FbRule } from "./services/fbreplies";
+import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, rulePosts, type FbRule } from "./services/fbreplies";
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
@@ -2862,6 +2862,7 @@ export function createApp() {
       public_reply_text: z.string().trim().max(500).nullable().optional(),
       dm_text: z.string().trim().max(1000).nullable().optional(),
       dm_url: z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://").nullable().optional(),
+      post_ids: z.array(z.string().regex(/^\d{1,30}_\d{1,30}$/)).max(30).default([]),
     })
     .refine((d) => d.kind === "welcome" || d.match_all || d.keywords.length > 0, { message: "أضف كلمة واحدة على الأقل، أو اختر «الكل»" })
     .refine((d) => !!d.dm_text || (d.kind === "comment" && !!d.public_reply_text), { message: "اكتب نص الرد" });
@@ -2869,7 +2870,7 @@ export function createApp() {
     if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
     return planBlock(c, "facebook");
   };
-  const fbRuleOut = (r: FbRule) => ({ id: r.id, kind: r.kind ?? "comment", name: r.name, status: r.status, match_all: r.match_all === 1, keywords: ruleKeywords(r), public_reply_text: r.public_reply_text, dm_text: r.dm_text, dm_url: r.dm_url });
+  const fbRuleOut = (r: FbRule) => ({ id: r.id, kind: r.kind ?? "comment", name: r.name, status: r.status, match_all: r.match_all === 1, keywords: ruleKeywords(r), public_reply_text: r.public_reply_text, dm_text: r.dm_text, dm_url: r.dm_url, post_ids: rulePosts(r) });
   api.get("/facebook/rules", async (c) => {
     const blocked = await fbRulesGate(c);
     if (blocked) return blocked;
@@ -2890,7 +2891,8 @@ export function createApp() {
     const now = Date.now();
     // A welcome message answers anyone, has no public reply; a Messenger keyword reply has no public reply either.
     const welcome = d.kind === "welcome";
-    const vals = [d.name, d.kind, d.status, welcome ? 0 : d.match_all ? 1 : 0, JSON.stringify(welcome ? [] : [...new Set(d.keywords)]), d.kind === "comment" ? d.public_reply_text || null : null, d.dm_text || null, d.dm_url || null, now];
+    const posts = d.kind === "comment" ? [...new Set(d.post_ids)] : [];
+    const vals = [d.name, d.kind, d.status, welcome ? 0 : d.match_all ? 1 : 0, JSON.stringify(welcome ? [] : [...new Set(d.keywords)]), d.kind === "comment" ? d.public_reply_text || null : null, d.dm_text || null, d.dm_url || null, posts.length ? JSON.stringify(posts) : null, now];
     if (welcome) {
       const other = await first<{ id: number }>(c.env.DB, "SELECT id FROM facebook_rules WHERE tenant_id = ? AND kind = 'welcome' AND id != ?", T(c), id ?? 0);
       if (other) return apiError(c, 409, "welcome_exists", "عندك رسالة ترحيب — عدّلها بدل ما تضيف ثانية");
@@ -2898,16 +2900,34 @@ export function createApp() {
     if (id === null) {
       const n = (await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM facebook_rules WHERE tenant_id = ?", T(c)))?.n ?? 0;
       if (n >= FB_RULES_MAX) return apiError(c, 409, "limit", `الحد ${FB_RULES_MAX} ردود تلقائية`);
-      const r = await first<{ id: number }>(c.env.DB, "INSERT INTO facebook_rules (tenant_id, name, kind, status, match_all, keywords, public_reply_text, dm_text, dm_url, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now);
+      const r = await first<{ id: number }>(c.env.DB, "INSERT INTO facebook_rules (tenant_id, name, kind, status, match_all, keywords, public_reply_text, dm_text, dm_url, post_ids, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now);
       await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.created", String(r!.id));
       return c.json({ ok: true, id: r!.id });
     }
-    const r = await first<{ id: number }>(c.env.DB, "UPDATE facebook_rules SET name = ?, kind = ?, status = ?, match_all = ?, keywords = ?, public_reply_text = ?, dm_text = ?, dm_url = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, id, T(c));
+    const r = await first<{ id: number }>(c.env.DB, "UPDATE facebook_rules SET name = ?, kind = ?, status = ?, match_all = ?, keywords = ?, public_reply_text = ?, dm_text = ?, dm_url = ?, post_ids = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, id, T(c));
     if (!r) return apiError(c, 404, "not_found", "غير موجود");
     await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.updated", String(id));
     return c.json({ ok: true, id });
   };
   api.post("/facebook/rules", (c) => saveFbRule(c, null));
+  // The page's latest posts, to pick which posts a comment rule answers.
+  api.get("/facebook/posts", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const page = await tenantPage(c.env.DB, T(c));
+    const token = page ? await pageToken(c.env, page.page_id) : null;
+    if (!page || !token) return apiError(c, 409, "no_page", "اربط صفحة فيسبوك أول");
+    try {
+      const r = await fetch(`https://graph.facebook.com/${c.env.META_API_VERSION || "v26.0"}/${encodeURIComponent(page.page_id)}/posts?fields=id,message,full_picture,created_time&limit=30`, { headers: { Authorization: `Bearer ${token}` } });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok || j?.error) return apiError(c, 502 as any, "meta_error", "تعذّر جلب منشورات الصفحة — حاول بعد شوي");
+      return c.json({
+        posts: (j.data ?? []).map((p: any) => ({ id: String(p.id), text: p.message ? String(p.message).slice(0, 120) : null, picture: p.full_picture ?? null, created_at: p.created_time ? Date.parse(p.created_time) : null })),
+      });
+    } catch {
+      return apiError(c, 502 as any, "meta_error", "تعذّر جلب منشورات الصفحة — حاول بعد شوي");
+    }
+  });
   api.put("/facebook/rules/:id", (c) => {
     const id = idParam(c);
     return id ? saveFbRule(c, id) : apiError(c, 404, "not_found", "غير موجود");

@@ -34,3 +34,5 @@ CREATE INDEX IF NOT EXISTS fb_messages_participant ON fb_messages(participant_id
 
 -- Rule kinds: comment (existing), message (keyword in a Messenger message), welcome (first message from a person).
 ALTER TABLE facebook_rules ADD COLUMN kind TEXT NOT NULL DEFAULT 'comment';
+-- Comment rules on chosen posts only (JSON array of post ids "pageid_postid"; null/empty = every post).
+ALTER TABLE facebook_rules ADD COLUMN post_ids TEXT;

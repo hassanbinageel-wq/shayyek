@@ -26,6 +26,17 @@ export interface FbRule {
   dm_text: string | null;
   dm_url: string | null;
   kind?: "comment" | "message" | "welcome";
+  post_ids?: string | null;
+}
+
+/** The posts a comment rule is limited to (empty = every post). */
+export function rulePosts(r: Pick<FbRule, "post_ids">): string[] {
+  try {
+    const k = JSON.parse(r.post_ids ?? "[]");
+    return Array.isArray(k) ? k.map(String).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** A new comment from a page webhook (only what the reply needs; the comment text is not stored). */
@@ -117,7 +128,11 @@ export async function replyToComment(env: Env, c: FbComment, f: Fetch = (i, init
   const ent = gate.ent;
 
   const rules = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? AND status = 'active' AND kind = 'comment' ORDER BY id", tenantId);
-  const hit = matchRule(rules, c.message);
+  // A rule limited to some posts only answers comments on those posts.
+  const hit = matchRule(rules.filter((r) => {
+    const posts = rulePosts(r);
+    return !posts.length || (!!c.postId && posts.includes(c.postId));
+  }), c.message);
   if (!hit) return { status: "ignored", reason: "no_rule_match" };
   const { rule, keyword } = hit;
 

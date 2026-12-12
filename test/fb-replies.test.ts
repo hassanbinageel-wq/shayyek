@@ -136,6 +136,15 @@ describe("automatic replies to Facebook comments", () => {
     expect(sent.every((s) => s.url.startsWith("PA"))).toBe(true);
   });
 
+  it("a rule limited to chosen posts answers comments on those posts only", async () => {
+    await connectPage(1, "111");
+    expect((await call("/api/facebook/rules", OWNER, "POST", { ...rule, post_ids: ["111_1"] })).status).toBe(200);
+    expect(j(await call("/api/facebook/rules", OWNER)).rules[0].post_ids).toEqual(["111_1"]);
+    expect((await replyToComment(TEST_ENV, { ...comment("111", 1, "السعر"), postId: "111_2" }, graph)).reason).toBe("no_rule_match");
+    expect((await replyToComment(TEST_ENV, { ...comment("111", 2, "السعر"), postId: "111_1" }, graph)).status).toBe("replied");
+    expect((await call("/api/facebook/rules", OWNER, "POST", { ...rule, post_ids: ["not-a-post"] })).status).toBe(422);
+  });
+
   it("validation: a keyword (or all comments) and at least one reply", async () => {
     await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
     expect((await call("/api/facebook/rules", A, "POST", { name: "r", dm_text: "x" })).status).toBe(422);
