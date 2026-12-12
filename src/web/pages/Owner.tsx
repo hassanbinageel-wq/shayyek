@@ -693,7 +693,7 @@ const LIMIT_FIELDS: Array<[string, string]> = [
 function PlansTab() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/plans"), []);
   const { data: catalog, reload: reloadCatalog } = useAsync(() => api<any>("/api/public/plans"), []);
-  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; publish_scope_customers: boolean; follow_step_customers: boolean; human_agent?: boolean }>("/api/owner/settings"), []);
+  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; publish_scope_customers: boolean; follow_step_customers: boolean; human_agent?: boolean; facebook_customers?: boolean }>("/api/owner/settings"), []);
   const [contact, setContact] = useState<string | null>(null);
   const [download, setDownload] = useState<string | null>(null);
   const [cardLabel, setCardLabel] = useState<string | null>(null);
@@ -726,6 +726,17 @@ function PlansTab() {
           description={settings.publish_scope_customers ? "مفعّل: كل عميل يُطلب منه إذن النشر عند الربط، والجدولة تشتغل حسب باقته (الترقية تشتغل بدون إعادة ربط)." : "موقوف: الإذن يُطلب من حسابك فقط — الجدولة ما تشتغل للعملاء."}
         />
         <p className="muted mt-2 text-xs">صمّام أمان: أوقفه فقط لو رفضت Meta إذن النشر في المراجعة، عشان يقدر العملاء يربطون حساباتهم.</p>
+      </Card>
+      <Card title="🔵 ربط فيسبوك للعملاء">
+        <Toggle
+          checked={!!settings.facebook_customers}
+          onChange={async (on) => {
+            if (on && !(await askConfirm({ title: "إظهار ربط فيسبوك للعملاء؟", message: "عملاء الباقة الاحترافية يشوفون مربع «فيسبوك» في صفحة الربط ويقدرون يربطون صفحاتهم.\n\nشغّله بعد ما توافق Meta على صلاحيات الصفحات وماسنجر في مراجعة التطبيق — قبلها ربط العملاء يفشل.", confirmLabel: "أظهر للعملاء" }))) return;
+            saveSetting({ facebook_customers: on });
+          }}
+          label="إظهار ربط صفحة فيسبوك للعملاء"
+          description={settings.facebook_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون صفحاتهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
+        />
       </Card>
       <Card title="🧑‍💼 الرد بعد 24 ساعة (Human Agent)">
         <Toggle

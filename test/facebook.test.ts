@@ -48,6 +48,7 @@ beforeEach(async () => {
   await call(`/api/owner/tenants/${tB}/plan`, OWNER, "POST", { plan_id: "basic", days: 30 });
   A = await login("shop_a", "another-strong-password");
   B = await login("shop_b", "another-strong-password");
+  await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
 });
 
 /** Start the login as `who`, then come back from Facebook with a code. */
@@ -59,6 +60,16 @@ async function loginBack(who: H) {
 }
 
 describe("Facebook Pages: connection (phase 1)", () => {
+  it("hidden from customers until the owner turns it on; the owner always has it", async () => {
+    await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: false });
+    expect(j(await call("/api/facebook", A))).toMatchObject({ open: false, allowed: false });
+    expect((await call("/api/facebook/connect", A, "POST", {})).status).toBe(403);
+    expect(j(await call("/api/facebook", OWNER))).toMatchObject({ open: true, allowed: true });
+    expect((await call("/api/facebook/connect", OWNER, "POST", {})).status).toBe(200);
+    await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
+    expect(j(await call("/api/facebook", A)).allowed).toBe(true);
+  });
+
   it("only the top plan may connect; the basic plan is told to upgrade", async () => {
     expect(j(await call("/api/facebook", A)).allowed).toBe(true);
     expect(j(await call("/api/facebook", B)).allowed).toBe(false);

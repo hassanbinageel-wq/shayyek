@@ -20,8 +20,8 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
   }, [pickId]);
 
   if (!data) return null;
-  // Not switched on for the service yet: only the owner sees why.
-  if (!data.configured && !isOwner) return null;
+  // Hidden from customers until the owner opens it (after Meta's approval) and the Meta app is set up.
+  if (!isOwner && (!data.open || !data.configured)) return null;
   const p = data.page;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

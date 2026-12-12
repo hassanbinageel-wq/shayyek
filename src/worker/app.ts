@@ -2652,11 +2652,12 @@ export function createApp() {
       publish_scope_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, PUBLISH_SCOPE_SWITCH, true),
       follow_step_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, true),
       human_agent: await humanAgentOn(c.env.DB),
+      facebook_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true,
     }),
   );
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
-    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(),
+    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), publish_scope_customers: z.boolean().optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2673,6 +2674,10 @@ export function createApp() {
     if (p.data.silence_alert !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "silence_alert", p.data.silence_alert);
     if (p.data.price_note !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "price_note", p.data.price_note);
     if (p.data.code_box) await setSetting(c.env.DB, OWNER_TENANT, "code_box", p.data.code_box);
+    if (p.data.facebook_customers !== undefined) {
+      await setSetting(c.env.DB, OWNER_TENANT, "facebook_customers", p.data.facebook_customers);
+      await audit(c.env.DB, T(c), c.get("session").username, "facebook_customers.updated", undefined, { enabled: p.data.facebook_customers });
+    }
     if (p.data.human_agent !== undefined) {
       // Replies after the 24 hours (Meta's Human Agent tag): turned on once Meta has approved the feature.
       await setSetting(c.env.DB, OWNER_TENANT, "human_agent", p.data.human_agent);
@@ -2802,11 +2807,15 @@ export function createApp() {
   });
 
   // ---- Facebook Page of this customer (top plan)
+  // Customers see Facebook only once the owner turns it on (after Meta approves the permissions); the owner always does.
+  const facebookOpen = async (c: C) => c.get("session").is_owner || (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true;
   api.get("/facebook", async (c) => {
     const e = await ENT(c);
-    return c.json({ configured: facebookConfigured(c.env), allowed: !!e.active && !!e.limits.facebook, page: await tenantPage(c.env.DB, T(c)), redirect_uri: facebookRedirectUri(c.env), webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/facebook` });
+    const open = await facebookOpen(c);
+    return c.json({ configured: facebookConfigured(c.env), open, allowed: open && !!e.active && !!e.limits.facebook, page: await tenantPage(c.env.DB, T(c)), redirect_uri: facebookRedirectUri(c.env), webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/facebook` });
   });
   api.post("/facebook/connect", async (c) => {
+    if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
     const blocked = await planBlock(c, "facebook");
     if (blocked) return blocked;
     if (!facebookConfigured(c.env)) return apiError(c, 503, "not_configured", "ربط فيسبوك غير مفعّل على الخادم بعد");
@@ -2825,6 +2834,7 @@ export function createApp() {
     return c.json({ pages });
   });
   api.post("/facebook/pending/:pid/choose", async (c) => {
+    if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
     const blocked = await planBlock(c, "facebook");
     if (blocked) return blocked;
     const p = await parseBody(c, z.object({ page_id: z.string().regex(/^\d{1,30}$/) }));
