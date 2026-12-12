@@ -79,6 +79,7 @@ import { duplicateIgFlags, freePlanRefusal, networkRefusal, recordFreeStart } fr
 import { isDisposable } from "./lib/disposable";
 import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
+import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, type FbRule } from "./services/fbreplies";
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
@@ -457,6 +458,9 @@ export function createApp() {
       console.error("facebook webhook store failed", sanitize(String(err)));
       return c.text("storage error", 500); // Meta will retry
     }
+    // Automatic comment replies run after the 200 (Meta wants a fast answer); each comment is claimed once.
+    const comments = commentsOf(body);
+    if (comments.length) c.executionCtx.waitUntil(replyToComments(c.env, comments));
     return c.text("ok", 200);
   });
   app.get("/oauth/facebook/callback", async (c) => {
@@ -2842,6 +2846,68 @@ export function createApp() {
       if (e instanceof FbConnectError) return apiError(c, e.code === "expired" || e.code === "not_found" ? 404 : 409, e.code, e.message);
       throw e;
     }
+  });
+  // ---- Facebook comment auto-replies (rules + activity). Same access as connecting a page.
+  const fbRuleSchema = z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      status: z.enum(["active", "paused"]).default("active"),
+      match_all: z.boolean().default(false),
+      keywords: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+      public_reply_text: z.string().trim().max(500).nullable().optional(),
+      dm_text: z.string().trim().max(1000).nullable().optional(),
+      dm_url: z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://").nullable().optional(),
+    })
+    .refine((d) => d.match_all || d.keywords.length > 0, { message: "أضف كلمة واحدة على الأقل، أو اختر «كل التعليقات»" })
+    .refine((d) => !!d.public_reply_text || !!d.dm_text, { message: "اكتب ردًا على التعليق أو رسالة خاصة على الأقل" });
+  const fbRulesGate = async (c: C) => {
+    if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
+    return planBlock(c, "facebook");
+  };
+  const fbRuleOut = (r: FbRule) => ({ id: r.id, name: r.name, status: r.status, match_all: r.match_all === 1, keywords: ruleKeywords(r), public_reply_text: r.public_reply_text, dm_text: r.dm_text, dm_url: r.dm_url });
+  api.get("/facebook/rules", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const rules = await all<FbRule>(c.env.DB, "SELECT * FROM facebook_rules WHERE tenant_id = ? ORDER BY id", T(c));
+    const replies = await all(
+      c.env.DB,
+      "SELECT r.id, r.rule_id, f.name AS rule_name, r.keyword, r.public_status, r.dm_status, r.error, r.created_at FROM facebook_replies r LEFT JOIN facebook_rules f ON f.id = r.rule_id AND f.tenant_id = r.tenant_id WHERE r.tenant_id = ? ORDER BY r.id DESC LIMIT 20",
+      T(c),
+    );
+    return c.json({ rules: rules.map(fbRuleOut), replies, max: FB_RULES_MAX });
+  });
+  const saveFbRule = async (c: C, id: number | null) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, fbRuleSchema);
+    if (!p.ok) return p.res;
+    const d = p.data;
+    const now = Date.now();
+    const vals = [d.name, d.status, d.match_all ? 1 : 0, JSON.stringify([...new Set(d.keywords)]), d.public_reply_text || null, d.dm_text || null, d.dm_url || null, now];
+    if (id === null) {
+      const n = (await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM facebook_rules WHERE tenant_id = ?", T(c)))?.n ?? 0;
+      if (n >= FB_RULES_MAX) return apiError(c, 409, "limit", `الحد ${FB_RULES_MAX} ردود تلقائية`);
+      const r = await first<{ id: number }>(c.env.DB, "INSERT INTO facebook_rules (tenant_id, name, status, match_all, keywords, public_reply_text, dm_text, dm_url, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now);
+      await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.created", String(r!.id));
+      return c.json({ ok: true, id: r!.id });
+    }
+    const r = await first<{ id: number }>(c.env.DB, "UPDATE facebook_rules SET name = ?, status = ?, match_all = ?, keywords = ?, public_reply_text = ?, dm_text = ?, dm_url = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, id, T(c));
+    if (!r) return apiError(c, 404, "not_found", "غير موجود");
+    await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.updated", String(id));
+    return c.json({ ok: true, id });
+  };
+  api.post("/facebook/rules", (c) => saveFbRule(c, null));
+  api.put("/facebook/rules/:id", (c) => {
+    const id = idParam(c);
+    return id ? saveFbRule(c, id) : apiError(c, 404, "not_found", "غير موجود");
+  });
+  api.delete("/facebook/rules/:id", async (c) => {
+    const id = idParam(c);
+    if (!id) return apiError(c, 404, "not_found", "غير موجود");
+    const r = await first<{ id: number }>(c.env.DB, "DELETE FROM facebook_rules WHERE id = ? AND tenant_id = ? RETURNING id", id, T(c));
+    if (!r) return apiError(c, 404, "not_found", "غير موجود");
+    await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.deleted", String(id));
+    return c.json({ ok: true });
   });
   api.delete("/facebook", async (c) => {
     const ok = await disconnectPage(c.env, T(c));

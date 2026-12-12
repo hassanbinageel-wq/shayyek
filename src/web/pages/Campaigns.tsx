@@ -5,6 +5,7 @@ import { Link, navigate } from "../App";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Badge, Modal, Spinner, toast, useAsync } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { FacebookRules } from "../components/FacebookRules";
 
 const TYPE_ICON: Record<string, string> = { comment: "msg", story_reply: "play", story_mention: "sparkle" };
 const TYPE_GRAD: Record<string, string> = {
@@ -197,6 +198,7 @@ export function CampaignsPage() {
         </div>
         <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />أتمتة جديدة</Link>
       </header>
+      <FacebookRules />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />

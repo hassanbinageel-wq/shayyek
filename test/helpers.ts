@@ -128,6 +128,11 @@ export function makeCtx(meta: MockMeta, clock?: { t: number }): EngineContext {
 }
 
 const TABLES = [
+  "facebook_replies",
+  "facebook_rules",
+  "facebook_events",
+  "facebook_oauth_pending",
+  "facebook_pages",
   "fixed_code_uses",
   "fixed_codes",
   "push_subscriptions",

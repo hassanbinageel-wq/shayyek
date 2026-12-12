@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { api } from "../api";
+import { askConfirm } from "./Confirm";
+import { Field, Modal, fmtTime, toast, useAsync } from "./ui";
+
+type Rule = { id: number; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null };
+type Reply = { id: number; rule_name: string | null; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number };
+const EMPTY: Omit<Rule, "id"> = { name: "", status: "active", match_all: false, keywords: [], public_reply_text: "", dm_text: "", dm_url: "" };
+
+const STATUS: Record<string, [string, string]> = {
+  sent: ["✓", "text-emerald-600 dark:text-emerald-400"],
+  failed: ["✕", "text-red-600 dark:text-red-400"],
+  skipped: ["—", "muted"],
+};
+const REASON: Record<string, string> = { cooldown: "نفس الشخص خلال 24 ساعة", quota: "خلصت رسائل الباقة", no_token: "الصفحة تحتاج إعادة ربط" };
+
+/** Automatic replies to Facebook Page comments (shown once a page is connected and the plan includes Facebook). */
+export function FacebookRules() {
+  const fb = useAsync(() => api<any>("/api/facebook"), []);
+  const show = !!fb.data?.allowed && !!fb.data?.page;
+  const { data, reload } = useAsync(() => (show ? api<{ rules: Rule[]; replies: Reply[]; max: number }>("/api/facebook/rules") : Promise.resolve(null)), [show]);
+  const [edit, setEdit] = useState<(Omit<Rule, "id"> & { id?: number }) | null>(null);
+  const [kw, setKw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState(false);
+  if (!show || !data) return null;
+
+  const save = async () => {
+    if (!edit) return;
+    const keywords = [...edit.keywords, ...kw.split(/[,،\n]/).map((s) => s.trim()).filter(Boolean)];
+    setBusy(true);
+    try {
+      const body = { ...edit, keywords, public_reply_text: edit.public_reply_text || null, dm_text: edit.dm_text || null, dm_url: edit.dm_url || null };
+      delete (body as any).id;
+      await api(edit.id ? `/api/facebook/rules/${edit.id}` : "/api/facebook/rules", { method: edit.id ? "PUT" : "POST", body });
+      toast("تم الحفظ");
+      setEdit(null);
+      setKw("");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = async (r: Rule) => {
+    try {
+      await api(`/api/facebook/rules/${r.id}`, { method: "PUT", body: { ...r, status: r.status === "active" ? "paused" : "active" } });
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  const remove = async (r: Rule) => {
+    if (!(await askConfirm({ title: `حذف «${r.name}»؟`, message: "يتوقف الرد التلقائي على تعليقات فيسبوك بهذه الكلمات.", confirmLabel: "احذف", danger: true }))) return;
+    try {
+      await api(`/api/facebook/rules/${r.id}`, { method: "DELETE" });
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-[#1877f2]/30 bg-[var(--surface)] p-4" aria-label="ردود تعليقات فيسبوك">
+      <header className="flex flex-wrap items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#1877f2] font-[Arial] text-2xl font-black text-white" aria-hidden>f</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-display font-extrabold">ردود تعليقات فيسبوك</div>
+          <div className="muted truncate text-xs">صفحة «{fb.data.page.name ?? "فيسبوك"}» — رد تحت التعليق ورسالة خاصة في ماسنجر</div>
+        </div>
+        <div className="flex w-full gap-2 sm:w-auto">
+          {data.replies.length > 0 && <button className="btn btn-ghost min-h-10 flex-1 text-sm sm:flex-none" onClick={() => setLog(true)}>آخر الردود</button>}
+          {data.rules.length < data.max && <button className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#1877f2] !bg-none sm:flex-none" onClick={() => setEdit({ ...EMPTY })}>+ رد تلقائي</button>}
+        </div>
+      </header>
+      {data.rules.length === 0 ? (
+        <p className="muted mt-3 text-sm">ما عندك ردود تلقائية على فيسبوك. أضف كلمة مثل «السعر» وشيّك يرد على كل من يكتبها في تعليق.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {data.rules.map((r) => (
+            <li key={r.id} className="surface-2 flex flex-wrap items-center gap-2 rounded-xl p-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  {r.name}
+                  <span className={`chip text-[10px] ${r.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{r.status === "active" ? "نشط" : "متوقف"}</span>
+                </div>
+                <div className="muted truncate text-xs">
+                  {r.match_all ? "كل التعليقات" : r.keywords.map((k) => `«${k}»`).join(" · ")} ← {[r.dm_text && "رسالة خاصة", r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
+                </div>
+              </div>
+              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => toggle(r)}>{r.status === "active" ? "إيقاف" : "تشغيل"}</button>
+              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => { setKw(""); setEdit({ ...r, public_reply_text: r.public_reply_text ?? "", dm_text: r.dm_text ?? "", dm_url: r.dm_url ?? "" }); }}>تعديل</button>
+              <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={() => remove(r)}>حذف</button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "تعديل رد فيسبوك" : "رد تلقائي جديد على فيسبوك"}>
+        {edit && (
+          <div className="space-y-3">
+            <Field label="الاسم">
+              <input className="input" maxLength={60} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="مثال: السعر" />
+            </Field>
+            <Field label="متى يرد؟">
+              <div className="seg" role="group">
+                <button type="button" className={!edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: false })}>تعليق فيه كلمة</button>
+                <button type="button" className={edit.match_all ? "on" : ""} onClick={() => setEdit({ ...edit, match_all: true })}>كل التعليقات</button>
+              </div>
+            </Field>
+            {!edit.match_all && (
+              <Field label="الكلمات" hint="افصل بينها بفاصلة. يرد إذا التعليق فيه أي كلمة منها.">
+                <div className="flex flex-wrap gap-1.5">
+                  {edit.keywords.map((k) => (
+                    <button key={k} type="button" className="chip surface-2" onClick={() => setEdit({ ...edit, keywords: edit.keywords.filter((x) => x !== k) })}>{k} ✕</button>
+                  ))}
+                </div>
+                <input className="input mt-1.5" value={kw} onChange={(e) => setKw(e.target.value)} placeholder="السعر، بكم، تفاصيل" />
+              </Field>
+            )}
+            <Field label="رسالة خاصة في ماسنجر" hint="توصل للشخص في الخاص مرة وحدة لكل تعليق.">
+              <textarea className="input min-h-20" maxLength={1000} value={edit.dm_text ?? ""} onChange={(e) => setEdit({ ...edit, dm_text: e.target.value })} placeholder="هلا! هذي التفاصيل…" />
+            </Field>
+            <Field label="رابط مع الرسالة (اختياري)">
+              <input className="input" dir="ltr" maxLength={300} value={edit.dm_url ?? ""} onChange={(e) => setEdit({ ...edit, dm_url: e.target.value })} placeholder="https://" />
+            </Field>
+            <Field label="رد تحت التعليق (اختياري)" hint="يظهر للكل تحت تعليق الشخص.">
+              <input className="input" maxLength={500} value={edit.public_reply_text ?? ""} onChange={(e) => setEdit({ ...edit, public_reply_text: e.target.value })} placeholder="أرسلنا لك التفاصيل في الخاص 👋" />
+            </Field>
+            <p className="muted text-xs">كل شخص ياخذ رد واحد من هذا الرد التلقائي كل 24 ساعة. الرسائل تنحسب من رصيد باقتك.</p>
+            <button className="btn btn-primary w-full !bg-[#1877f2] !bg-none" disabled={busy} onClick={save}>حفظ</button>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={log} onClose={() => setLog(false)} title="آخر ردود فيسبوك">
+        <ul className="space-y-1.5 text-sm">
+          {data.replies.map((r) => (
+            <li key={r.id} className="surface-2 rounded-xl p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <b className="truncate">{r.rule_name ?? "رد محذوف"}{r.keyword ? ` · «${r.keyword}»` : ""}</b>
+                <span className="muted shrink-0 text-xs">{fmtTime(r.created_at)}</span>
+              </div>
+              <div className="text-xs">
+                الخاص <span className={STATUS[r.dm_status]?.[1]}>{STATUS[r.dm_status]?.[0]}</span> · التعليق <span className={STATUS[r.public_status]?.[1]}>{STATUS[r.public_status]?.[0]}</span>
+                {r.error && <span className="muted"> · {REASON[r.error] ?? r.error}</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </section>
+  );
+}

@@ -78,7 +78,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
                 <div className="muted truncate text-[11px]">{p.webhook_status === "subscribed" ? "استقبال التعليقات والرسائل مفعّل ✓" : "الاستقبال غير مفعّل — أعد الربط"} · آخر حدث {fmtTime(p.last_webhook_at)}</div>
               </div>
             </div>
-            <p className="muted text-[11px]">الردود التلقائية على فيسبوك جاية في التحديث الجاي — الحين الصفحة مربوطة وتستقبل التعليقات والرسائل.</p>
+            <a className="btn btn-ghost w-full min-h-10 text-sm" href="#/campaigns">إعداد الردود التلقائية على تعليقات فيسبوك ←</a>
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-ghost min-h-10 text-sm" disabled={busy} onClick={connect}>إعادة الربط</button>
               <button
@@ -99,7 +99,8 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
           </div>
         ) : (
           <div className="mt-3 space-y-3">
-            <p className="muted text-xs leading-relaxed">اربط <b>صفحة</b> فيسبوك (مو الحساب الشخصي) عشان يرد شيّك على تعليقاتها ورسائل ماسنجر. صفحة وحدة لكل اشتراك.</p>
+            <p className="muted text-xs leading-relaxed">اربط <b>صفحة</b> فيسبوك عشان يرد شيّك على تعليقاتها ورسائل ماسنجر. صفحة وحدة لكل اشتراك.</p>
+            <p className="rounded-xl bg-blue-50 p-2.5 text-[11px] leading-relaxed text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">ℹ️ الربط يكون لـ<b>صفحة فيسبوك</b> فقط، مو الحساب الشخصي — هذا شرط Meta لكل أدوات الرد التلقائي. ما عندك صفحة؟ سوّها من فيسبوك ← الصفحات ← إنشاء صفحة.</p>
             <button className="btn btn-primary w-full !bg-[#1877f2] !bg-none" disabled={busy} onClick={connect}>ربط صفحة فيسبوك</button>
           </div>
         )}
