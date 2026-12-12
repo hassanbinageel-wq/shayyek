@@ -1,4 +1,5 @@
 import { askConfirm, askChoice } from "../components/Confirm";
+import { BrandTile } from "../components/BrandLogos";
 import { useState } from "react";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
@@ -50,9 +51,7 @@ export function ConnectionPage() {
         <div className="grid gap-3 md:grid-cols-2">
           <section className={`rounded-2xl border p-4 ${connected ? (a.status === "active" ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]"}`} aria-label="إنستقرام">
             <header className="flex items-center gap-3">
-              <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: "radial-gradient(circle at 30% 110%, #fdd96b 0 15%, #f5803e 32%, #dd2a7b 58%, #8134af 85%)" }} aria-hidden>
-                <span className="block size-5 rounded-md border-[3px] border-white" />
-              </span>
+              <BrandTile brand="instagram" />
               <div className="min-w-0 flex-1">
                 <div className="font-display text-base font-extrabold">إنستقرام</div>
                 <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>Instagram</div>

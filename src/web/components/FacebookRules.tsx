@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BrandTile } from "./BrandLogos";
 import { navigate } from "../App";
 import { api } from "../api";
 import { askConfirm } from "./Confirm";
@@ -52,7 +53,7 @@ export function FacebookRules() {
   return (
     <section className="rounded-2xl border border-[#1877f2]/30 bg-[var(--surface)] p-4" aria-label="ردود تعليقات فيسبوك">
       <header className="flex flex-wrap items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#1877f2] font-[Arial] text-2xl font-black text-white" aria-hidden>f</span>
+        <BrandTile brand="facebook" size={40} />
         <div className="min-w-0 flex-1">
           <div className="font-display font-extrabold">أتمتة فيسبوك</div>
           <div className="muted truncate text-xs">صفحة «{fb.data.page.name ?? "فيسبوك"}» — تعليقات الصفحة ورسائل ماسنجر</div>

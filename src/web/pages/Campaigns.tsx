@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BrandTile } from "../components/BrandLogos";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
@@ -206,12 +207,12 @@ export function CampaignsPage() {
       <Modal open={choose} onClose={() => setChoose(false)} title="أتمتة جديدة — على أي منصة؟" center>
         <div className="grid gap-3 sm:grid-cols-2">
           <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-pink-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/new"); }}>
-            <span className="grid size-12 place-items-center rounded-2xl text-white" style={{ background: "linear-gradient(135deg,#f58529,#dd2a7b 50%,#8134af)" }}><Icon name="instagram" size={24} /></span>
+            <BrandTile brand="instagram" />
             <b className="font-display">إنستقرام</b>
             <span className="muted text-xs">تعليقات المنشورات والريلز، الستوري، المنشن</span>
           </button>
           <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-blue-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/fb/new"); }}>
-            <span className="grid size-12 place-items-center rounded-2xl bg-[#1877f2] font-[Arial] text-2xl font-black text-white">f</span>
+            <BrandTile brand="facebook" />
             <b className="font-display">فيسبوك</b>
             <span className="muted text-xs">تعليقات الصفحة، رسائل ماسنجر، رسالة ترحيب</span>
           </button>

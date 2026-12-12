@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BrandTile } from "./BrandLogos";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
 import { askConfirm } from "./Confirm";
@@ -51,7 +52,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
     <>
       <section className={`rounded-2xl border p-4 ${tone}`} aria-label="فيسبوك">
         <header className="flex items-center gap-3">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#1877f2] font-[Arial] text-3xl font-black text-white" aria-hidden>f</span>
+          <BrandTile brand="facebook" />
           <div className="min-w-0 flex-1">
             <div className="font-display text-base font-extrabold">فيسبوك</div>
             <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>Facebook Page</div>

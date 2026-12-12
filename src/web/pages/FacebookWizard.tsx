@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BrandTile } from "../components/BrandLogos";
 import { api } from "../api";
 import { navigate } from "../App";
 import { Alert, Card, Field, Modal, Spinner, toast } from "../components/ui";
@@ -252,7 +253,7 @@ export function FacebookWizard({ id }: { id: number | null }) {
             <span>{id ? "تعديل أتمتة فيسبوك" : "أتمتة فيسبوك جديدة"}</span>
           </nav>
           <h1 className="mt-1 flex items-center gap-2 truncate text-2xl font-extrabold leading-tight sm:text-[28px]">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#1877f2] font-[Arial] text-lg font-black text-white">f</span>
+            <BrandTile brand="facebook" size={34} />
             <span className="truncate">{form.name.trim() || (id ? "تعديل أتمتة" : "أتمتة فيسبوك جديدة")}</span>
           </h1>
         </div>

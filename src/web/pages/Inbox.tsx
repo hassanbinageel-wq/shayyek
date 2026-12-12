@@ -1,4 +1,5 @@
 import { DmMenuEditor, MenuHelp } from "../components/DmMenuEditor";
+import { FacebookLogo } from "../components/BrandLogos";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { askText } from "../components/Confirm";
@@ -37,7 +38,7 @@ function left(ms: number): string {
 /** A small Facebook / Instagram mark on an avatar. */
 function PlatformDot({ platform }: { platform?: string }) {
   if (platform !== "facebook") return null;
-  return <span className="absolute -bottom-0.5 -left-0.5 grid size-4 place-items-center rounded-full bg-[#1877f2] font-[Arial] text-[10px] font-black text-white ring-2 ring-[var(--surface)]" title="ماسنجر">f</span>;
+  return <span className="absolute -bottom-0.5 -left-0.5 grid place-items-center rounded-full ring-2 ring-[var(--surface)]" title="ماسنجر"><FacebookLogo size={16} /></span>;
 }
 /** Conversation key in the list: "ig:<id>" (Instagram) or "fb:<id>" (Messenger). */
 const keyOf = (c: { id: number; platform?: string }) => `${c.platform === "facebook" ? "fb" : "ig"}:${c.id}`;
