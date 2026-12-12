@@ -1,5 +1,5 @@
 import { DmMenuEditor, MenuHelp } from "../components/DmMenuEditor";
-import { FacebookLogo } from "../components/BrandLogos";
+import { BrandTile, FacebookLogo } from "../components/BrandLogos";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { askText } from "../components/Confirm";
@@ -196,6 +196,12 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
 export function InboxPage() {
   const [view, setView] = useState<"chats" | "menu">(() => (location.hash.includes("view=menu") ? "menu" : "chats"));
   const [help, setHelp] = useState(false);
+  const [menuPlatform, setMenuPlatform] = useState<"instagram" | "facebook">("instagram");
+  // The platform choice shows once a Facebook page is connected (and the plan includes Facebook).
+  const [fbMenu, setFbMenu] = useState(false);
+  useEffect(() => {
+    api<any>("/api/facebook").then((r) => setFbMenu(!!r?.allowed && !!r?.page)).catch(() => undefined);
+  }, []);
   if (view === "menu")
     return (
       <div className="space-y-4">
@@ -206,7 +212,17 @@ export function InboxPage() {
         />
         <MenuHelp open={help} onClose={() => setHelp(false)} />
         <InboxTabs view={view} setView={setView} />
-        <DmMenuEditor />
+        {fbMenu && (
+          <div className="grid max-w-md grid-cols-2 gap-2" role="group" aria-label="المنصة">
+            {(["instagram", "facebook"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={menuPlatform === k} onClick={() => setMenuPlatform(k)} className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-right font-bold transition ${menuPlatform === k ? (k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : "border-pink-500 bg-pink-500/5") : "border-[var(--border)] hover:bg-[var(--surface-2)]"}`}>
+                <BrandTile brand={k} size={36} />
+                {k === "instagram" ? "إنستقرام" : "ماسنجر (فيسبوك)"}
+              </button>
+            ))}
+          </div>
+        )}
+        <DmMenuEditor key={menuPlatform} platform={fbMenu ? menuPlatform : "instagram"} />
       </div>
     );
   return <Chats tabs={<InboxTabs view={view} setView={setView} />} />;

@@ -1,14 +1,17 @@
-import { useState } from "react";
-import { BrandTile } from "./BrandLogos";
 import { navigate } from "../App";
 import { api } from "../api";
 import { askConfirm } from "./Confirm";
-import { Modal, fmtTime, toast, useAsync } from "./ui";
+import { Badge, Modal, fmtTime, toast } from "./ui";
+import { BrandTile } from "./BrandLogos";
+import { Icon } from "./Icon";
 
-type Kind = "comment" | "message" | "welcome";
-type Rule = { id: number; kind: Kind; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null; post_ids: string[] };
-type Reply = { id: number; rule_name: string | null; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number };
+export type FbKind = "comment" | "message" | "welcome";
+export type FbRule = { id: number; kind: FbKind; name: string; status: "active" | "paused"; match_all: boolean; keywords: string[]; public_reply_text: string | null; dm_text: string | null; dm_url: string | null; post_ids: string[]; sent: number };
+export type FbReply = { id: number; rule_name: string | null; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number };
+export type FbRulesData = { rules: FbRule[]; replies: FbReply[]; max: number };
 
+export const FB_KIND_LABEL: Record<FbKind, string> = { comment: "تعليقات الصفحة", message: "رسائل ماسنجر", welcome: "رسالة ترحيب" };
+const KIND_ICON: Record<FbKind, string> = { comment: "msg", message: "send", welcome: "sparkle" };
 const STATUS: Record<string, [string, string]> = {
   sent: ["✓", "text-emerald-600 dark:text-emerald-400"],
   failed: ["✕", "text-red-600 dark:text-red-400"],
@@ -16,83 +19,67 @@ const STATUS: Record<string, [string, string]> = {
 };
 const REASON: Record<string, string> = { cooldown: "نفس الشخص خلال 24 ساعة", quota: "خلصت رسائل الباقة", no_token: "الصفحة تحتاج إعادة ربط" };
 
-/** Automatic replies to Facebook Page comments (shown once a page is connected and the plan includes Facebook). */
-const KINDS: Array<[Kind, string, string]> = [
-  ["comment", "تعليقات الصفحة", "💬"],
-  ["message", "رسائل ماسنجر", "✉️"],
-  ["welcome", "رسالة ترحيب", "👋"],
-];
-const KIND_LABEL = Object.fromEntries(KINDS.map(([k, l, i]) => [k, `${i} ${l}`])) as Record<Kind, string>;
-
-/** Facebook automations on the Automation page; creating and editing open the step-by-step wizard. */
-export function FacebookRules() {
-  const fb = useAsync(() => api<any>("/api/facebook"), []);
-  const show = !!fb.data?.allowed && !!fb.data?.page;
-  const { data, reload } = useAsync(() => (show ? api<{ rules: Rule[]; replies: Reply[]; max: number }>("/api/facebook/rules") : Promise.resolve(null)), [show]);
-  const [log, setLog] = useState(false);
-  if (!show || !data) return null;
-
-  const toggle = async (r: Rule) => {
+/** A Facebook automation as a card in the Automation list (same size and layout as the Instagram cards). */
+export function FbCard({ r, phone, compact, size, onChanged }: { r: FbRule; phone: boolean; compact: boolean; size: number; onChanged: () => void }) {
+  const toggle = async () => {
     try {
       await api(`/api/facebook/rules/${r.id}`, { method: "PUT", body: { ...r, status: r.status === "active" ? "paused" : "active" } });
-      reload();
+      toast(r.status === "active" ? "تم الإيقاف" : "تم التشغيل");
+      onChanged();
     } catch (e: any) {
       toast(e.message, "bad");
     }
   };
-  const remove = async (r: Rule) => {
-    if (!(await askConfirm({ title: `حذف «${r.name}»؟`, message: "يتوقف الرد التلقائي على تعليقات فيسبوك بهذه الكلمات.", confirmLabel: "احذف", danger: true }))) return;
+  const remove = async () => {
+    if (!(await askConfirm({ title: `حذف «${r.name}»؟`, message: "تتوقف هذه الأتمتة على فيسبوك وتنحذف.", confirmLabel: "احذف", danger: true }))) return;
     try {
       await api(`/api/facebook/rules/${r.id}`, { method: "DELETE" });
-      reload();
+      toast("تم الحذف");
+      onChanged();
     } catch (e: any) {
       toast(e.message, "bad");
     }
   };
-
+  const words = r.kind === "welcome" ? "مرة" : r.match_all ? "الكل" : String(r.keywords.length);
   return (
-    <section className="rounded-2xl border border-[#1877f2]/30 bg-[var(--surface)] p-4" aria-label="ردود تعليقات فيسبوك">
-      <header className="flex flex-wrap items-center gap-3">
-        <BrandTile brand="facebook" size={40} />
-        <div className="min-w-0 flex-1">
-          <div className="font-display font-extrabold">أتمتة فيسبوك</div>
-          <div className="muted truncate text-xs">صفحة «{fb.data.page.name ?? "فيسبوك"}» — تعليقات الصفحة ورسائل ماسنجر</div>
+    <div className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-xl">
+      <div className={`relative grid w-full place-items-center overflow-hidden ${r.status !== "active" ? "opacity-70 grayscale-[30%]" : ""}`} style={{ background: "linear-gradient(135deg,#0866FF,#00a2ff)", height: phone ? 92 : Math.round(size * 0.45) }}>
+        <span className="rounded-2xl bg-white/90 p-1 shadow-lg"><BrandTile brand="facebook" size={phone ? 40 : 52} /></span>
+        <div className={`absolute ${phone ? "right-2 top-2 origin-top-right scale-90" : "right-3 top-3"}`}>
+          <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={r.status} label={r.status === "active" ? "نشطة" : "متوقفة"} /></span>
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
-          {data.replies.length > 0 && <button className="btn btn-ghost min-h-10 flex-1 text-sm sm:flex-none" onClick={() => setLog(true)}>آخر الردود</button>}
-          {data.rules.length < data.max && <button className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#1877f2] !bg-none sm:flex-none" onClick={() => navigate("/campaigns/fb/new")}>+ أتمتة فيسبوك</button>}
+        <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={KIND_ICON[r.kind]} size={phone ? 15 : 18} /></span>
+        {r.kind === "comment" && r.post_ids.length > 0 && !compact && <span className="chip absolute bottom-3 right-3 bg-black/40 text-white">{r.post_ids.length} منشورات</span>}
+      </div>
+      <div className={`flex flex-1 flex-col ${phone ? "p-2.5" : compact ? "p-3" : "p-4"}`}>
+        <button type="button" onClick={() => navigate(`/campaigns/fb/${r.id}`)} className={`font-display truncate text-right font-extrabold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-blue-500 ${phone ? "text-[13px]" : "text-[15px]"}`}>{r.name}</button>
+        <span className="muted text-[11px] sm:text-xs">فيسبوك · {FB_KIND_LABEL[r.kind]}</span>
+        <div className={`grid grid-cols-3 ${phone ? "mt-2 gap-1 text-[10px]" : "mt-3 gap-2 text-xs"}`}>
+          <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{r.sent}</b><span className="muted">رد</span></div>
+          <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{words}</b><span className="muted">{r.kind === "welcome" ? "لكل شخص" : "كلمات"}</span></div>
+          <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{r.kind === "comment" ? (r.post_ids.length || "الكل") : "ماسنجر"}</b><span className="muted">{r.kind === "comment" ? "منشورات" : "القناة"}</span></div>
         </div>
-      </header>
-      {data.rules.length === 0 ? (
-        <p className="muted mt-3 text-sm">ما عندك ردود تلقائية على فيسبوك. أضف كلمة مثل «السعر» وشيّك يرد على كل من يكتبها في تعليق أو رسالة، أو رسالة ترحيب لكل من يراسل صفحتك أول مرة.</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {data.rules.map((r) => (
-            <li key={r.id} className="surface-2 flex flex-wrap items-center gap-2 rounded-xl p-2.5">
-              <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-                <div className="flex items-center gap-2 text-sm font-bold">
-                  <span className="truncate">{r.name}</span>
-                  <span className="chip surface-2 shrink-0 text-[10px]">{KIND_LABEL[r.kind] ?? KIND_LABEL.comment}</span>
-                  <span className={`chip text-[10px] ${r.status === "active" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{r.status === "active" ? "نشط" : "متوقف"}</span>
-                </div>
-                <div className="muted truncate text-xs">
-                  {r.kind === "welcome" ? "أول رسالة من أي شخص" : r.match_all ? (r.kind === "message" ? "كل الرسائل" : "كل التعليقات") : r.keywords.map((k) => `«${k}»`).join(" · ")}{r.kind === "comment" ? (r.post_ids.length ? ` · ${r.post_ids.length} منشور` : " · كل المنشورات") : ""} ← {[r.dm_text && (r.kind === "comment" ? "رسالة خاصة" : "رد في ماسنجر"), r.public_reply_text && "رد على التعليق"].filter(Boolean).join(" + ")}
-                </div>
-              </div>
-              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => toggle(r)}>{r.status === "active" ? "إيقاف" : "تشغيل"}</button>
-              <button className="btn btn-ghost min-h-9 text-xs" onClick={() => navigate(`/campaigns/fb/${r.id}`)}>تعديل</button>
-              <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={() => remove(r)}>حذف</button>
-            </li>
-          ))}
-        </ul>
-      )}
+        <div className={`relative z-10 flex gap-1.5 ${phone ? "mt-2" : "mt-3 gap-2"}`}>
+          <button className="btn btn-ghost min-h-9 flex-1 text-xs" onClick={toggle}>{r.status === "active" ? "إيقاف" : "تشغيل"}</button>
+          <button className="btn btn-ghost min-h-9 px-2.5 text-xs text-red-600" onClick={remove}>حذف</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-      <Modal open={log} onClose={() => setLog(false)} title="آخر ردود فيسبوك">
+/** The latest Facebook replies (what was sent, what failed and why). */
+export function FbRepliesLog({ open, onClose, replies }: { open: boolean; onClose: () => void; replies: FbReply[] }) {
+  return (
+    <Modal open={open} onClose={onClose} title="آخر ردود فيسبوك">
+      {!replies.length ? (
+        <p className="muted text-sm">ما فيه ردود إلى الحين.</p>
+      ) : (
         <ul className="space-y-1.5 text-sm">
-          {data.replies.map((r) => (
+          {replies.map((r) => (
             <li key={r.id} className="surface-2 rounded-xl p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <b className="truncate">{r.rule_name ?? "رد محذوف"}{r.keyword ? ` · «${r.keyword}»` : ""}</b>
+                <b className="truncate">{r.rule_name ?? (r.keyword === "القائمة" ? "القائمة التلقائية" : "أتمتة محذوفة")}{r.keyword && r.keyword !== "القائمة" ? ` · «${r.keyword}»` : ""}</b>
                 <span className="muted shrink-0 text-xs">{fmtTime(r.created_at)}</span>
               </div>
               <div className="text-xs">
@@ -102,7 +89,7 @@ export function FacebookRules() {
             </li>
           ))}
         </ul>
-      </Modal>
-    </section>
+      )}
+    </Modal>
   );
 }

@@ -4,6 +4,10 @@ import { countMessage } from "./plans";
 import { pageToken } from "./facebook";
 import { fbAutomationGate, fbRoom, FB_PERSON_COOLDOWN_MS, matchRule, type FbRule } from "./fbreplies";
 import { suggestLabel } from "./inbox";
+import { getSetting } from "../lib/db";
+import { matchKeyword } from "../../shared/match";
+import { normalizeText } from "../../shared/normalize";
+import { findNode, MENU_PAYLOAD, menuParts, menuPayload, type DmMenu, type MenuNode } from "../../shared/menu";
 
 /**
  * Facebook phase 3: Messenger. Incoming messages (and messages the page sends from Facebook itself) are kept for the
@@ -23,6 +27,8 @@ export interface FbMessage {
   echo: boolean; // sent by the page
   appId: string | null; // echoes: the app that sent it
   at: number;
+  /** A tap: quick-reply chip or button (postback) payload. */
+  payload?: string | null;
 }
 
 /** Page webhook body → Messenger messages (text or attachment) and echoes. Read receipts, reactions etc. are skipped. */
@@ -32,13 +38,19 @@ export function messagesOf(body: any, now = Date.now()): FbMessage[] {
   for (const e of body.entry) {
     const pageId = String(e?.id ?? "");
     for (const m of e?.messaging ?? []) {
+      // A button tap (postback): kept like a message with the button title, carrying its payload.
+      if (m?.postback && m.sender?.id && String(m.sender.id) !== pageId) {
+        const at = Number(m.timestamp) || now;
+        out.push({ pageId, psid: String(m.sender.id), mid: String(m.postback.mid ?? `pb:${m.sender.id}:${at}`), text: m.postback.title ? String(m.postback.title) : null, echo: false, appId: null, at, payload: m.postback.payload ? String(m.postback.payload) : null });
+        continue;
+      }
       const msg = m?.message;
       if (!pageId || !msg?.mid) continue;
       const echo = msg.is_echo === true;
       const psid = String((echo ? m.recipient?.id : m.sender?.id) ?? "");
       if (!psid || psid === pageId) continue;
       const text = typeof msg.text === "string" ? msg.text : Array.isArray(msg.attachments) && msg.attachments.length ? "📎 مرفق" : null;
-      out.push({ pageId, psid, mid: String(msg.mid), text, echo, appId: msg.app_id ? String(msg.app_id) : null, at: Number(m.timestamp) || now });
+      out.push({ pageId, psid, mid: String(msg.mid), text, echo, appId: msg.app_id ? String(msg.app_id) : null, at: Number(m.timestamp) || now, payload: msg.quick_reply?.payload ? String(msg.quick_reply.payload) : null });
     }
   }
   return out;
@@ -91,12 +103,12 @@ export async function recordFbMessage(db: D1Database, m: { participantId: number
 }
 
 /** Send a Messenger message to a person (inside the 24-hour window). */
-export async function sendMessenger(env: Env, pageId: string, psid: string, text: string, token: string, f: Fetch): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
+export async function sendMessenger(env: Env, pageId: string, psid: string, text: string | Record<string, unknown>, token: string, f: Fetch): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
   try {
     const r = await f(`${graph(env)}/${encodeURIComponent(pageId)}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message: { text } }),
+      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message: typeof text === "string" ? { text } : text }),
     });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || j?.error) return { ok: false, error: String(j?.error?.message ?? `HTTP ${r.status}`).slice(0, 200) };
@@ -104,6 +116,18 @@ export async function sendMessenger(env: Env, pageId: string, psid: string, text
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
   }
+}
+
+/** One menu option as a Messenger message: buttons (button template, a link takes one of the 3) or quick-reply chips. */
+export function fbMenuMessage(n: MenuNode): { message: Record<string, unknown>; plain: string } {
+  const plain = n.link ? `${n.text}\n${n.link.url}` : n.text;
+  if (n.children.length && n.style === "quick") {
+    return { plain, message: { text: plain.slice(0, 2000), quick_replies: n.children.slice(0, 13).map((c) => ({ content_type: "text", title: c.label.slice(0, 20), payload: menuPayload(c.key) })) } };
+  }
+  const buttons: unknown[] = n.children.slice(0, n.link ? 2 : 3).map((c) => ({ type: "postback", title: c.label.slice(0, 20), payload: menuPayload(c.key) }));
+  if (n.link) buttons.push({ type: "web_url", url: n.link.url, title: (n.link.title || "فتح الرابط").slice(0, 20) });
+  if (!buttons.length) return { plain, message: { text: plain.slice(0, 2000) } };
+  return { plain, message: { attachment: { type: "template", payload: { template_type: "button", text: n.text.slice(0, 640), buttons } } } };
 }
 
 export type MessengerOutcome = { status: "replied" | "recorded" | "ignored"; reason: string };
@@ -134,13 +158,32 @@ export async function handleMessage(env: Env, m: FbMessage, f: Fetch = (i, init)
   if ("reason" in gate) return { status: "recorded", reason: gate.reason };
   if (!token) return { status: "recorded", reason: "no_token" };
 
+  const menu = await getSetting<DmMenu | null>(db, tenantId, "fb_dm_menu", null);
+  const menuOk = gate.ent.owner || !!gate.ent.limits.dm_menu;
+  // A tap on a menu option: that option's reply.
+  const tap = m.payload ? MENU_PAYLOAD.exec(m.payload) : null;
+  if (tap) {
+    const node = menu && menuParts(menu).auto && menuOk ? findNode(menu.root, tap[1]) : null;
+    if (!node) return { status: "recorded", reason: "menu_option_unavailable" };
+    await run(db, "INSERT INTO dm_menu_taps (tenant_id, node_key, taps, last_at) VALUES (?, ?, 1, ?) ON CONFLICT(tenant_id, node_key) DO UPDATE SET taps = taps + 1, last_at = excluded.last_at", tenantId, `fb:${node.key}`, now);
+    return sendMenuNode(env, db, tenantId, gate.ent.limits.monthly_messages, who.id, m, node, token, f, now, "menu_option");
+  }
+
   const rules = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? AND status = 'active' AND kind IN ('message','welcome') ORDER BY id", tenantId);
   let hit: { rule: FbRule; keyword: string | null } | null = m.text ? matchRule(rules.filter((r) => r.kind === "message"), m.text) : null;
   if (!hit && !who.welcomed_at) {
     const welcome = rules.find((r) => r.kind === "welcome");
     if (welcome) hit = { rule: welcome, keyword: null };
   }
-  if (!hit) return { status: "recorded", reason: "no_rule_match" };
+  if (!hit) {
+    // No rule for this message: the automatic menu, when its trigger allows.
+    if (menu && menuParts(menu).auto && menuOk && (await menuDue(db, menu, who.id, m.text, now))) {
+      const out = await sendMenuNode(env, db, tenantId, gate.ent.limits.monthly_messages, who.id, m, menu.root, token, f, now, "menu_sent");
+      if (out.status === "replied") await run(db, "UPDATE fb_participants SET menu_sent_at = ? WHERE id = ?", now, who.id);
+      return out;
+    }
+    return { status: "recorded", reason: "no_rule_match" };
+  }
   const { rule, keyword } = hit;
 
   const recent = rule.kind === "message"
@@ -170,6 +213,47 @@ export async function handleMessage(env: Env, m: FbMessage, f: Fetch = (i, init)
   if (rule.kind === "welcome") await run(db, "UPDATE fb_participants SET welcomed_at = ? WHERE id = ?", now, who.id);
   await recordFbMessage(db, { participantId: who.id, direction: "out", source: "bot", text, mid: r.mid, at: now });
   return { status: "replied", reason: rule.kind === "welcome" ? "welcome" : "keyword" };
+}
+
+/** Whether the automatic menu answers this message (trigger rule, and quiet after a reply written by hand). */
+async function menuDue(db: D1Database, menu: DmMenu, pid: number, text: string | null, now: number): Promise<boolean> {
+  const p = await first<{ menu_sent_at: number | null }>(db, "SELECT menu_sent_at FROM fb_participants WHERE id = ?", pid);
+  const last = p?.menu_sent_at ?? null;
+  if (menu.trigger === "keywords") {
+    const norm = normalizeText(text ?? "", { unifyAlef: true });
+    if (!(menu.keywords ?? []).some((k) => k.trim() && matchKeyword(norm, k, "contains", { unifyAlef: true }))) return false;
+  }
+  if (menu.trigger === "first" && last) return false;
+  if (menu.trigger === "daily" && last && now - last < 24 * 3600_000) return false;
+  if (menu.pause_hours > 0) {
+    const manual = await first<{ at: number | null }>(db, "SELECT MAX(created_at) AS at FROM fb_messages WHERE participant_id = ? AND direction = 'out' AND source IN ('manual','app')", pid);
+    if (manual?.at && now - manual.at < menu.pause_hours * 3600_000) return false;
+  }
+  return true;
+}
+
+async function sendMenuNode(env: Env, db: D1Database, tenantId: number, limit: number | null | undefined, pid: number, m: FbMessage, node: MenuNode, token: string, f: Fetch, now: number, reason: string): Promise<MessengerOutcome> {
+  // The message id claims this send: a retried webhook finds it taken.
+  const claim = await first<{ id: number }>(
+    db,
+    "INSERT INTO facebook_replies (tenant_id, page_id, rule_id, comment_id, from_id, keyword, created_at) VALUES (?, ?, NULL, ?, ?, 'القائمة', ?) ON CONFLICT(comment_id) DO NOTHING RETURNING id",
+    tenantId, m.pageId, `menu:${m.mid}`, m.psid, now,
+  );
+  if (!claim) return { status: "ignored", reason: "duplicate" };
+  if (!(await fbRoom(db, tenantId, limit, now))) {
+    await run(db, "UPDATE facebook_replies SET error = 'quota' WHERE id = ?", claim.id);
+    return { status: "recorded", reason: "quota" };
+  }
+  const { message, plain } = fbMenuMessage(node);
+  const r = await sendMessenger(env, m.pageId, m.psid, message, token, f);
+  if (!r.ok) {
+    await run(db, "UPDATE facebook_replies SET dm_status = 'failed', error = ? WHERE id = ?", `dm: ${r.error}`, claim.id);
+    return { status: "recorded", reason: "send_failed" };
+  }
+  await countMessage(db, tenantId, now);
+  await run(db, "UPDATE facebook_replies SET dm_status = 'sent' WHERE id = ?", claim.id);
+  await recordFbMessage(db, { participantId: pid, direction: "out", source: "bot", text: plain, mid: r.mid, at: now });
+  return { status: "replied", reason };
 }
 
 export async function handleMessages(env: Env, msgs: FbMessage[], f?: Fetch): Promise<void> {

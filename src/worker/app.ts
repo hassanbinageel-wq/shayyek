@@ -2880,7 +2880,10 @@ export function createApp() {
       "SELECT r.id, r.rule_id, f.name AS rule_name, r.keyword, r.public_status, r.dm_status, r.error, r.created_at FROM facebook_replies r LEFT JOIN facebook_rules f ON f.id = r.rule_id AND f.tenant_id = r.tenant_id WHERE r.tenant_id = ? ORDER BY r.id DESC LIMIT 20",
       T(c),
     );
-    return c.json({ rules: rules.map(fbRuleOut), replies, max: FB_RULES_MAX });
+    // Replies sent per rule (people answered), for the automation cards.
+    const counts = await all<{ rule_id: number; n: number }>(c.env.DB, "SELECT rule_id, COUNT(*) AS n FROM facebook_replies WHERE tenant_id = ? AND rule_id IS NOT NULL AND (dm_status = 'sent' OR public_status = 'sent') GROUP BY rule_id", T(c));
+    const sent = new Map(counts.map((x) => [x.rule_id, x.n]));
+    return c.json({ rules: rules.map((r) => ({ ...fbRuleOut(r), sent: sent.get(r.id) ?? 0 })), replies, max: FB_RULES_MAX });
   });
   const saveFbRule = async (c: C, id: number | null) => {
     const blocked = await fbRulesGate(c);
@@ -4892,13 +4895,26 @@ export function createApp() {
   });
 
   // ---- DM menu («القائمة التلقائية»): the customer's own menu, and how often each option was tapped
+  // ?platform=facebook: the Messenger menu of the connected Facebook page (same shape, its own setting and taps "fb:<key>").
+  const menuFb = (c: C) => c.req.query("platform") === "facebook";
   api.get("/dm-menu", async (c) => {
     const e = await ENT(c);
-    const menu = (await getSetting<DmMenu | null>(c.env.DB, T(c), "dm_menu", null)) ?? emptyMenu();
+    const fb = menuFb(c);
+    if (fb) {
+      const blocked = await fbRulesGate(c);
+      if (blocked) return blocked;
+    }
+    const menu = (await getSetting<DmMenu | null>(c.env.DB, T(c), fb ? "fb_dm_menu" : "dm_menu", null)) ?? emptyMenu();
     const taps = await all<{ node_key: string; taps: number }>(c.env.DB, "SELECT node_key, taps FROM dm_menu_taps WHERE tenant_id = ?", T(c));
-    return c.json({ menu, available: e.owner || (e.active && !!e.limits.dm_menu), taps: Object.fromEntries(taps.map((t) => [t.node_key, t.taps])) });
+    const mine = taps.filter((t) => t.node_key.startsWith("fb:") === fb).map((t) => [fb ? t.node_key.slice(3) : t.node_key, t.taps]);
+    return c.json({ menu, available: e.owner || (e.active && !!e.limits.dm_menu), taps: Object.fromEntries(mine) });
   });
   api.put("/dm-menu", async (c) => {
+    const fb = menuFb(c);
+    if (fb) {
+      const blocked = await fbRulesGate(c);
+      if (blocked) return blocked;
+    }
     const p = await parseBody(c, dmMenuSchema);
     if (!p.ok) return p.res;
     // Only the automatic menu is offered now: ice breakers and the persistent menu are cleared (also on Instagram).
@@ -4911,6 +4927,11 @@ export function createApp() {
     if (parts.auto || parts.ice || parts.persistent) {
       const e = await ENT(c);
       if (!e.owner && !(e.active && e.limits.dm_menu)) return apiError(c, 403, "plan_feature", "القائمة التلقائية مو ضمن باقتك — رقّ باقتك من «اشتراكي»");
+    }
+    if (fb) {
+      await setSetting(c.env.DB, T(c), "fb_dm_menu", p.data);
+      await audit(c.env.DB, T(c), c.get("session").username, "fb_dm_menu.saved", p.data.enabled ? "on" : "off");
+      return c.json({ ok: true, profile: [] });
     }
     await setSetting(c.env.DB, T(c), "dm_menu", p.data);
     await audit(c.env.DB, T(c), c.get("session").username, "dm_menu.saved", p.data.enabled ? "on" : "off");

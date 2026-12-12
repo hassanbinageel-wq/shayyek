@@ -140,3 +140,41 @@ describe("Messenger automatic replies and inbox", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("Messenger «القائمة التلقائية»", () => {
+  const menu = (trigger = "daily", style = "buttons") => ({
+    enabled: true, trigger, pause_hours: 12, keywords: [],
+    root: { key: "root0001", label: "", text: "أهلين، اختر:", link: null, style, children: [
+      { key: "opt00001", label: "الأسعار", text: "أسعارنا تبدأ من 50", link: { title: "المتجر", url: "https://shop.example" }, style: "buttons", children: [] },
+      { key: "opt00002", label: "الدوام", text: "9 الصبح – 11 الليل", link: null, style: "buttons", children: [] },
+    ] },
+  });
+  it("sent once a day as buttons; a tap gets that option; separate from the Instagram menu; isolated per customer", async () => {
+    await connectPage(1, "P1");
+    expect((await call("/api/dm-menu?platform=facebook", OWNER, "PUT", menu())).status).toBe(200);
+    // the Instagram menu is untouched
+    expect(j(await call("/api/dm-menu", OWNER)).menu.enabled).toBe(false);
+    expect((await handleMessage(TEST_ENV, msg("P1", "هلا"), graph)).reason).toBe("menu_sent");
+    expect(sent[0].body.message.attachment.payload).toMatchObject({ template_type: "button", text: "أهلين، اختر:", buttons: [{ type: "postback", title: "الأسعار", payload: "hsn:menu:opt00001" }, { type: "postback", title: "الدوام", payload: "hsn:menu:opt00002" }] });
+    expect((await handleMessage(TEST_ENV, msg("P1", "طيب"), graph)).reason).toBe("no_rule_match"); // daily: not again today
+    // tap (postback) → the option, with its link as a button
+    const r = await handleMessage(TEST_ENV, msg("P1", "الأسعار", "u1", { payload: "hsn:menu:opt00001" }), graph);
+    expect(r.reason).toBe("menu_option");
+    expect(sent[1].body.message.attachment.payload.buttons).toEqual([{ type: "web_url", url: "https://shop.example", title: "المتجر" }]);
+    expect(j(await call("/api/dm-menu?platform=facebook", OWNER)).taps).toEqual({ opt00001: 1 });
+    expect(j(await call("/api/dm-menu", OWNER)).taps).toEqual({});
+    // a customer without Facebook access cannot read or write it
+    expect((await call("/api/dm-menu?platform=facebook", A)).status).toBe(403);
+  });
+  it("quick-reply style, and a keyword rule or the welcome comes first", async () => {
+    await connectPage(1, "P1");
+    await call("/api/dm-menu?platform=facebook", OWNER, "PUT", menu("every", "quick"));
+    await call("/api/facebook/rules", OWNER, "POST", { kind: "message", name: "الدوام", keywords: ["الدوام"], dm_text: "من 9" });
+    expect((await handleMessage(TEST_ENV, msg("P1", "متى الدوام"), graph)).reason).toBe("keyword");
+    expect((await handleMessage(TEST_ENV, msg("P1", "هلا"), graph)).reason).toBe("menu_sent");
+    expect(sent[1].body.message.quick_replies.map((q: any) => q.title)).toEqual(["الأسعار", "الدوام"]);
+    const t = await handleMessage(TEST_ENV, msg("P1", "الدوام", "u1", { payload: "hsn:menu:opt00002" }), graph);
+    expect(t.reason).toBe("menu_option");
+    expect(sent[2].body.message).toEqual({ text: "9 الصبح – 11 الليل" });
+  });
+});

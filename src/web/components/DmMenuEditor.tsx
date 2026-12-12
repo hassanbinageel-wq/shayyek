@@ -33,17 +33,21 @@ function replaceNode(root: MenuNode, key: string, next: MenuNode | null): MenuNo
  * «القائمة التلقائية» as a tree (like an organisation chart): the first message on top, its buttons below it, and each
  * button's own buttons below that. Tapping a box opens it in the side panel to edit it, add a button under it or delete it.
  */
-export function DmMenuEditor() {
+/** `platform` "facebook": the Messenger menu of the connected Facebook page (its own menu, same editor). */
+export function DmMenuEditor({ platform = "instagram" }: { platform?: "instagram" | "facebook" }) {
+  const fb = platform === "facebook";
+  const url = fb ? "/api/dm-menu?platform=facebook" : "/api/dm-menu";
   const [menu, setMenu] = useState<DmMenu | null>(null);
   const [available, setAvailable] = useState(true);
   const [taps, setTaps] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
-    api<{ menu: DmMenu; available: boolean; taps: Record<string, number> }>("/api/dm-menu")
-      .then((r) => { setMenu(r.menu ?? emptyMenu()); setAvailable(r.available); setTaps(r.taps); })
+    setMenu(null);
+    api<{ menu: DmMenu; available: boolean; taps: Record<string, number> }>(url)
+      .then((r) => { setMenu(r.menu ?? emptyMenu()); setAvailable(r.available); setTaps(r.taps); setDirty(false); })
       .catch((e) => toast(e.message, "bad"));
-  }, []);
+  }, [url]);
   if (!menu) return <Spinner />;
   const update = (m: DmMenu) => { setMenu(m); setDirty(true); };
   const check = (m: DmMenu) => menuProblem(withStyles(m.root)) ?? keywordsProblem(m);
@@ -54,7 +58,7 @@ export function DmMenuEditor() {
     setBusy(true);
     try {
       const body = { ...next, root: withStyles(next.root), ice_breakers: [], persistent: [] };
-      await api("/api/dm-menu", { method: "PUT", body });
+      await api(url, { method: "PUT", body });
       setMenu(body);
       setDirty(false);
       toast(done);
@@ -74,7 +78,7 @@ export function DmMenuEditor() {
       <div className={`card flex items-center gap-3 p-4 ${menu.enabled ? "ring-1 ring-emerald-400/60" : ""}`}>
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-xl">💬</span>
         <div className="min-w-0 flex-1">
-          <b className="font-display block text-base">القائمة التلقائية</b>
+          <b className="font-display block text-base">القائمة التلقائية{fb ? " — ماسنجر" : " — إنستقرام"}</b>
           <span className={`text-xs font-bold ${menu.enabled ? "text-emerald-600" : "muted"}`}>
             {menu.enabled ? "● شغّالة" : !menu.root.children.length ? "○ متوقفة — أضف زر واحد على الأقل" : "○ متوقفة"}
             {" · "}{byWords ? `لما يكتب: ${(menu.keywords ?? []).slice(0, 3).join("، ") || "—"}` : menu.trigger === "every" ? "مع كل رسالة" : menu.trigger === "first" ? "أول رسالة فقط" : "مرة كل 24 ساعة"}
@@ -121,7 +125,7 @@ export function DmMenuEditor() {
         }
       />
 
-      <p className="muted text-xs">كل رسالة يرسلها النظام تنحسب من رسائل باقتك، والضغط على الأزرار نفسه ما ينحسب. النظام يرد فقط على اللي راسلك أول. <a className="font-bold text-violet-700 underline dark:text-violet-300" href="#/simulator?tab=menu">جرّبها في المحاكاة ←</a></p>
+      <p className="muted text-xs">كل رسالة يرسلها النظام تنحسب من رسائل باقتك، والضغط على الأزرار نفسه ما ينحسب. النظام يرد فقط على اللي راسلك أول.{fb ? " في ماسنجر: لو رسالة الشخص فيها كلمة من أتمتة ماسنجر أو كانت أول رسالة وعندك رسالة ترحيب، ياخذ ذاك الرد بدل القائمة." : <> <a className="font-bold text-violet-700 underline dark:text-violet-300" href="#/simulator?tab=menu">جرّبها في المحاكاة ←</a></>}</p>
       {(dirty || problem) && (
         <div className="sticky bottom-20 z-10 flex items-center gap-3 rounded-2xl border border-violet-300 bg-[var(--surface)] p-3 shadow-lg lg:bottom-4 dark:border-violet-800">
           <button className="btn btn-primary" disabled={busy || !!problem || !dirty} onClick={() => save()}>{busy ? "…" : "حفظ"}</button>
@@ -492,7 +496,8 @@ export function MenuHelp({ open, onClose }: { open: boolean; onClose: () => void
           <li><b>متى توصل:</b> أول رسالة، أو مرة كل 24 ساعة، أو مع كل رسالة، أو <b>لما يكتب كلمة تحددها</b> (مثل «السعر» أو «التغطية»).</li>
           <li><b>الأزرار:</b> حتى 3 أزرار تحت الرسالة (زر الرابط ياخذ واحد منها)، أو حتى 13 زر سريع.</li>
           <li><b>الباقة:</b> كل رسالة يرسلها النظام تنحسب من رسائل باقتك، والضغطة نفسها ما تنحسب.</li>
-          <li>النظام يرد فقط على اللي راسلك أول، وخلال 24 ساعة من رسالته (سياسة إنستقرام).</li>
+          <li>النظام يرد فقط على اللي راسلك أول، وخلال 24 ساعة من رسالته (سياسة Meta).</li>
+          <li><b>إنستقرام وماسنجر:</b> لكل منصة قائمتها الخاصة — اختر المنصة فوق.</li>
         </ul>
         <button type="button" className="btn btn-primary w-full" onClick={onClose}>فهمت</button>
       </div>

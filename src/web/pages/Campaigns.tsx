@@ -6,7 +6,7 @@ import { Link, navigate } from "../App";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Badge, Modal, Spinner, toast, useAsync } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { FacebookRules } from "../components/FacebookRules";
+import { FbCard, FbRepliesLog, type FbRulesData } from "../components/FacebookRules";
 
 const TYPE_ICON: Record<string, string> = { comment: "msg", story_reply: "play", story_mention: "sparkle" };
 const TYPE_GRAD: Record<string, string> = {
@@ -138,6 +138,9 @@ export function CampaignsPage() {
   const fbAvail = !!fb.data?.allowed && !!fb.data?.page;
   const [platformF, setPlatformF] = useState("");
   const [choose, setChoose] = useState(false);
+  const [fbLog, setFbLog] = useState(false);
+  // Facebook automations are listed with the Instagram ones (same cards, same filters).
+  const fbRules = useAsync(() => (fbAvail ? api<FbRulesData>("/api/facebook/rules") : Promise.resolve(null)), [fbAvail]);
   // Card size (min card width in px), remembered on this device.
   const [size, setSize] = useState(() => {
     try {
@@ -185,7 +188,7 @@ export function CampaignsPage() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <div>
             <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الأتمتة</h1>
-            {data && <p className="muted mt-1 text-sm">{data.length} أتمتة · {data.filter((c) => c.status === "active").length} نشطة</p>}
+            {data && <p className="muted mt-1 text-sm">{data.length + (fbRules.data?.rules.length ?? 0)} أتمتة · {data.filter((c) => c.status === "active").length + (fbRules.data?.rules.filter((r) => r.status === "active").length ?? 0)} نشطة</p>}
           </div>
           <label className="hidden items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 sm:flex" title="حجم بطاقات الأتمتة">
             <Icon name="grid" size={15} className="muted" />
@@ -218,7 +221,6 @@ export function CampaignsPage() {
           </button>
         </div>
       </Modal>
-      {platformF !== "instagram" && <FacebookRules />}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />
@@ -231,6 +233,9 @@ export function CampaignsPage() {
             ))}
           </div>
         )}
+        {fbAvail && !!fbRules.data?.replies.length && platformF !== "instagram" && (
+          <button type="button" className="btn btn-ghost min-h-10 text-sm" onClick={() => setFbLog(true)}>آخر ردود فيسبوك</button>
+        )}
         <div className="seg max-w-full overflow-x-auto" role="group" aria-label="تصفية حسب الحالة">
           {[["", "الكل"], ["active", "نشطة"], ["paused", "متوقفة"], ["draft", "مسودة"]].map(([v, l]) => (
             <button key={v} type="button" aria-pressed={status === v} className={status === v ? "on" : ""} onClick={() => setStatus(v)}>{l}</button>
@@ -242,21 +247,29 @@ export function CampaignsPage() {
           ))}
         </div>
       </div>
-      {platformF === "facebook" ? null : loading && !data ? (
-        <Spinner />
-      ) : error ? (
-        <Alert tone="bad">{error}</Alert>
-      ) : !data!.length ? (
-        <div className="grid max-w-md">
-          <Link to="/campaigns/new" className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
-            <span className="grad flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/30"><Icon name="plus" size={26} /></span>
-            <b className="font-display mt-2 text-base">لا توجد أتمتة — أنشئ أول أتمتة</b>
-            <span className="muted text-xs">ابدأ واختبرها في المحاكاة قبل التفعيل</span>
-          </Link>
-        </div>
-      ) : (
+      {fbRules.data && <FbRepliesLog open={fbLog} onClose={() => setFbLog(false)} replies={fbRules.data.replies} />}
+      {(() => {
+        const ql = q.trim().toLowerCase();
+        // Facebook cards follow the same filters: name search, status (no drafts on Facebook), type (comments only).
+        const fbList = platformF === "instagram" || !fbRules.data ? [] : fbRules.data.rules.filter((r) =>
+          (!ql || r.name.toLowerCase().includes(ql)) && (!status || r.status === status) && (!type || (type === "comment" && r.kind === "comment")));
+        const igList = platformF === "facebook" ? [] : data ?? [];
+        if (platformF !== "facebook" && loading && !data) return <Spinner />;
+        if (platformF !== "facebook" && error) return <Alert tone="bad">{error}</Alert>;
+        if (!igList.length && !fbList.length)
+          return (
+            <div className="grid max-w-md">
+              <button type="button" onClick={() => (fbAvail ? setChoose(true) : navigate("/campaigns/new"))} className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
+                <span className="grad flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/30"><Icon name="plus" size={26} /></span>
+                <b className="font-display mt-2 text-base">{q || status || type ? "ما فيه أتمتة بهذا البحث" : "لا توجد أتمتة — أنشئ أول أتمتة"}</b>
+                <span className="muted text-xs">ابدأ واختبرها في المحاكاة قبل التفعيل</span>
+              </button>
+            </div>
+          );
+        return (
         <div className="grid gap-3 sm:gap-4" style={{ gridTemplateColumns: phone ? "repeat(2, minmax(0, 1fr))" : `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))` }}>
-          {data!.map((c) => {
+          {fbList.map((r) => <FbCard key={`fb${r.id}`} r={r} phone={phone} compact={compact} size={size} onChanged={fbRules.reload} />)}
+          {igList.map((c) => {
             const rate = c.people_count ? Math.round((c.delivered_count / c.people_count) * 100) : null;
             return (
               // The name is the card's link and stretches over the whole card; the buttons sit above it.
@@ -292,7 +305,8 @@ export function CampaignsPage() {
             );
           })}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
