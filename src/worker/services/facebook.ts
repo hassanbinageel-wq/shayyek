@@ -46,9 +46,12 @@ export async function startPagePick(env: Env, code: string, userId: number, tena
   const short = await getJson(f, `${base}/oauth/access_token?${new URLSearchParams({ client_id: env.FACEBOOK_APP_ID!, client_secret: env.FACEBOOK_APP_SECRET!, redirect_uri: facebookRedirectUri(env), code })}`);
   const long = await getJson(f, `${base}/oauth/access_token?${new URLSearchParams({ grant_type: "fb_exchange_token", client_id: env.FACEBOOK_APP_ID!, client_secret: env.FACEBOOK_APP_SECRET!, fb_exchange_token: short.access_token })}`);
   const acc = await getJson(f, `${base}/me/accounts?fields=id,name,access_token,tasks,picture{url}&limit=100`, { headers: { Authorization: `Bearer ${long.access_token}` } });
+  // The person's app-scoped id: Meta's deauthorize / data-deletion callbacks name the person, not the Page.
+  const me = await getJson(f, `${base}/me?fields=id`, { headers: { Authorization: `Bearer ${long.access_token}` } }).catch(() => null);
+  const fbUserId = me?.id ? String(me.id) : null;
   const pages = (acc.data ?? [])
     .filter((p: any) => p?.id && p?.access_token)
-    .map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), token: String(p.access_token), picture: p.picture?.data?.url ?? null, can_message: (p.tasks ?? []).includes("MESSAGING") || (p.tasks ?? []).includes("MANAGE") }));
+    .map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), token: String(p.access_token), fb_user_id: fbUserId, picture: p.picture?.data?.url ?? null, can_message: (p.tasks ?? []).includes("MESSAGING") || (p.tasks ?? []).includes("MANAGE") }));
   const pendingId = randomToken(24);
   const sealed = await encryptSecret(JSON.stringify(pages), env.TOKEN_ENC_KEY, `fb-pending:${pendingId}`);
   const now = Date.now();
@@ -57,7 +60,7 @@ export async function startPagePick(env: Env, code: string, userId: number, tena
   return { pendingId, pages: pages.map(({ token: _t, ...p }: any) => p) };
 }
 
-async function readPending(env: Env, pendingId: string, tenantId: number): Promise<Array<FbPageChoice & { token: string }> | null> {
+async function readPending(env: Env, pendingId: string, tenantId: number): Promise<Array<FbPageChoice & { token: string; fb_user_id?: string | null }> | null> {
   const row = await first<{ ciphertext: string; iv: string }>(env.DB, "SELECT ciphertext, iv FROM facebook_oauth_pending WHERE id = ? AND tenant_id = ? AND expires_at > ?", pendingId, tenantId, Date.now());
   if (!row) return null;
   return JSON.parse(await decryptSecret(row.ciphertext, row.iv, env.TOKEN_ENC_KEY, `fb-pending:${pendingId}`));
@@ -95,11 +98,12 @@ export async function choosePage(env: Env, pendingId: string, tenantId: number, 
   const now = Date.now();
   await run(
     env.DB,
-    `INSERT INTO facebook_pages (tenant_id, page_id, name, picture_url, token_ciphertext, token_iv, status, webhook_status, connected_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+    `INSERT INTO facebook_pages (tenant_id, page_id, name, picture_url, token_ciphertext, token_iv, status, webhook_status, connected_at, updated_at, fb_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
      ON CONFLICT(page_id) DO UPDATE SET tenant_id = excluded.tenant_id, name = excluded.name, picture_url = excluded.picture_url, token_ciphertext = excluded.token_ciphertext,
-       token_iv = excluded.token_iv, status = 'active', webhook_status = excluded.webhook_status, connected_at = COALESCE(facebook_pages.connected_at, excluded.connected_at), updated_at = excluded.updated_at`,
-    tenantId, pageId, page.name, page.picture, sealed.ciphertext, sealed.iv, webhook, now, now,
+       token_iv = excluded.token_iv, status = 'active', webhook_status = excluded.webhook_status, connected_at = COALESCE(facebook_pages.connected_at, excluded.connected_at), updated_at = excluded.updated_at,
+       fb_user_id = COALESCE(excluded.fb_user_id, facebook_pages.fb_user_id)`,
+    tenantId, pageId, page.name, page.picture, sealed.ciphertext, sealed.iv, webhook, now, now, page.fb_user_id ?? null,
   );
   await run(env.DB, "DELETE FROM facebook_oauth_pending WHERE id = ?", pendingId);
   return { page_id: pageId, name: page.name, webhook_status: webhook };
@@ -154,4 +158,26 @@ export async function storeFacebookEvents(db: D1Database, body: any, now = Date.
     await run(db, "UPDATE facebook_pages SET last_webhook_at = ? WHERE page_id = ?", now, pid);
   }
   return n;
+}
+
+/**
+ * Meta «Deauthorize» / «Data deletion» for Facebook Login: the person (app-scoped id) removed the app. Their Pages are
+ * disconnected (token removed, webhooks stop). With `purge`, the Pages' Messenger conversations, stored events and reply
+ * log are deleted too. Returns the tenants touched.
+ */
+export async function forgetFacebookUser(db: D1Database, fbUserId: string, purge: boolean, now = Date.now()): Promise<number[]> {
+  const pages = await all<{ page_id: string; tenant_id: number }>(db, "SELECT page_id, tenant_id FROM facebook_pages WHERE fb_user_id = ?", fbUserId);
+  for (const p of pages) {
+    await run(db, "UPDATE facebook_pages SET status = 'disconnected', token_ciphertext = NULL, token_iv = NULL, webhook_status = 'unknown', updated_at = ? WHERE page_id = ?", now, p.page_id);
+    if (purge) {
+      await db.batch([
+        db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE page_id = ?)").bind(p.page_id),
+        db.prepare("DELETE FROM fb_participants WHERE page_id = ?").bind(p.page_id),
+        db.prepare("DELETE FROM facebook_events WHERE page_id = ?").bind(p.page_id),
+        db.prepare("DELETE FROM facebook_replies WHERE page_id = ?").bind(p.page_id),
+        db.prepare("UPDATE facebook_pages SET name = NULL, picture_url = NULL, fb_user_id = NULL WHERE page_id = ?").bind(p.page_id),
+      ]);
+    }
+  }
+  return [...new Set(pages.map((p) => p.tenant_id))];
 }

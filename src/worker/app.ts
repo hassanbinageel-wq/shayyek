@@ -1,5 +1,5 @@
 import { checkKeys } from "./services/keycheck";
-import { choosePage, disconnectPage, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
+import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -656,6 +656,25 @@ export function createApp() {
     }
     const code = randomToken(9);
     await audit(c.env.DB, acc?.tenant_id ?? OWNER_TENANT, "meta", "data_deletion", code);
+    return c.json({ url: `${c.env.PUBLIC_BASE_URL}/meta/deletion-status?code=${code}`, confirmation_code: code });
+  });
+
+  // Facebook Login for Business: the same two callbacks, signed with the Facebook app secret; they name the person.
+  app.post("/meta/facebook/deauthorize", async (c) => {
+    const form = await c.req.parseBody();
+    const data = await parseSignedRequest(String(form["signed_request"] ?? ""), c.env.FACEBOOK_APP_SECRET ?? "");
+    if (!data?.user_id) return c.text("invalid", 400);
+    const tenants = await forgetFacebookUser(c.env.DB, String(data.user_id), false);
+    for (const t of tenants) await audit(c.env.DB, t, "meta", "facebook.deauthorized");
+    return c.json({ success: true });
+  });
+  app.post("/meta/facebook/data-deletion", async (c) => {
+    const form = await c.req.parseBody();
+    const data = await parseSignedRequest(String(form["signed_request"] ?? ""), c.env.FACEBOOK_APP_SECRET ?? "");
+    if (!data?.user_id) return c.text("invalid", 400);
+    const tenants = await forgetFacebookUser(c.env.DB, String(data.user_id), true);
+    const code = randomToken(9);
+    await audit(c.env.DB, tenants[0] ?? OWNER_TENANT, "meta", "facebook.data_deletion", code);
     return c.json({ url: `${c.env.PUBLIC_BASE_URL}/meta/deletion-status?code=${code}`, confirmation_code: code });
   });
 

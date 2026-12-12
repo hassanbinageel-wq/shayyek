@@ -174,3 +174,37 @@ describe("Facebook opened for one chosen customer (e.g. Meta's review account)",
     expect((await replyToComment(TEST_ENV, comment("PA", 2, "السعر", "u7"), graph)).reason).toBe("not_open");
   });
 });
+
+describe("Facebook deauthorize / data deletion callbacks", () => {
+  const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function signed(userId: string, secret = "test_fb_secret") {
+    const payload = b64u(new TextEncoder().encode(JSON.stringify({ algorithm: "HMAC-SHA256", user_id: userId, issued_at: 1 })));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return `${b64u(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))))}.${payload}`;
+  }
+  const post = async (path: string, sr: string) => {
+    const r = await SELF.fetch(new Request(BASE + path, { method: "POST", body: new URLSearchParams({ signed_request: sr }) }));
+    return { status: r.status, text: await r.text() };
+  };
+  it("verified with the Facebook app secret; disconnects only that person's pages; deletion also removes their Messenger data", async () => {
+    await connectPage(tA, "PA");
+    await connectPage(tB, "PB");
+    await DB.prepare("UPDATE facebook_pages SET fb_user_id = 'fbu_a' WHERE page_id = 'PA'").run();
+    await DB.prepare("UPDATE facebook_pages SET fb_user_id = 'fbu_b' WHERE page_id = 'PB'").run();
+    for (const pg of ["PA", "PB"]) {
+      const t = pg === "PA" ? tA : tB;
+      const p = await DB.prepare("INSERT INTO fb_participants (tenant_id, page_id, psid, created_at) VALUES (?, ?, 'u1', 0) RETURNING id").bind(t, pg).first<{ id: number }>();
+      await DB.prepare("INSERT INTO fb_messages (participant_id, direction, source, text, created_at) VALUES (?, 'in', 'user', 'hi', 0)").bind(p!.id).run();
+    }
+    // forged (Instagram secret) is refused
+    expect((await post("/meta/facebook/deauthorize", await signed("fbu_a", "test_app_secret"))).status).toBe(400);
+    expect((await post("/meta/facebook/deauthorize", await signed("fbu_a"))).status).toBe(200);
+    const st = await DB.prepare("SELECT page_id, status, token_ciphertext FROM facebook_pages ORDER BY page_id").all<any>();
+    expect(st.results.map((r: any) => [r.page_id, r.status, r.token_ciphertext === null])).toEqual([["PA", "disconnected", true], ["PB", "active", false]]);
+    const del = j(await post("/meta/facebook/data-deletion", await signed("fbu_a")));
+    expect(del.url).toContain("/meta/deletion-status?code=");
+    const left = await DB.prepare("SELECT page_id FROM fb_participants ORDER BY page_id").all<any>();
+    expect(left.results.map((r: any) => r.page_id)).toEqual(["PB"]);
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM fb_messages").first<any>()).n).toBe(1);
+  });
+});
