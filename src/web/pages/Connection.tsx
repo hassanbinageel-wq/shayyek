@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
 import { StoreConnect } from "../components/StoreConnect";
+import { FacebookConnect } from "../components/FacebookConnect";
 import { AccountAvatar } from "../components/UserAvatar";
 import { Toggle, Alert, Badge, Card, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
 
@@ -137,6 +138,8 @@ export function ConnectionPage() {
           </ul>
         </Card>
       )}
+
+      <FacebookConnect isOwner={!!me?.is_owner} />
 
       <StoreConnect />
 

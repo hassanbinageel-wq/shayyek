@@ -54,6 +54,7 @@ const NONE: PlanLimits = {
   utm: false,
   staff: 0,
   dm_menu: false,
+  facebook: false,
 };
 
 export function parseLimits(raw: string): PlanLimits {

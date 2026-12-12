@@ -16,6 +16,8 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             INSTAGRAM_APP_ID: "1234567890",
             INSTAGRAM_APP_SECRET: "test_app_secret",
+            FACEBOOK_APP_ID: "9999999999",
+            FACEBOOK_APP_SECRET: "test_fb_secret",
             META_WEBHOOK_VERIFY_TOKEN: "test_verify_token",
             TOKEN_ENC_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", // 32 bytes, test only
             PASSWORD_PEPPER: "test_pepper",

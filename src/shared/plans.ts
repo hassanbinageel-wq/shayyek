@@ -26,6 +26,8 @@ export interface PlanLimits {
   staff?: number | null;
   /** «القائمة التلقائية» in direct messages (options with a reply each). */
   dm_menu?: boolean;
+  /** Facebook Pages: comments and Messenger (top plan). */
+  facebook?: boolean;
 }
 
 /** The owner's own workspace: everything, no expiry. */
@@ -50,6 +52,7 @@ export const OWNER_LIMITS: PlanLimits = {
   utm: true,
   staff: null,
   dm_menu: true,
+  facebook: true,
 };
 
 export const FEATURE_LABELS: Record<string, string> = {
@@ -68,6 +71,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   store: "ربط المتجر (سلة) وتحليل الطلبات والمبيعات",
   utm: "روابط Google Analytics (UTM) لكل أتمتة",
   dm_menu: "القائمة التلقائية في الرسائل",
+  facebook: "ربط صفحة فيسبوك (التعليقات وماسنجر)",
 };
 
 /** The four limit rows shown before the on/off features, by key. */

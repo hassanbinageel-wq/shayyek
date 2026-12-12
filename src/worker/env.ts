@@ -18,6 +18,9 @@ export interface Env {
 
   // ---- secrets (wrangler secret put) ----
   INSTAGRAM_APP_SECRET: string;
+  /** Facebook Pages (Facebook Login for Business on the same Meta app): the Meta app's own id and secret. */
+  FACEBOOK_APP_ID?: string;
+  FACEBOOK_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN: string;
   TOKEN_ENC_KEY: string; // base64, 32 bytes
   PASSWORD_PEPPER: string;

@@ -1,4 +1,5 @@
 import { checkKeys } from "./services/keycheck";
+import { choosePage, disconnectPage, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -433,6 +434,64 @@ export function createApp() {
     return c.text("forbidden", 403);
   });
 
+
+  // ---- Facebook Pages (Facebook Login for Business): webhooks and the login's return
+  app.get("/webhooks/facebook", (c) => {
+    const token = c.req.query("hub.verify_token") ?? "";
+    if (c.req.query("hub.mode") === "subscribe" && c.env.META_WEBHOOK_VERIFY_TOKEN && timingSafeEqual(token, c.env.META_WEBHOOK_VERIFY_TOKEN)) return c.text(c.req.query("hub.challenge") ?? "", 200);
+    return c.text("forbidden", 403);
+  });
+  app.post("/webhooks/facebook", async (c) => {
+    const raw = new Uint8Array(await c.req.arrayBuffer());
+    if (raw.byteLength > 1_000_000) return c.text("payload too large", 413);
+    if (!(await verifyMetaSignature(raw, c.req.header("X-Hub-Signature-256") ?? null, c.env.FACEBOOK_APP_SECRET ?? ""))) return c.text("invalid signature", 401);
+    let body: unknown;
+    try {
+      body = JSON.parse(new TextDecoder().decode(raw));
+    } catch {
+      return c.text("bad json", 400);
+    }
+    try {
+      await storeFacebookEvents(c.env.DB, body);
+    } catch (err) {
+      console.error("facebook webhook store failed", sanitize(String(err)));
+      return c.text("storage error", 500); // Meta will retry
+    }
+    return c.text("ok", 200);
+  });
+  app.get("/oauth/facebook/callback", async (c) => {
+    const state = c.req.query("state") ?? "";
+    const code = c.req.query("code") ?? "";
+    const now = Date.now();
+    c.header("Content-Security-Policy", PAGE_CSP);
+    c.header("Cache-Control", "no-store");
+    const st = state
+      ? await first<{ client: "web" | "app"; user_id: number }>(c.env.DB, "UPDATE oauth_states SET used_at = ? WHERE state_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING client, user_id", now, await sha256Hex(`fb:${state}`), now)
+      : null;
+    if (!st) return c.html(oauthResultPage(false, "رابط الربط غير صالح أو منتهي. ابدأ ربط فيسبوك من جديد.", "web", c.env.APP_DEEP_LINK), 400);
+    if (c.req.query("error") || !code) return c.html(oauthResultPage(false, "تم إلغاء ربط فيسبوك أو رفض الأذونات.", st.client, c.env.APP_DEEP_LINK), 400);
+    const owner = await first<{ tenant_id: number }>(c.env.DB, "SELECT tenant_id FROM admin_users WHERE id = ?", st.user_id);
+    if (!owner) return c.html(oauthResultPage(false, "رابط الربط غير صالح أو منتهي.", "web", c.env.APP_DEEP_LINK), 400);
+    try {
+      const r = await startPagePick(c.env, code, st.user_id, owner.tenant_id);
+      if (!r.pages.length) return c.html(oauthResultPage(false, "ما لقينا صفحات فيسبوك تديرها بهذا الحساب، أو ما اخترت أي صفحة في نافذة فيسبوك. أعد الربط واختر صفحتك.", st.client, c.env.APP_DEEP_LINK), 400);
+      if (r.pages.length === 1) {
+        try {
+          await choosePage(c.env, r.pendingId, owner.tenant_id, r.pages[0].id);
+          await audit(c.env.DB, owner.tenant_id, "system", "facebook.connected", r.pages[0].id);
+          return c.html(oauthResultPage(true, `تم ربط صفحة فيسبوك «${r.pages[0].name}» بنجاح.`, st.client, c.env.APP_DEEP_LINK));
+        } catch (e) {
+          return c.html(oauthResultPage(false, e instanceof FbConnectError ? e.message : "تعذّر ربط الصفحة — حاول مرة ثانية.", st.client, c.env.APP_DEEP_LINK), 409);
+        }
+      }
+      // More than one page: the customer picks one in Shayyek.
+      return c.redirect(`${c.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/#/connection?fb_pick=${encodeURIComponent(r.pendingId)}`, 302);
+    } catch (e) {
+      console.error("facebook oauth failed", sanitize(String(e)));
+      await audit(c.env.DB, owner.tenant_id, "system", "facebook.oauth_failed", undefined, { detail: sanitize(String(e)).slice(0, 200) });
+      return c.html(oauthResultPage(false, "تعذّر إكمال ربط فيسبوك مع Meta — حاول مرة ثانية.", st.client, c.env.APP_DEEP_LINK), 502);
+    }
+  });
 
   // ---- Salla store connection (official OAuth "Custom mode") and webhooks
   app.get("/oauth/salla/callback", async (c) => {
@@ -2740,6 +2799,49 @@ export function createApp() {
     );
     const extra = await optionalScopes(c.env.DB, T(c));
     return c.json({ url: metaClient(c.env).authorizeUrl(redirectUri(c.env), state, extra) });
+  });
+
+  // ---- Facebook Page of this customer (top plan)
+  api.get("/facebook", async (c) => {
+    const e = await ENT(c);
+    return c.json({ configured: facebookConfigured(c.env), allowed: !!e.active && !!e.limits.facebook, page: await tenantPage(c.env.DB, T(c)), redirect_uri: facebookRedirectUri(c.env), webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/facebook` });
+  });
+  api.post("/facebook/connect", async (c) => {
+    const blocked = await planBlock(c, "facebook");
+    if (blocked) return blocked;
+    if (!facebookConfigured(c.env)) return apiError(c, 503, "not_configured", "ربط فيسبوك غير مفعّل على الخادم بعد");
+    const p = await parseBody(c, z.object({ client: z.enum(["web", "app"]).default("web") }));
+    if (!p.ok) return p.res;
+    const state = randomToken(32);
+    const now = Date.now();
+    await run(c.env.DB, "DELETE FROM oauth_states WHERE expires_at < ?", now);
+    // Prefixed so an Instagram state can never complete a Facebook login, and the other way round.
+    await run(c.env.DB, "INSERT INTO oauth_states (state_hash, user_id, client, created_at, expires_at) VALUES (?, ?, ?, ?, ?)", await sha256Hex(`fb:${state}`), c.get("session").user_id, p.data.client, now, now + 10 * 60_000);
+    return c.json({ url: facebookAuthorizeUrl(c.env, state) });
+  });
+  api.get("/facebook/pending/:pid", async (c) => {
+    const pages = await pendingPages(c.env, c.req.param("pid"), T(c));
+    if (!pages) return apiError(c, 404, "expired", "انتهت مهلة اختيار الصفحة — ابدأ الربط من جديد");
+    return c.json({ pages });
+  });
+  api.post("/facebook/pending/:pid/choose", async (c) => {
+    const blocked = await planBlock(c, "facebook");
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({ page_id: z.string().regex(/^\d{1,30}$/) }));
+    if (!p.ok) return p.res;
+    try {
+      const r = await choosePage(c.env, c.req.param("pid"), T(c), p.data.page_id);
+      await audit(c.env.DB, T(c), c.get("session").username, "facebook.connected", r.page_id);
+      return c.json({ ok: true, ...r });
+    } catch (e) {
+      if (e instanceof FbConnectError) return apiError(c, e.code === "expired" || e.code === "not_found" ? 404 : 409, e.code, e.message);
+      throw e;
+    }
+  });
+  api.delete("/facebook", async (c) => {
+    const ok = await disconnectPage(c.env, T(c));
+    if (ok) await audit(c.env.DB, T(c), c.get("session").username, "facebook.disconnected");
+    return c.json({ ok });
   });
 
   api.post("/account/resubscribe", async (c) => {

@@ -38,6 +38,8 @@
   },
   "vars": {
     "INSTAGRAM_APP_ID": "",
+    // The Meta app's id (Facebook Login for Business: Facebook Pages). Its secret is FACEBOOK_APP_SECRET.
+    "FACEBOOK_APP_ID": "1703468354087092",
     "META_API_VERSION": "v26.0",
     "META_API_VERIFIED_AT": "2026-09-25",
     "PUBLIC_BASE_URL": "https://hsn-autoreply.YOUR-SUBDOMAIN.workers.dev",
