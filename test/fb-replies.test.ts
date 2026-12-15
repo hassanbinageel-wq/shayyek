@@ -221,7 +221,10 @@ describe("Facebook automation card: stats and copy", () => {
     await replyToComment(TEST_ENV, comment("P1", 2, "السعر"), graph); // same person within 24h
     await replyToComment(TEST_ENV, comment("P1", 3, "السعر", "u2"), graph);
     const st = j(await call(`/api/facebook/rules/${id}/stats`, OWNER));
-    expect(st.totals).toEqual({ people: 2, dm: 2, pub: 2, failed: 0, skipped: 1 });
+    expect(st.totals).toMatchObject({ triggers: 3, people: 2, reached: 2, dm: 2, pub: 2, failed: 0, cooldown: 1, quota: 0 });
+    // per post: comment ids start with the post number
+    expect(st.posts).toEqual([expect.objectContaining({ post_id: "P1_P1", matched: 3, people: 2, reached: 2, pub: 2 })]);
+    expect(j(await call(`/api/facebook/rules/${id}/stats?days=1`, OWNER)).totals.triggers).toBe(3);
     expect(st.replies).toHaveLength(3);
     const cp = j(await call(`/api/facebook/rules/${id}/duplicate`, OWNER, "POST", {}));
     const rules = j(await call("/api/facebook/rules", OWNER)).rules;

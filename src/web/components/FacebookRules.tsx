@@ -22,7 +22,6 @@ const REASON: Record<string, string> = { cooldown: "نفس الشخص خلال 2
 
 /** A Facebook automation as a card in the Automation list (same size and layout as the Instagram cards). */
 export function FbCard({ r, phone, compact, size, onChanged }: { r: FbRule; phone: boolean; compact: boolean; size: number; onChanged: () => void }) {
-  const [stats, setStats] = useState(false);
   const copy = async () => {
     try {
       await api(`/api/facebook/rules/${r.id}/duplicate`, { body: {} });
@@ -71,13 +70,12 @@ export function FbCard({ r, phone, compact, size, onChanged }: { r: FbRule; phon
           <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{r.kind === "comment" ? (r.post_ids.length || "الكل") : "ماسنجر"}</b><span className="muted">{r.kind === "comment" ? "منشورات" : "القناة"}</span></div>
         </div>
         <div className={`relative z-10 flex gap-1.5 ${phone ? "mt-2" : "mt-3 gap-2"}`}>
-          <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`إحصائيات ${r.name}`} onClick={() => setStats(true)}>
+          <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`إحصائيات ${r.name}`} onClick={() => navigate(`/campaigns/fb/${r.id}/stats`)}>
             <Icon name="eye" size={16} />{!compact && "الإحصائيات"}
           </button>
-          <FbCardMenu r={r} onStats={() => setStats(true)} onToggle={toggle} onCopy={copy} onRemove={remove} />
+          <FbCardMenu r={r} onStats={() => navigate(`/campaigns/fb/${r.id}/stats`)} onToggle={toggle} onCopy={copy} onRemove={remove} />
         </div>
       </div>
-      {stats && <FbStatsModal id={r.id} name={r.name} onClose={() => setStats(false)} />}
     </div>
   );
 }
@@ -107,56 +105,6 @@ function FbCardMenu({ r, onStats, onToggle, onCopy, onRemove }: { r: FbRule; onS
         </div>
       )}
     </div>
-  );
-}
-
-type FbStats = { totals: { people: number; dm: number; pub: number; failed: number; skipped: number }; replies: Array<{ id: number; keyword: string | null; public_status: string; dm_status: string; error: string | null; created_at: number }> };
-
-/** One Facebook automation's numbers and its latest replies. */
-function FbStatsModal({ id, name, onClose }: { id: number; name: string; onClose: () => void }) {
-  const [data, setData] = useState<FbStats | null>(null);
-  useEffect(() => {
-    api<FbStats>(`/api/facebook/rules/${id}/stats`).then(setData).catch((e) => toast(e.message, "bad"));
-  }, [id]);
-  const tiles: Array<[string, number | undefined]> = [
-    ["شخص وصله رد", data?.totals.people],
-    ["رسالة خاصة", data?.totals.dm],
-    ["رد تحت تعليق", data?.totals.pub],
-    ["فشل", data?.totals.failed],
-  ];
-  return (
-    <Modal open onClose={onClose} title={`إحصائيات «${name}»`}>
-      {!data ? (
-        <p className="muted text-sm">جارٍ التحميل…</p>
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {tiles.map(([l, v]) => (
-              <div key={l} className="surface-2 rounded-xl p-2.5 text-center"><b className="font-display block text-xl">{v ?? 0}</b><span className="muted text-xs">{l}</span></div>
-            ))}
-          </div>
-          {data.totals.skipped > 0 && <p className="muted text-xs">ما انرسل {data.totals.skipped} مرة لأسباب مثل: نفس الشخص خلال 24 ساعة، أو خلصت رسائل الباقة.</p>}
-          {!data.replies.length ? (
-            <p className="muted text-sm">ما فيه ردود إلى الحين.</p>
-          ) : (
-            <ul className="max-h-80 space-y-1.5 overflow-y-auto text-sm">
-              {data.replies.map((x) => (
-                <li key={x.id} className="surface-2 rounded-xl p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <b className="truncate">{x.keyword ? `«${x.keyword}»` : "رد"}</b>
-                    <span className="muted shrink-0 text-xs">{fmtTime(x.created_at)}</span>
-                  </div>
-                  <div className="text-xs">
-                    الخاص <span className={STATUS[x.dm_status]?.[1]}>{STATUS[x.dm_status]?.[0]}</span> · التعليق <span className={STATUS[x.public_status]?.[1]}>{STATUS[x.public_status]?.[0]}</span>
-                    {x.error && <span className="muted"> · {REASON[x.error] ?? x.error}</span>}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </Modal>
   );
 }
 

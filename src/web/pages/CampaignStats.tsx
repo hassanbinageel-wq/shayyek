@@ -8,17 +8,17 @@ import { saveFile } from "../lib/save";
 import { AR_LABELS } from "../../shared/states";
 import { REASONS } from "./Logs";
 
-const PERIODS: Array<[number, string]> = [
+export const PERIODS: Array<[number, string]> = [
   [1, "اليوم"],
   [7, "7 أيام"],
   [30, "30 يومًا"],
   [0, "الكل"],
 ];
 
-const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—");
+export const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—");
 
 /** Horizontal funnel bar: how many of the people who triggered the campaign reached each step. */
-function Funnel({ steps, base }: { steps: Array<[string, number, string]>; base: number }) {
+export function Funnel({ steps, base }: { steps: Array<[string, number, string]>; base: number }) {
   const GRADS = [
     "linear-gradient(90deg,#7c3aed,#8b5cf6)",
     "linear-gradient(90deg,#9333ea,#c026d3)",
@@ -48,7 +48,7 @@ function Funnel({ steps, base }: { steps: Array<[string, number, string]>; base:
   );
 }
 
-function Metric({ label, value, tone, onClick }: { label: string; value: number | string; tone?: string; onClick?: () => void }) {
+export function Metric({ label, value, tone, onClick }: { label: string; value: number | string; tone?: string; onClick?: () => void }) {
   return (
     <button
       type="button"

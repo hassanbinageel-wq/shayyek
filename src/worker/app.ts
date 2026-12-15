@@ -2977,23 +2977,62 @@ export function createApp() {
     const id = idParam(c);
     return id ? saveFbRule(c, id) : apiError(c, 404, "not_found", "غير موجود");
   });
-  // One Facebook automation's numbers and its latest replies (the «الإحصائيات» of its card).
+  // One Facebook automation's numbers (period: ?days=1|7|30, 0 = all), per post for comment automations, and its
+  // latest replies. Comment ids start with the post's number ("<post>_<comment>"), which gives the post of each reply.
   api.get("/facebook/rules/:id/stats", async (c) => {
     const blocked = await fbRulesGate(c);
     if (blocked) return blocked;
     const id = idParam(c);
     const r = id && (await first<FbRule>(c.env.DB, "SELECT * FROM facebook_rules WHERE id = ? AND tenant_id = ?", id, T(c)));
     if (!r) return apiError(c, 404, "not_found", "غير موجود");
-    const totals = await first<{ people: number; dm: number; pub: number; failed: number; skipped: number }>(
+    const days = Math.max(0, Math.min(365, Number(c.req.query("days") ?? 0) || 0));
+    const since = days ? Date.now() - days * 86_400_000 : 0;
+    const totals = await first<{ triggers: number; people: number; reached: number; dm: number; pub: number; failed: number; cooldown: number; quota: number; last_at: number | null }>(
       c.env.DB,
-      `SELECT COUNT(DISTINCT CASE WHEN dm_status = 'sent' OR public_status = 'sent' THEN from_id END) AS people,
-              SUM(dm_status = 'sent') AS dm, SUM(public_status = 'sent') AS pub,
-              SUM(dm_status = 'failed' OR public_status = 'failed') AS failed, SUM(error IS NOT NULL AND dm_status != 'failed' AND public_status != 'failed') AS skipped
-         FROM facebook_replies WHERE rule_id = ? AND tenant_id = ?`,
-      id, T(c),
+      `SELECT COUNT(*) AS triggers,
+              COUNT(DISTINCT CASE WHEN dm_status = 'sent' OR public_status = 'sent' THEN from_id END) AS people,
+              COUNT(DISTINCT CASE WHEN dm_status = 'sent' THEN from_id END) AS reached,
+              COALESCE(SUM(dm_status = 'sent'), 0) AS dm, COALESCE(SUM(public_status = 'sent'), 0) AS pub,
+              COALESCE(SUM(dm_status = 'failed' OR public_status = 'failed'), 0) AS failed,
+              COALESCE(SUM(error = 'cooldown'), 0) AS cooldown, COALESCE(SUM(error = 'quota'), 0) AS quota, MAX(created_at) AS last_at
+         FROM facebook_replies WHERE rule_id = ? AND tenant_id = ? AND created_at >= ?`,
+      id, T(c), since,
     );
-    const replies = await all(c.env.DB, "SELECT id, keyword, public_status, dm_status, error, created_at FROM facebook_replies WHERE rule_id = ? AND tenant_id = ? ORDER BY id DESC LIMIT 50", id, T(c));
-    return c.json({ rule: { ...fbRuleOut(r), sent: 0 }, totals: { people: totals?.people ?? 0, dm: totals?.dm ?? 0, pub: totals?.pub ?? 0, failed: totals?.failed ?? 0, skipped: totals?.skipped ?? 0 }, replies });
+    let comments = 0;
+    let posts: any[] = [];
+    if ((r.kind ?? "comment") === "comment") {
+      const page = await tenantPage(c.env.DB, T(c));
+      const chosen = rulePosts(r);
+      if (page) {
+        // Every new comment that reached us on the automation's posts (all posts when none are chosen), not the page's own.
+        const rows = await all<{ post_id: string; n: number }>(
+          c.env.DB,
+          `SELECT json_extract(payload, '$.value.post_id') AS post_id, COUNT(*) AS n FROM facebook_events
+            WHERE page_id = ? AND kind = 'feed' AND received_at >= ? AND json_extract(payload, '$.value.item') = 'comment' AND json_extract(payload, '$.value.verb') = 'add'
+              AND COALESCE(json_extract(payload, '$.value.from.id'), '') != ? GROUP BY post_id`,
+          page.page_id, since, page.page_id,
+        );
+        const byPost = new Map(rows.filter((x) => !chosen.length || chosen.includes(x.post_id)).map((x) => [x.post_id, x.n]));
+        comments = [...byPost.values()].reduce((a, b) => a + b, 0);
+        const per = await all<{ post_no: string; matched: number; people: number; reached: number; pub: number; failed: number; last_at: number }>(
+          c.env.DB,
+          `SELECT substr(comment_id, 1, instr(comment_id, '_') - 1) AS post_no, COUNT(*) AS matched,
+                  COUNT(DISTINCT CASE WHEN dm_status = 'sent' OR public_status = 'sent' THEN from_id END) AS people,
+                  COUNT(DISTINCT CASE WHEN dm_status = 'sent' THEN from_id END) AS reached,
+                  COALESCE(SUM(public_status = 'sent'), 0) AS pub, COALESCE(SUM(dm_status = 'failed' OR public_status = 'failed'), 0) AS failed, MAX(created_at) AS last_at
+             FROM facebook_replies WHERE rule_id = ? AND tenant_id = ? AND created_at >= ? AND instr(comment_id, '_') > 0 AND comment_id NOT LIKE 'm:%' AND comment_id NOT LIKE 'menu:%'
+            GROUP BY post_no`,
+          id, T(c), since,
+        );
+        const ids = new Set<string>([...chosen, ...byPost.keys(), ...per.map((x) => `${page.page_id}_${x.post_no}`)]);
+        posts = [...ids].map((pid) => {
+          const x = per.find((y) => `${page.page_id}_${y.post_no}` === pid);
+          return { post_id: pid, comments: byPost.get(pid) ?? 0, matched: x?.matched ?? 0, people: x?.people ?? 0, reached: x?.reached ?? 0, pub: x?.pub ?? 0, failed: x?.failed ?? 0, last_at: x?.last_at ?? null };
+        }).sort((a, b) => (b.last_at ?? 0) - (a.last_at ?? 0));
+      }
+    }
+    const replies = await all(c.env.DB, "SELECT id, keyword, public_status, dm_status, error, created_at FROM facebook_replies WHERE rule_id = ? AND tenant_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 50", id, T(c), since);
+    return c.json({ rule: { ...fbRuleOut(r), sent: 0 }, totals: { ...totals, comments }, posts, replies });
   });
   // A paused copy («نسخ كمسودة»). The welcome message is one per page, so it is not copied.
   api.post("/facebook/rules/:id/duplicate", async (c) => {
