@@ -687,7 +687,7 @@ async function execMenuSend(ctx: EngineContext, job: JobRow, owner: string): Pro
   let node: MenuNode | null = null;
   if (p.campaign_id) {
     // A campaign's own «قائمة تفاعلية» (only while that campaign of this customer is active).
-    const root = await campaignMenuRoot(ctx.db, account.tenant_id, p.campaign_id);
+    const root = await campaignMenuRoot(ctx.db, account.tenant_id, p.campaign_id, account.is_demo === 1);
     node = root && p.node ? findNode(root, p.node) : null;
   } else {
     const menu = await loadMenu(ctx.db, account.tenant_id);
@@ -724,7 +724,8 @@ async function execMenuSend(ctx: EngineContext, job: JobRow, owner: string): Pro
     await recordAttempt(ctx.db, job, started, now, "accepted", { httpStatus: r.httpStatus });
     if (!account.is_demo) await countMessage(ctx.db, account.tenant_id, now);
     if (p.root) await run(ctx.db, "UPDATE participants SET menu_sent_at = ? WHERE id = ?", now, participant.id);
-    await finishJob(ctx.db, job, owner, "accepted", now, { result: { message_id: r.data.message_id, node: node.key } });
+    // The simulator shows what was sent (demo only).
+    await finishJob(ctx.db, job, owner, "accepted", now, { result: { message_id: r.data.message_id, node: node.key, ...(account.is_demo === 1 ? { text: msg.text, menu: msg.menu } : {}) } });
     await recordMessage(ctx.db, {
       accountId: account.id,
       participantId: participant.id,

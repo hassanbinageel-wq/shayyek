@@ -233,7 +233,9 @@ export const settingsSchema = z.object({
 
 export const simulateSchema = z.object({
   campaign_id: z.number().int().positive().optional(),
-  event: z.enum(["comment", "story_reply", "story_mention", "message", "verify_button", "start_button"]),
+  event: z.enum(["comment", "story_reply", "story_mention", "message", "verify_button", "start_button", "menu_tap"]),
+  /** menu_tap: the tapped option's payload (automatic menu or a campaign's «قائمة تفاعلية»). */
+  payload: z.string().regex(/^hsn:(menu:[A-Za-z0-9]{4,16}|cmenu:\d{1,12}:[A-Za-z0-9]{4,16})$/).optional(),
   text: text(500).default(""),
   participant: text(40).regex(/^[A-Za-z0-9_.-]+$/).default("demo_user"),
   is_reply: z.boolean().default(false),

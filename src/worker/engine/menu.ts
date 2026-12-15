@@ -21,10 +21,11 @@ export async function loadMenu(db: D1Database, tenantId: number): Promise<DmMenu
 }
 
 /** The tree of one of this customer's active «قائمة تفاعلية» campaigns (null: not theirs, not active, or no menu). */
-export async function campaignMenuRoot(db: D1Database, tenantId: number, campaignId: number): Promise<MenuNode | null> {
+export async function campaignMenuRoot(db: D1Database, tenantId: number, campaignId: number, anyStatus = false): Promise<MenuNode | null> {
+  // The simulator (demo account) may try a draft or paused campaign, like its first message.
   const c = await first<{ menu_root: string | null }>(
     db,
-    "SELECT menu_root FROM campaigns WHERE id = ? AND tenant_id = ? AND send_menu = 1 AND status = 'active' AND deleted_at IS NULL",
+    `SELECT menu_root FROM campaigns WHERE id = ? AND tenant_id = ? AND send_menu = 1 ${anyStatus ? "" : "AND status = 'active'"} AND deleted_at IS NULL`,
     campaignId,
     tenantId,
   );
@@ -37,7 +38,7 @@ export const isCampaignMenuPayload = (p?: string) => !!p && CAMPAIGN_MENU_PAYLOA
 export async function campaignMenuTap(ctx: EngineContext, row: EventRow, payload: string, account: AccountRow, participant: ParticipantRow): Promise<ProcessOutcome> {
   const [, cid, key] = CAMPAIGN_MENU_PAYLOAD.exec(payload)!;
   const campaignId = Number(cid);
-  const root = await campaignMenuRoot(ctx.db, account.tenant_id, campaignId);
+  const root = await campaignMenuRoot(ctx.db, account.tenant_id, campaignId, account.is_demo === 1);
   if (!root) return { status: "ignored", reason: "menu_campaign_inactive", campaignId };
   if (!findNode(root, key)) return { status: "ignored", reason: "menu_option_removed", campaignId };
   const ent = await getEntitlement(ctx.db, account.tenant_id, ctx.now());

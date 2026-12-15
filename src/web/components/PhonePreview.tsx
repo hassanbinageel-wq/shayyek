@@ -9,7 +9,7 @@ export interface ChatMsg {
   note?: string; // small grey caption (e.g. "رد خاص على التعليق")
 }
 
-export type ButtonAction = { type: "start" } | { type: "verify" } | { type: "url"; url: string };
+export type ButtonAction = { type: "start" } | { type: "verify" } | { type: "url"; url: string } | { type: "menu"; payload: string };
 
 export interface CommentMsg {
   username: string;

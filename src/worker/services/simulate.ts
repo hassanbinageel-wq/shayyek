@@ -99,6 +99,11 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
     case "message":
       ev = { ...base, kind: "message", dedupKey: `msg:${uid}`, mid: uid, text: input.text };
       break;
+    case "menu_tap":
+      // A tap on a menu option (the menu message shows its buttons; tapping one sends that option's reply).
+      if (!input.payload) return { ok: false, error: "زر غير معروف" };
+      ev = { ...base, kind: "postback", dedupKey: `postback:${uid}`, mid: uid, text: input.text || "زر", buttonPayload: input.payload };
+      break;
     case "verify_button":
     case "start_button": {
       const flow = await first<FlowRow>(
@@ -128,12 +133,14 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
     igsid,
   );
   const flowIds = flows.map((f: any) => f.id);
-  const jobs = flowIds.length
-    ? await all(
-        db,
-        `SELECT id, flow_id, kind, purpose, status, attempts, result, last_error, created_at FROM action_jobs WHERE flow_id IN (${flowIds.map(() => "?").join(",")}) ORDER BY id`,
-        ...flowIds,
-      )
-    : [];
+  // Menu sends are not tied to a conversation flow: this run's ones are added (the page shows each job once).
+  const jobs = await all(
+    db,
+    `SELECT id, flow_id, kind, purpose, status, attempts, result, last_error, created_at FROM action_jobs
+      WHERE account_id = ? AND (${flowIds.length ? `flow_id IN (${flowIds.map(() => "?").join(",")}) OR ` : ""}(kind = 'menu_send' AND created_at >= ?)) ORDER BY id`,
+    accountId,
+    ...flowIds,
+    now,
+  );
   return { ok: true, event, flows, jobs: jobs.map((j: any) => ({ ...j, result: j.result ? JSON.parse(j.result) : null })) };
 }

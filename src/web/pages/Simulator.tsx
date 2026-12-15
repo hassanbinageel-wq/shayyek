@@ -11,15 +11,13 @@ import { MenuSimulator } from "../components/DmMenuEditor";
 import { FacebookSimulator } from "../components/FacebookSimulator";
 import { BrandTile } from "../components/BrandLogos";
 
-/** The cases offered in the simulator. */
-const MAIN_SCENARIOS = ["non_follower_then_follow", "known_follower", "follower"];
 
 type TimelineItem = { title: string; sub?: string; color: string };
 const DOT: Record<string, string> = { blue: "#3b82f6", orange: "#f59e0b", green: "#10b981", red: "#ef4444", violet: "#a855f7", gray: "#94a3b8" };
 
 function eventTitle(ev: string, status: string) {
   if (status === "ignored") return "تم تجاهل الحدث";
-  return { comment: "تعليق مطابق", story_reply: "رد على ستوري", story_mention: "منشن في ستوري", verify_button: "ضغط «تحقّق من المتابعة»", start_button: "ضغط «ابدأ»", message: "رسالة من الشخص" }[ev] ?? ev;
+  return { comment: "تعليق مطابق", story_reply: "رد على ستوري", story_mention: "منشن في ستوري", verify_button: "ضغط «تحقّق من المتابعة»", start_button: "ضغط «ابدأ»", message: "رسالة من الشخص", menu_tap: "ضغط زر في القائمة" }[ev] ?? ev;
 }
 
 function jobItem(j: any): TimelineItem | null {
@@ -32,6 +30,7 @@ function jobItem(j: any): TimelineItem | null {
     if (f === "needs_interaction") return { title: "فحص أولي: لا موافقة بعد", sub: "يُرسل «ابدأ» · needs_interaction", color: "orange" };
     return { title: `تحقق: ${AR_LABELS[f] ?? f ?? AR_LABELS[j.status] ?? j.status}`, sub: j.last_error ?? undefined, color: "orange" };
   }
+  if (j.kind === "menu_send") return j.status === "accepted" ? { title: "رد زر القائمة · قبلته Meta", sub: String(j.result?.text ?? "").slice(0, 40), color: "green" } : { title: `رد زر القائمة: ${AR_LABELS[j.status] ?? j.status}`, sub: j.last_error ?? undefined, color: "red" };
   if (j.kind === "public_reply") return { title: j.status === "accepted" ? "رد عام على التعليق" : `رد عام: ${AR_LABELS[j.status] ?? j.status}`, sub: j.result?.text, color: j.status === "accepted" ? "blue" : "red" };
   if (j.kind === "send_message") {
     const ch = j.result?.channel === "private_reply" ? "رد خاص" : "رسالة خاصة";
@@ -55,8 +54,6 @@ export function SimulatorPage() {
   const [campaignId, setCampaignId] = useState<number | "">("");
   const [event, setEvent] = useState("comment");
   const [text, setText] = useState("");
-  const [scenario, setScenario] = useState("non_follower_then_follow");
-  const [isReply, setIsReply] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [dm, setDm] = useState<ChatMsg[]>([]);
@@ -85,11 +82,12 @@ export function SimulatorPage() {
   const fbAvail = !!fb?.allowed && !!fb?.page;
   const [platform, setPlatform] = useState<"instagram" | "facebook">(() => (location.hash.includes("platform=facebook") ? "facebook" : "instagram"));
 
-  const run = async (ev: string, reset: boolean, txt = text) => {
+  const run = async (ev: string, reset: boolean, txt = text, payload?: string) => {
     setBusy(true);
     try {
       const r = await api("/api/simulate", {
-        body: { campaign_id: campaignId || undefined, event: ev, text: txt, participant: "sim_user", reset, is_reply: isReply, script: reset ? SCENARIOS[scenario].script : undefined },
+        // The follow requirement is off for everyone, so the test person is simply a follower.
+        body: { campaign_id: campaignId || undefined, event: ev, text: txt, payload, participant: "sim_user", reset, script: reset ? SCENARIOS.follower.script : undefined },
       });
       setResult(r);
       // Build the phone transcript: the user's action, then every new bot action from the demo pipeline.
@@ -100,6 +98,7 @@ export function SimulatorPage() {
       else if (ev === "story_mention") nextDm.push({ from: "user", text: "📣 أشار إليك في قصته" });
       else if (ev === "verify_button") nextDm.push({ from: "user", text: "تحقّق من المتابعة" });
       else if (ev === "start_button") nextDm.push({ from: "user", text: "ابدأ" });
+      else if (ev === "menu_tap") nextDm.push({ from: "user", text: txt });
       else nextDm.push({ from: "user", text: txt });
       if (r.event?.status === "ignored") {
         const why = REASONS[String(r.event.reason ?? "").split(" ")[0]] ?? r.event.reason;
@@ -121,7 +120,20 @@ export function SimulatorPage() {
       for (const j of (r.jobs ?? []) as any[]) {
         if (j.id <= (reset ? 0 : seen)) continue;
         maxId = Math.max(maxId, j.id);
-        if (j.kind === "send_message" && j.status === "accepted" && j.result?.text) {
+        // «قائمة تفاعلية»: the menu message (first message or a tapped option) with its buttons; tapping one continues.
+        const menu = (j.kind === "send_message" || j.kind === "menu_send") && j.status === "accepted" ? j.result?.menu : null;
+        if (menu && (menu.options?.length || menu.link)) {
+          const opts = (menu.options ?? []) as Array<{ title: string; payload: string }>;
+          nextDm.push({
+            from: "bot",
+            text: j.result.text ?? "",
+            buttons: [...opts.map((o) => o.title), ...(menu.link ? [menu.link.title || "افتح الرابط"] : [])],
+            buttonActions: [...opts.map((o): ButtonAction => ({ type: "menu", payload: o.payload })), ...(menu.link ? [{ type: "url", url: menu.link.url } as ButtonAction] : [])],
+            note: j.result.channel === "private_reply" ? "رد خاص على التعليق" : undefined,
+          });
+        } else if (j.kind === "menu_send" && j.status === "accepted" && j.result?.text) {
+          nextDm.push({ from: "bot", text: j.result.text });
+        } else if (j.kind === "send_message" && j.status === "accepted" && j.result?.text) {
           const lb = j.result.link_button;
           const ab = j.result.account_button;
           // What each button does when tapped in the phone (start / verify run the real pipeline; links open).
@@ -156,12 +168,7 @@ export function SimulatorPage() {
   };
 
   const flowState = result?.flows?.[0]?.state as string | undefined;
-  const scenarioRadio = (k: string) => (
-    <label key={k} className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition ${scenario === k ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] hover:bg-[var(--surface-2)]"}`}>
-      <input type="radio" name="scenario" className="accent-violet-600" checked={scenario === k} onChange={() => setScenario(k)} />
-      {SCENARIOS[k].label}
-    </label>
-  );
+
 
   return (
     <div className="space-y-5">
@@ -216,15 +223,6 @@ export function SimulatorPage() {
             {event !== "story_mention" && (
               <Field label={event === "comment" ? "نص التعليق" : "نص الرد"}><input className="input" placeholder={event === "comment" ? "اكتب التعليق كما يكتبه الشخص" : "اكتب الرد كما يكتبه الشخص"} value={text} onChange={(e) => setText(e.target.value)} /></Field>
             )}
-            {event === "comment" && (
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-violet-600" checked={isReply} onChange={(e) => setIsReply(e.target.checked)} /> تعليق متفرع (رد على تعليق آخر)</label>
-            )}
-            <div>
-              <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">حالة الشخص</div>
-              <div className="space-y-2">
-                {MAIN_SCENARIOS.map(scenarioRadio)}
-              </div>
-            </div>
             <button className="btn btn-primary w-full !min-h-[52px] text-base" disabled={busy} onClick={() => run(event, true)}>
               <Icon name="play" size={20} />{busy ? "جارٍ التشغيل…" : "تشغيل"}
             </button>
@@ -243,9 +241,10 @@ export function SimulatorPage() {
             inputPlaceholder={result ? "اكتب رسالة كأنك الشخص…" : "شغّل السيناريو أولًا"}
             emptyHint="اختر الأتمتة وحالة الشخص، واضغط «تشغيل» — وتظهر الرسائل هنا مثل ما يشوفها الشخص."
             onSend={(t) => run("message", false, t)}
-            onButton={(a) => {
+            onButton={(a, title) => {
               if (a.type === "start") run("start_button", false);
               else if (a.type === "verify") run("verify_button", false);
+              else if (a.type === "menu") run("menu_tap", false, title, a.payload);
               else void openExternal(a.url);
             }}
             footnote="👆 اضغط الأزرار داخل الرسائل للتفاعل"

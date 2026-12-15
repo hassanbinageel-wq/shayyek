@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BrandTile } from "../components/BrandLogos";
+import { BrandTile, FacebookLogo, InstagramLogo } from "../components/BrandLogos";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
@@ -228,8 +228,10 @@ export function CampaignsPage() {
         </div>
         {fbAvail && (
           <div className="seg max-w-full overflow-x-auto" role="group" aria-label="تصفية حسب المنصة">
-            {[["", "كل المنصات"], ["instagram", "إنستقرام"], ["facebook", "فيسبوك"]].map(([v, l]) => (
-              <button key={v} type="button" aria-pressed={platformF === v} className={platformF === v ? "on" : ""} onClick={() => setPlatformF(v)}>{l}</button>
+            {([["", "كل المنصات"], ["instagram", "إنستقرام"], ["facebook", "فيسبوك"]] as const).map(([v, l]) => (
+              <button key={v} type="button" aria-pressed={platformF === v} aria-label={l} title={l} className={platformF === v ? "on" : ""} onClick={() => setPlatformF(v)}>
+                {v === "instagram" ? <InstagramLogo size={22} /> : v === "facebook" ? <FacebookLogo size={22} /> : l}
+              </button>
             ))}
           </div>
         )}
