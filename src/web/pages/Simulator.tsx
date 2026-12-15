@@ -76,7 +76,9 @@ export function SimulatorPage() {
     if (id) void pickCampaign(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const { data: account } = useAsync(() => api("/api/account").then((r) => r.account).catch(() => null), []);
+  // The customer's own Instagram account (name and picture) at the top of the phone, like in Instagram itself.
+  const { data: account, loading: accountLoading } = useAsync(() => api("/api/account").then((r) => r.account).catch(() => null), []);
+  const shownName = account?.username ?? (accountLoading ? "" : "حسابك");
   // Facebook: offered once a page is connected and the plan includes it.
   const { data: fb } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
   const fbAvail = !!fb?.allowed && !!fb?.page;
@@ -154,7 +156,7 @@ export function SimulatorPage() {
         } else if (j.kind === "send_message" && j.status !== "accepted" && j.status !== "pending") {
           nextDm.push({ from: "bot", text: `⚠️ لم تُرسل (${j.status})${j.last_error ? `: ${j.last_error}` : ""}` });
         } else if (j.kind === "public_reply" && j.status === "accepted" && j.result?.text) {
-          nextComments.push({ username: account?.username ?? "hsn_demo", isOwner: true, text: j.result.text });
+          nextComments.push({ username: shownName, isOwner: true, text: j.result.text });
         }
       }
       setDm(nextDm);
@@ -232,7 +234,7 @@ export function SimulatorPage() {
         <div className="lg:sticky lg:top-20 lg:self-start">
           <PhonePreview
             key={seen === 0 ? "reset" : "live"}
-            accountUsername={account?.username ?? "hsn_demo"}
+            accountUsername={shownName}
             avatarUrl={account?.profile_picture_url}
             comments={comments}
             dm={dm}
