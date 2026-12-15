@@ -208,3 +208,24 @@ describe("Facebook deauthorize / data deletion callbacks", () => {
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM fb_messages").first<any>()).n).toBe(1);
   });
 });
+
+describe("Facebook automation card: stats and copy", () => {
+  it("stats count this automation only; copy is paused; welcome is not copied; other customers get 404", async () => {
+    await connectPage(1, "P1");
+    const id = j(await call("/api/facebook/rules", OWNER, "POST", rule)).id;
+    await replyToComment(TEST_ENV, comment("P1", 1, "السعر"), graph);
+    await replyToComment(TEST_ENV, comment("P1", 2, "السعر"), graph); // same person within 24h
+    await replyToComment(TEST_ENV, comment("P1", 3, "السعر", "u2"), graph);
+    const st = j(await call(`/api/facebook/rules/${id}/stats`, OWNER));
+    expect(st.totals).toEqual({ people: 2, dm: 2, pub: 2, failed: 0, skipped: 1 });
+    expect(st.replies).toHaveLength(3);
+    const cp = j(await call(`/api/facebook/rules/${id}/duplicate`, OWNER, "POST", {}));
+    const rules = j(await call("/api/facebook/rules", OWNER)).rules;
+    expect(rules.find((r: any) => r.id === cp.id)).toMatchObject({ name: "السعر (نسخة)", status: "paused", keywords: ["السعر"], dm_text: rule.dm_text });
+    const w = j(await call("/api/facebook/rules", OWNER, "POST", { kind: "welcome", name: "ترحيب", dm_text: "أهلين" })).id;
+    expect((await call(`/api/facebook/rules/${w}/duplicate`, OWNER, "POST", {})).status).toBe(409);
+    await call(`/api/owner/tenants/${tA}/facebook`, OWNER, "POST", { allowed: true });
+    expect((await call(`/api/facebook/rules/${id}/stats`, A)).status).toBe(404);
+    expect((await call(`/api/facebook/rules/${id}/duplicate`, A, "POST", {})).status).toBe(404);
+  });
+});

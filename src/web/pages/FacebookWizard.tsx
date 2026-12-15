@@ -309,7 +309,8 @@ export function FacebookWizard({ id }: { id: number | null }) {
 /** A Facebook-like live preview: the comment (or the person's message), the public reply and the Messenger message. */
 function FbPreview({ form, keyword, page }: { form: Form; keyword?: string; page: { name: string | null; picture_url: string | null } | null }) {
   const pageName = page?.name ?? "صفحتك";
-  const trigger = form.kind === "welcome" ? "السلام عليكم" : form.match_all ? (form.kind === "message" ? "مرحبا" : "حلو 😍") : `${keyword ?? "السعر"} لو سمحت`;
+  // The person writes exactly the keyword (an example; any comment containing it is answered).
+  const trigger = form.kind === "welcome" ? "السلام عليكم" : form.match_all ? (form.kind === "message" ? "مرحبا" : "حلو 😍") : keyword ?? "السعر";
   const avatar = page?.picture_url ? <img src={page.picture_url} alt="" referrerPolicy="no-referrer" className="size-7 rounded-full object-cover" /> : <span className="grid size-7 place-items-center rounded-full bg-[#1877f2] font-[Arial] text-xs font-black text-white">f</span>;
   const dm = form.dm_text ? `${form.dm_text}${form.dm_url ? `\n${form.dm_url}` : ""}` : null;
   return (

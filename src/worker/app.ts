@@ -2977,6 +2977,44 @@ export function createApp() {
     const id = idParam(c);
     return id ? saveFbRule(c, id) : apiError(c, 404, "not_found", "غير موجود");
   });
+  // One Facebook automation's numbers and its latest replies (the «الإحصائيات» of its card).
+  api.get("/facebook/rules/:id/stats", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const id = idParam(c);
+    const r = id && (await first<FbRule>(c.env.DB, "SELECT * FROM facebook_rules WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!r) return apiError(c, 404, "not_found", "غير موجود");
+    const totals = await first<{ people: number; dm: number; pub: number; failed: number; skipped: number }>(
+      c.env.DB,
+      `SELECT COUNT(DISTINCT CASE WHEN dm_status = 'sent' OR public_status = 'sent' THEN from_id END) AS people,
+              SUM(dm_status = 'sent') AS dm, SUM(public_status = 'sent') AS pub,
+              SUM(dm_status = 'failed' OR public_status = 'failed') AS failed, SUM(error IS NOT NULL AND dm_status != 'failed' AND public_status != 'failed') AS skipped
+         FROM facebook_replies WHERE rule_id = ? AND tenant_id = ?`,
+      id, T(c),
+    );
+    const replies = await all(c.env.DB, "SELECT id, keyword, public_status, dm_status, error, created_at FROM facebook_replies WHERE rule_id = ? AND tenant_id = ? ORDER BY id DESC LIMIT 50", id, T(c));
+    return c.json({ rule: { ...fbRuleOut(r), sent: 0 }, totals: { people: totals?.people ?? 0, dm: totals?.dm ?? 0, pub: totals?.pub ?? 0, failed: totals?.failed ?? 0, skipped: totals?.skipped ?? 0 }, replies });
+  });
+  // A paused copy («نسخ كمسودة»). The welcome message is one per page, so it is not copied.
+  api.post("/facebook/rules/:id/duplicate", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const id = idParam(c);
+    const r = id && (await first<FbRule>(c.env.DB, "SELECT * FROM facebook_rules WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!r) return apiError(c, 404, "not_found", "غير موجود");
+    if (r.kind === "welcome") return apiError(c, 409, "welcome_exists", "رسالة الترحيب وحدة بس — عدّلها بدل ما تنسخها");
+    const n = (await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM facebook_rules WHERE tenant_id = ?", T(c)))?.n ?? 0;
+    if (n >= FB_RULES_MAX) return apiError(c, 409, "limit", `الحد ${FB_RULES_MAX} أتمتة فيسبوك`);
+    const now = Date.now();
+    const copy = await first<{ id: number }>(
+      c.env.DB,
+      `INSERT INTO facebook_rules (tenant_id, name, kind, status, match_all, keywords, public_reply_text, dm_text, dm_url, post_ids, created_at, updated_at)
+       VALUES (?, ?, ?, 'paused', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      T(c), `${r.name} (نسخة)`.slice(0, 60), r.kind ?? "comment", r.match_all, r.keywords, r.public_reply_text, r.dm_text, r.dm_url, r.post_ids ?? null, now, now,
+    );
+    await audit(c.env.DB, T(c), c.get("session").username, "facebook_rule.duplicated", String(copy!.id));
+    return c.json({ ok: true, id: copy!.id });
+  });
   api.delete("/facebook/rules/:id", async (c) => {
     const id = idParam(c);
     if (!id) return apiError(c, 404, "not_found", "غير موجود");

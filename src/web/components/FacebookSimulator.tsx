@@ -45,7 +45,7 @@ export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; 
     if (!r) return;
     setEvent(r.kind === "comment" ? "comment" : "message");
     if (r.kind === "welcome") setFirst(true);
-    if (r.keywords[0]) setText(r.kind === "comment" ? `${r.keywords[0]} لو سمحت` : r.keywords[0]);
+    if (r.keywords[0]) setText(r.keywords[0]);
   };
 
   const call = async (body: Record<string, unknown>, userLine: Line, where: "comment" | "chat", reset: boolean) => {
