@@ -8,6 +8,7 @@ import { runQueue } from "../engine/executor";
 import { engineContext } from "./account";
 import { storeEvents } from "./webhook";
 import type { FlowRow } from "../engine/context";
+import { evaluateMatch, type KeywordRule } from "../../shared/match";
 
 export const DEMO_IG_ID = "demo_business";
 /** Each customer has its own demo account (the owner keeps the original one). */
@@ -78,6 +79,10 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
   if (!input.media_id && input.campaign_id) {
     const m = await first<{ media_id: string }>(db, "SELECT media_id FROM campaign_media WHERE campaign_id = ? ORDER BY rowid LIMIT 1", input.campaign_id);
     scopedMedia = m?.media_id ?? null;
+  } else if (!input.media_id && (input.event === "comment" || input.event === "story_reply")) {
+    // «الأتمتة النشطة»: the test comment lands on a post of the newest active automation whose words match it, so an
+    // automation limited to chosen posts answers like it does live (otherwise: no automation covers the test post).
+    scopedMedia = await mediaForText(db, tenantId, input.event, input.text);
   }
   const uid = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
   const base = { accountIgId: demoIgId(tenantId), senderId: igsid, senderUsername: input.participant, time: now };
@@ -143,4 +148,22 @@ export async function simulate(env: Env, tenantId: number, input: z.infer<typeof
     now,
   );
   return { ok: true, event, flows, jobs: jobs.map((j: any) => ({ ...j, result: j.result ? JSON.parse(j.result) : null })) };
+}
+
+/** A post (or story) of the newest active automation of this type, limited to chosen posts, whose words match `text`. */
+async function mediaForText(db: D1Database, tenantId: number, type: "comment" | "story_reply", text: string): Promise<string | null> {
+  const camps = await all<{ id: number; match_all: number; unify_alef: number }>(
+    db,
+    "SELECT id, match_all, unify_alef FROM campaigns WHERE tenant_id = ? AND type = ? AND status = 'active' AND scope = 'selected' AND deleted_at IS NULL ORDER BY COALESCE(activated_at, created_at) DESC LIMIT 30",
+    tenantId,
+    type,
+  );
+  for (const c of camps) {
+    const keywords = await all<{ keyword: string; kind: string; match_type: string }>(db, "SELECT keyword, kind, match_type FROM campaign_keywords WHERE campaign_id = ? ORDER BY id", c.id);
+    const rules = keywords.map((k) => ({ keyword: k.keyword, kind: k.kind, matchType: k.match_type })) as KeywordRule[];
+    if (!evaluateMatch(text, { matchAll: !!c.match_all, keywords: rules, normalize: { unifyAlef: !!c.unify_alef } }).matched) continue;
+    const m = await first<{ media_id: string }>(db, "SELECT media_id FROM campaign_media WHERE campaign_id = ? ORDER BY rowid LIMIT 1", c.id);
+    if (m) return m.media_id;
+  }
+  return null;
 }

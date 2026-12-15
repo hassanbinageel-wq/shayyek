@@ -43,3 +43,16 @@ describe("simulator with a «قائمة تفاعلية» campaign (like a custom
     expect((await call("/api/simulate", OWNER, "POST", { event: "menu_tap", payload: "javascript:x", participant: "sim_user" })).status).toBe(422);
   });
 });
+
+describe("simulator with «الأتمتة النشطة» (no automation chosen)", () => {
+  it("an active automation limited to a chosen post answers the test comment (it was ignored: media_not_in_scope)", async () => {
+    const id = await seedCampaign({ keywords: [{ keyword: "كرتون" }], scope: "selected", media_ids: ["media_9"], public_reply_enabled: false, final_text: "المحتوى" });
+    await DB.prepare("UPDATE campaigns SET send_menu = 1, menu_root = ? WHERE id = ?").bind(JSON.stringify(ROOT), id).run();
+    const r = await call("/api/simulate", OWNER, "POST", { event: "comment", text: "ابغى كرتون", participant: "sim_user", reset: true });
+    expect(r.body.event).toMatchObject({ status: "processed", campaign_id: id });
+    expect(r.body.jobs.find((j: any) => j.kind === "send_message").result.menu.options).toHaveLength(2);
+    // words that match no automation are still ignored
+    const n = await call("/api/simulate", OWNER, "POST", { event: "comment", text: "مرحبا", participant: "sim_user", reset: true });
+    expect(n.body.event.status).toBe("ignored");
+  });
+});
