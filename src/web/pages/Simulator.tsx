@@ -182,14 +182,14 @@ export function SimulatorPage() {
           ))}
         </div>
       )}
-      {fbAvail && platform === "facebook" ? (
-        <FacebookSimulator pageName={fb.page.name ?? "صفحتك"} pictureUrl={fb.page.picture_url ?? null} />
-      ) : (<>
       <div className="surface-2 inline-flex rounded-full p-1 text-sm" role="tablist">
         {([["campaigns", "الأتمتة"], ["menu", "القائمة التلقائية"]] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={simTab === k} onClick={() => setSimTab(k)} className={`rounded-full px-4 py-1.5 font-semibold ${simTab === k ? "bg-[var(--surface)] shadow" : "muted"}`}>{l}</button>
         ))}
       </div>
+      {fbAvail && platform === "facebook" ? (
+        <FacebookSimulator key={simTab} mode={simTab === "menu" ? "menu" : "rules"} pageName={fb.page.name ?? "صفحتك"} pictureUrl={fb.page.picture_url ?? null} />
+      ) : (<>
       {simTab === "menu" ? (
         <Card title="💬 تجربة القائمة التلقائية"><MenuSimulator /></Card>
       ) : (<>

@@ -280,7 +280,8 @@ function simNode(n: MenuNode): FbSimReply {
  * rules and order as the live handlers. Nothing is sent and nothing is stored. `ruleId` tries one automation even if
  * it is paused; `firstTime` = the person writes to the page for the first time (welcome); `payload` = a button tap.
  */
-export async function simulateFb(db: D1Database, tenantId: number, input: { event: "comment" | "message"; text: string; ruleId?: number | null; firstTime?: boolean; payload?: string | null }): Promise<FbSimResult> {
+export async function simulateFb(db: D1Database, tenantId: number, input: { event: "comment" | "message"; text: string; ruleId?: number | null; firstTime?: boolean; payload?: string | null; mode?: "all" | "rules" | "menu" }): Promise<FbSimResult> {
+  const mode = input.mode ?? "all";
   const gate = await fbAutomationGate(db, tenantId);
   if ("reason" in gate) return { status: "ignored", reason: gate.reason, replies: [] };
   const all_ = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? ORDER BY id", tenantId);
@@ -305,6 +306,8 @@ export async function simulateFb(db: D1Database, tenantId: number, input: { even
     const node = menuOn ? findNode(menu!.root, tap[1]) : null;
     return node ? { status: "replied", reason: "menu_option", replies: [simNode(node)] } : { status: "ignored", reason: "menu_option_unavailable", replies: [] };
   }
+  // «القائمة التلقائية» tab: the menu only (whatever its trigger), as the person would see it.
+  if (mode === "menu") return menuOn ? { status: "replied", reason: "menu_sent", replies: [simNode(menu!.root)] } : { status: "ignored", reason: "menu_off", replies: [] };
   const msgRules = pick.filter((r) => r.kind === "message");
   let hit = input.text ? matchRule(msgRules, input.text) : null;
   if (!hit && input.firstTime) {
@@ -315,7 +318,7 @@ export async function simulateFb(db: D1Database, tenantId: number, input: { even
     const dm = dmOf(hit.rule);
     return dm ? { status: "replied", reason: hit.rule.kind === "welcome" ? "welcome" : "keyword", rule: ruleOut(hit.rule), keyword: hit.keyword, replies: [dm] } : { status: "ignored", reason: "nothing_to_send", replies: [] };
   }
-  if (menuOn && !input.ruleId) {
+  if (menuOn && !input.ruleId && mode === "all") {
     if (menu!.trigger === "keywords") {
       const norm = normalizeText(input.text ?? "", { unifyAlef: true });
       if (!(menu!.keywords ?? []).some((k) => k.trim() && matchKeyword(norm, k, "contains", { unifyAlef: true }))) return { status: "ignored", reason: "menu_no_keyword", replies: [] };

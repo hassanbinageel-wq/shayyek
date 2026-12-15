@@ -2951,9 +2951,9 @@ export function createApp() {
   api.post("/facebook/simulate", async (c) => {
     const blocked = await fbRulesGate(c);
     if (blocked) return blocked;
-    const p = await parseBody(c, z.object({ event: z.enum(["comment", "message"]), text: z.string().max(1000).default(""), rule_id: z.number().int().positive().nullable().optional(), first_time: z.boolean().default(false), payload: z.string().max(100).nullable().optional() }));
+    const p = await parseBody(c, z.object({ event: z.enum(["comment", "message"]), text: z.string().max(1000).default(""), rule_id: z.number().int().positive().nullable().optional(), first_time: z.boolean().default(false), payload: z.string().max(100).nullable().optional(), mode: z.enum(["all", "rules", "menu"]).default("all") }));
     if (!p.ok) return p.res;
-    return c.json(await simulateFb(c.env.DB, T(c), { event: p.data.event, text: p.data.text, ruleId: p.data.rule_id ?? null, firstTime: p.data.first_time, payload: p.data.payload ?? null }));
+    return c.json(await simulateFb(c.env.DB, T(c), { event: p.data.event, text: p.data.text, ruleId: p.data.rule_id ?? null, firstTime: p.data.first_time, payload: p.data.payload ?? null, mode: p.data.mode }));
   });
   // The page's latest posts, to pick which posts a comment rule answers.
   api.get("/facebook/posts", async (c) => {

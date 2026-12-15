@@ -23,13 +23,16 @@ const WHY: Record<string, string> = {
   menu_sent: "القائمة التلقائية",
   menu_option: "رد زر من القائمة",
   sent: "رد على التعليق",
+  menu_off: "القائمة التلقائية حق ماسنجر متوقفة أو فاضية — شغّلها من «الرسائل» ← «القائمة التلقائية»",
 };
 
 /** Simulator for Facebook: a comment on a post or a Messenger message, answered like the live automation (dry run). */
-export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; pictureUrl: string | null }) {
+/** `mode` "rules": the Facebook automations; "menu": the Messenger «القائمة التلقائية» only (like the Instagram tabs). */
+export function FacebookSimulator({ pageName, pictureUrl, mode = "rules" }: { pageName: string; pictureUrl: string | null; mode?: "rules" | "menu" }) {
+  const menuMode = mode === "menu";
   const { data } = useAsync(() => api<FbRulesData>("/api/facebook/rules"), []);
   const [ruleId, setRuleId] = useState<number | "">("");
-  const [event, setEvent] = useState<"comment" | "message">("comment");
+  const [event, setEvent] = useState<"comment" | "message">(menuMode ? "message" : "comment");
   const [text, setText] = useState("");
   const [first, setFirst] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -51,7 +54,7 @@ export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; 
   const call = async (body: Record<string, unknown>, userLine: Line, where: "comment" | "chat", reset: boolean) => {
     setBusy(true);
     try {
-      const r = await api<Sim>("/api/facebook/simulate", { body: { rule_id: ruleId || null, ...body } });
+      const r = await api<Sim>("/api/facebook/simulate", { body: { rule_id: menuMode ? null : ruleId || null, mode: menuMode ? "menu" : "rules", ...body } });
       const c = reset ? [] : [...comments];
       const m = reset ? [] : [...chat];
       (where === "comment" ? c : m).push(userLine);
@@ -88,8 +91,11 @@ export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; 
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_340px_minmax(0,1fr)]">
-      <Card title="السيناريو">
+      <Card title={menuMode ? "💬 تجربة القائمة التلقائية (ماسنجر)" : "السيناريو"}>
         <div className="space-y-4">
+          {menuMode ? (
+            <p className="muted text-sm">اكتب أي رسالة كأنك شخص يراسل صفحتك، وتوصلك القائمة. اضغط أزرارها وتشوف رد كل زر. القائمة اللي تشوفها هي آخر نسخة محفوظة.</p>
+          ) : (<>
           <Field label="الأتمتة" hint="اختيار أتمتة يجرّبها حتى لو متوقفة. بدون اختيار تُستخدم الأتمتات النشطة والقائمة التلقائية.">
             <select className="input" value={ruleId} onChange={(e) => pick(e.target.value ? Number(e.target.value) : "")}>
               <option value="">— الأتمتة النشطة —</option>
@@ -104,10 +110,11 @@ export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; 
               ))}
             </div>
           </div>
+          </>)}
           <Field label={event === "comment" ? "نص التعليق" : "نص الرسالة"}>
             <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={event === "comment" ? "اكتب التعليق كما يكتبه الشخص" : "اكتب الرسالة كما يكتبها الشخص"} />
           </Field>
-          {event === "message" && (
+          {event === "message" && !menuMode && (
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-blue-600" checked={first} onChange={(e) => setFirst(e.target.checked)} /> أول مرة يراسل صفحتك (تجربة رسالة الترحيب)</label>
           )}
           <button className="btn btn-primary w-full !min-h-[52px] !bg-[#0866FF] !bg-none text-base" disabled={busy} onClick={run}>
@@ -173,7 +180,7 @@ export function FacebookSimulator({ pageName, pictureUrl }: { pageName: string; 
       <Card title="الخط الزمني" className="lg:col-span-2 xl:col-span-1">
         {!steps.length ? (
           <ol className="muted list-decimal space-y-1.5 pr-5 text-sm">
-            <li>اختر الأتمتة ونوع الحدث واكتب الكلام، واضغط «تشغيل».</li>
+            <li>{menuMode ? "اكتب رسالة واضغط «تشغيل»." : "اختر الأتمتة ونوع الحدث واكتب الكلام، واضغط «تشغيل»."}</li>
             <li>يظهر الرد تحت التعليق، والرسالة في ماسنجر، مثل ما يشوفها الشخص.</li>
             <li>اضغط أزرار القائمة أو اكتب رسالة ثانية.</li>
             <li>كل خطوة تظهر هنا: أي أتمتة ردّت وليش.</li>

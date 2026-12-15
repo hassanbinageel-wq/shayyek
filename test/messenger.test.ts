@@ -189,6 +189,13 @@ describe("Facebook simulator (dry run)", () => {
     expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "comment", text: "حلو" })).reason).toBe("no_rule_match");
     expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "هلا", first_time: true })).reason).toBe("welcome");
     expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "هلا" })).reason).toBe("no_rule_match");
+    // «القائمة التلقائية» tab: menu only — off until the Messenger menu is on
+    expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "السعر", mode: "menu" })).reason).toBe("menu_off");
+    await call("/api/dm-menu?platform=facebook", OWNER, "PUT", { enabled: true, trigger: "keywords", keywords: ["قائمة"], pause_hours: 12, root: { key: "root0001", label: "", text: "اختر:", link: null, style: "buttons", children: [{ key: "opt00001", label: "الأسعار", text: "50", link: null, style: "buttons", children: [] }] } });
+    const mm = j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "هلا", mode: "menu" }));
+    expect(mm).toMatchObject({ reason: "menu_sent", replies: [{ text: "اختر:", buttons: [{ title: "الأسعار" }] }] });
+    // the automations tab does not answer with the menu
+    expect(j(await call("/api/facebook/simulate", OWNER, "POST", { event: "message", text: "قائمة", mode: "rules" })).reason).toBe("no_rule_match");
     const counts = await DB.prepare("SELECT (SELECT COUNT(*) FROM facebook_replies) AS r, (SELECT COUNT(*) FROM fb_messages) AS m, (SELECT COUNT(*) FROM usage_counters WHERE messages > 0) AS u").first<any>();
     expect(counts).toEqual({ r: 0, m: 0, u: 0 });
     expect(sent).toHaveLength(0);
