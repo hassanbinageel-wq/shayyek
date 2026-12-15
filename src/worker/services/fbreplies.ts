@@ -46,6 +46,8 @@ export interface FbComment {
   postId: string | null;
   parentId: string | null;
   fromId: string;
+  /** The commenter's name as Facebook sends it with the comment (shown on their inbox conversation). */
+  fromName?: string | null;
   message: string;
 }
 
@@ -63,7 +65,7 @@ export function commentOf(pageId: string, change: any): FbComment | null {
   // post, the photo ("<owner>_<photo number>").
   const postNo = postId?.split("_").pop();
   if (parentId && parentId !== postId && postNo && parentId.startsWith(`${postNo}_`)) return null;
-  return { pageId, commentId, postId, parentId, fromId, message: String(v.message ?? "") };
+  return { pageId, commentId, postId, parentId, fromId, fromName: v.from?.name ? String(v.from.name).slice(0, 80) : null, message: String(v.message ?? "") };
 }
 
 export function ruleKeywords(r: Pick<FbRule, "keywords">): string[] {
@@ -87,12 +89,12 @@ export function matchRule(rules: FbRule[], text: string): { rule: FbRule; keywor
   return null;
 }
 
-async function post(f: Fetch, url: string, token: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
+async function post(f: Fetch, url: string, token: string, body: unknown): Promise<{ ok: boolean; error?: string; data?: any }> {
   try {
     const r = await f(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || j?.error) return { ok: false, error: String(j?.error?.message ?? `HTTP ${r.status}`).slice(0, 200) };
-    return { ok: true };
+    return { ok: true, data: j };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
   }
@@ -172,8 +174,11 @@ export async function replyToComment(env: Env, c: FbComment, f: Fetch = (i, init
       const text = rule.dm_url ? `${rule.dm_text}\n${rule.dm_url}` : rule.dm_text;
       const r = await post(f, `${graph(env)}/${encodeURIComponent(c.pageId)}/messages`, token, { recipient: { comment_id: c.commentId }, message: { text } });
       dmStatus = r.ok ? "sent" : "failed";
-      if (r.ok) await countMessage(db, tenantId, now);
-      else errors.push(`dm: ${r.error}`);
+      if (r.ok) {
+        await countMessage(db, tenantId, now);
+        // Meta answers with the person's Messenger id: the private reply opens their conversation in the inbox.
+        if (r.data?.recipient_id) await inboxPrivateReply(db, tenantId, c.pageId, String(r.data.recipient_id), text, r.data.message_id ? String(r.data.message_id) : null, now, c.fromName ?? null).catch(() => undefined);
+      } else errors.push(`dm: ${r.error}`);
     }
   }
   if (rule.public_reply_text) {
@@ -212,4 +217,24 @@ export async function replyToComments(env: Env, comments: FbComment[], f?: Fetch
       console.error("facebook reply failed", String(e).slice(0, 200));
     }
   }
+}
+
+/**
+ * The private reply as the first message of the person's Messenger conversation (inbox «الرسائل» → ماسنجر). The person
+ * has not written yet, so no reply window opens; when they answer, their messages join the same conversation.
+ */
+async function inboxPrivateReply(db: D1Database, tenantId: number, pageId: string, psid: string, text: string, mid: string | null, now: number, name: string | null): Promise<void> {
+  const p = await first<{ id: number }>(
+    db,
+    `INSERT INTO fb_participants (tenant_id, page_id, psid, name, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(page_id, psid) DO UPDATE SET tenant_id = excluded.tenant_id, name = COALESCE(fb_participants.name, excluded.name) RETURNING id`,
+    tenantId, pageId, psid, name, now,
+  );
+  if (!p) return;
+  const m = await first<{ id: number }>(
+    db,
+    "INSERT INTO fb_messages (participant_id, direction, source, text, mid, created_at) VALUES (?, 'out', 'bot', ?, ?, ?) ON CONFLICT(mid) WHERE mid IS NOT NULL DO NOTHING RETURNING id",
+    p.id, text.slice(0, 2000), mid, now,
+  );
+  if (m) await run(db, "UPDATE fb_participants SET last_message_at = MAX(COALESCE(last_message_at, 0), ?) WHERE id = ?", now, p.id);
 }

@@ -24,7 +24,7 @@ const graph = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const body = JSON.parse(String(init?.body ?? "{}"));
   sent.push({ url: url.split("/v26.0/")[1], body });
   if (failDm && url.endsWith("/messages")) return new Response(JSON.stringify({ error: { message: "blocked" } }), { status: 400 });
-  return new Response(JSON.stringify({ id: "x" }));
+  return new Response(JSON.stringify(url.endsWith("/messages") ? { recipient_id: `psid_${body.recipient?.comment_id}`, message_id: `mid_${sent.length}` } : { id: "x" }));
 }) as typeof fetch;
 
 async function connectPage(tenantId: number, pageId: string) {
@@ -88,6 +88,21 @@ describe("automatic replies to Facebook comments", () => {
     const log = j(await call("/api/facebook/rules", OWNER));
     expect(log.replies.map((r: any) => [r.public_status, r.dm_status])).toEqual([["sent", "sent"], ["skipped", "skipped"], ["sent", "sent"]]);
     expect(JSON.stringify(log)).not.toContain("بكم السعر"); // the comment text is not stored
+  });
+
+  it("the private reply opens the person's Messenger conversation in the inbox (no reply window until they write)", async () => {
+    await connectPage(1, "P1");
+    await call("/api/facebook/rules", OWNER, "POST", rule);
+    await replyToComment(TEST_ENV, { ...comment("P1", 1, "بكم السعر؟"), fromName: "Sara Ali" }, graph);
+    const list = j(await call("/api/inbox?platform=facebook", OWNER));
+    expect(list[0]?.username).toBe("Sara Ali");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ platform: "facebook", last_direction: "out", window_open: false });
+    const t = j(await call(`/api/fb-inbox/${list[0].id}`, OWNER));
+    expect(t.messages).toEqual([expect.objectContaining({ direction: "out", source: "bot", text: "هلا! السعر 50 ريال\nhttps://shop.example/p" })]);
+    // the same person later writes: one conversation
+    const p = await DB.prepare("SELECT psid FROM fb_participants").first<{ psid: string }>();
+    expect(p!.psid).toBe("psid_P1_c1");
   });
 
   it("a failed private reply is logged and the public reply still goes", async () => {

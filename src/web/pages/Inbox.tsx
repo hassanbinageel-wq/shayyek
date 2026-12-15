@@ -123,7 +123,7 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
         ) : agent ? (
           <span className="chip shrink-0 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"><Icon name="clock" size={13} />رد يدوي فقط · باقي {left(remaining)}</span>
         ) : (
-          <span className="chip surface-2 muted shrink-0"><Icon name="clock" size={13} />انتهت مدة الرد</span>
+          <span className="chip surface-2 muted shrink-0"><Icon name="clock" size={13} />{p.last_user_message_at ? "انتهت مدة الرد" : "بانتظار رسالته"}</span>
         )}
         {p.last_follow_status && <span className="shrink-0"><Badge value={p.last_follow_status} /></span>}
         <select
@@ -187,7 +187,7 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
           {!agent && <div className="muted mt-1.5 text-[11px]">يُرسل من حسابك · تقدر ترد خلال {left(remaining)} (24 ساعة من آخر رسالة منه).</div>}
         </div>
       ) : (
-        <div className="pt-3"><Alert tone="info">مرّت 24 ساعة على آخر رسالة من هذا الشخص، و{fb ? "ماسنجر" : "إنستقرام"} ما يسمح بالرد لين يراسلك مرة ثانية.</Alert></div>
+        <div className="pt-3"><Alert tone="info">{p.last_user_message_at ? <>مرّت 24 ساعة على آخر رسالة من هذا الشخص، و{fb ? "ماسنجر" : "إنستقرام"} ما يسمح بالرد لين يراسلك مرة ثانية.</> : <>وصله ردك التلقائي على تعليقه. تقدر ترد عليه هنا أول ما يراسلك.</>}</Alert></div>
       )}
     </div>
   );
