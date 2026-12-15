@@ -53,11 +53,15 @@ beforeEach(async () => {
 
 describe("which page events are comment triggers", () => {
   it("only new top-level comments by someone else", () => {
-    const ch = (v: any) => ({ field: "feed", value: { item: "comment", verb: "add", comment_id: "c1", post_id: "P_1", from: { id: "u1" }, message: "كم السعر", ...v } });
-    expect(commentOf("P", ch({}))?.commentId).toBe("c1");
+    const ch = (v: any) => ({ field: "feed", value: { item: "comment", verb: "add", comment_id: "1_c1", post_id: "P_1", from: { id: "u1" }, message: "كم السعر", ...v } });
+    expect(commentOf("P", ch({}))?.commentId).toBe("1_c1");
     expect(commentOf("P", ch({ from: { id: "P" } }))).toBeNull(); // the page itself
-    expect(commentOf("P", ch({ parent_id: "c0" }))).toBeNull(); // a reply inside a thread
-    expect(commentOf("P", ch({ parent_id: "P_1" }))?.commentId).toBe("c1"); // parent is the post: top level
+    expect(commentOf("P", ch({ parent_id: "1_c0" }))).toBeNull(); // a reply inside a thread (parent: a comment on post 1)
+    // a top-level comment on a photo post: the parent is the photo, not the post (real ids from a Page webhook)
+    expect(commentOf("120374691498022", { field: "feed", value: { item: "comment", verb: "add", comment_id: "177368849131939_1471527241222646", post_id: "120374691498022_177368849131939", parent_id: "29603118025971770_177368855798605", from: { id: "u9" }, message: "اهلا" } })?.commentId).toBe("177368849131939_1471527241222646");
+    // a reply to that comment: the parent is the first comment
+    expect(commentOf("120374691498022", { field: "feed", value: { item: "comment", verb: "add", comment_id: "177368849131939_2", post_id: "120374691498022_177368849131939", parent_id: "177368849131939_1471527241222646", from: { id: "u9" }, message: "اهلا" } })).toBeNull();
+    expect(commentOf("P", ch({ parent_id: "P_1" }))?.commentId).toBe("1_c1"); // parent is the post: top level
     expect(commentOf("P", ch({ verb: "edited" }))).toBeNull();
     expect(commentOf("P", { field: "feed", value: { item: "photo", verb: "add" } })).toBeNull();
     expect(commentsOf({ object: "page", entry: [{ id: "P", changes: [ch({})] }] })).toHaveLength(1);

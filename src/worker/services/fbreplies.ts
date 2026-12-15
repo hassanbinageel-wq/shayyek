@@ -58,8 +58,11 @@ export function commentOf(pageId: string, change: any): FbComment | null {
   if (!commentId || !fromId || fromId === pageId) return null;
   const postId = v.post_id ? String(v.post_id) : null;
   const parentId = v.parent_id ? String(v.parent_id) : null;
-  // Replies inside a comment thread are not triggers (same default as Instagram).
-  if (parentId && parentId !== postId) return null;
+  // Replies inside a comment thread are not triggers (same default as Instagram). A reply's parent is another comment
+  // on the same post ("<post number>_<comment>"); a top-level comment's parent is the post itself, or, on a photo
+  // post, the photo ("<owner>_<photo number>").
+  const postNo = postId?.split("_").pop();
+  if (parentId && parentId !== postId && postNo && parentId.startsWith(`${postNo}_`)) return null;
   return { pageId, commentId, postId, parentId, fromId, message: String(v.message ?? "") };
 }
 
