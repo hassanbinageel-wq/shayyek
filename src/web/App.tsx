@@ -13,6 +13,7 @@ import { PromoLayer } from "./components/Promos";
 import { extraNote, messagesUsed, subscriptionLeft, usageBarStyle } from "./lib/messagesBar";
 import { BrandLogo } from "./components/Brand";
 import { AccountAvatar } from "./components/UserAvatar";
+import { FacebookLogo, InstagramLogo } from "./components/BrandLogos";
 import { LoginPage } from "./pages/Login";
 import { canOpenPage } from "../shared/staff";
 import { hasPerm, setMe } from "./lib/me";
@@ -269,7 +270,7 @@ export function App() {
     let alive = true;
     const load = () => {
       Promise.all([
-        api<any>("/api/account").then((r) => r.account).catch(() => null),
+        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null })).catch(() => null),
         api<{ unread: number }>("/api/inbox-unread").then((r) => r.unread).catch(() => 0),
         // The usage bar changes slowly: asked at most every 10 minutes (its counts read many rows).
         isOwner && Date.now() - usageAt.current.at > 600_000
@@ -410,15 +411,27 @@ export function App() {
           <BrandLogo className="h-10" />
         </Link>
         <Link to="/connection" className="mb-3 flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5">
-          <span className="rounded-full p-[2px]" style={{ background: "conic-gradient(from 200deg,#f97316,#db2777,#7c3aed,#f97316)" }}>
-            <span className="block rounded-full border-2 border-[var(--surface)]"><AccountAvatar url={acc?.profile_picture_url} name={acc?.username} size={32} /></span>
+          <span className="rounded-full p-[2px]" style={{ background: acc?.ig || !acc?.fb ? "conic-gradient(from 200deg,#f97316,#db2777,#7c3aed,#f97316)" : "#0866FF" }}>
+            <span className="block rounded-full border-2 border-[var(--surface)]">
+              <AccountAvatar url={acc?.ig ? acc?.profile_picture_url : acc?.fb?.picture_url ?? acc?.profile_picture_url} name={acc?.ig ? acc?.username : acc?.fb?.name ?? acc?.username} size={32} />
+            </span>
           </span>
           <span className="min-w-0 flex-1 leading-tight">
-            <b className="block truncate text-sm" dir="ltr" style={{ textAlign: "right" }}>{acc?.username ? `@${acc.username}` : "لا يوجد حساب"}</b>
-            <span className={`flex items-center gap-1 text-[11px] ${acc?.status === "active" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600"}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${acc?.status === "active" ? "bg-emerald-500" : "bg-amber-500"}`} />
-              {acc?.status === "active" ? "متصل" : "غير مربوط"}
-            </span>
+            <b className="block truncate text-sm" dir={acc?.ig ? "ltr" : "auto"} style={{ textAlign: "right" }}>
+              {acc?.ig && acc?.username ? `@${acc.username}` : acc?.fb?.name ?? (acc?.username ? `@${acc.username}` : "لا يوجد حساب")}
+            </b>
+            {acc?.ig || acc?.fb ? (
+              <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                {acc?.ig && <InstagramLogo size={13} />}
+                {acc?.fb && <FacebookLogo size={13} />}
+                تم الربط
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-[11px] text-amber-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                غير مربوط
+              </span>
+            )}
           </span>
         </Link>
         <nav className="flex-1 overflow-y-auto">

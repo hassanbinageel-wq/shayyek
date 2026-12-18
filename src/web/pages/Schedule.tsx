@@ -4,6 +4,7 @@ import { Link, navigate } from "../App";
 import { Icon } from "../components/Icon";
 import { api, authedObjectUrl, uploadFile } from "../api";
 import { DateTimeField } from "../components/DateTimeField";
+import { PlatformChooser, PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
 
@@ -47,11 +48,22 @@ function StatusChip({ s }: { s: string }) {
 export function SchedulePage() {
   const { data: meta, reload: reloadMeta } = useAsync(() => api<any>("/api/schedule/meta"), []);
   const ready = meta && meta.plan && meta.granted && meta.storage;
+  const fbAvail = useFacebookAvail();
+  const [pf, setPf] = useState<Platform>("");
   return (
     <div className="space-y-5">
       <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />
-      {!meta ? <Spinner /> : ready ? <Planner meta={meta} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
-      <ScheduledCampaigns />
+      {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
+      {pf === "facebook" ? (
+        <Card title="تقويم النشر">
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <PlatformMark platform="facebook" size={36} />
+            <b className="font-display">نشر منشورات فيسبوك وجدولتها — قريبًا</b>
+            <p className="muted max-w-md text-sm">تقدر الحين تجدول منشورات إنستقرام. نشر المنشورات على صفحة فيسبوك يحتاج موافقة جديدة من Meta، وبنضيفه أول ما توصل.</p>
+          </div>
+        </Card>
+      ) : !meta ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
+      <ScheduledCampaigns pf={pf} fbAvail={fbAvail} />
     </div>
   );
 }
@@ -86,7 +98,8 @@ function PublishSetup({ meta, onChanged }: { meta: any; onChanged: () => void })
 
 // ---- calendar ------------------------------------------------------------------------------------------------------
 
-function Planner({ meta }: { meta: any }) {
+function Planner({ meta, fbAvail }: { meta: any; fbAvail: boolean }) {
+  const [choose, setChoose] = useState(false);
   const off: number = meta.tz_offset_min ?? 180;
   const [view, setView] = useState<View>("month");
   const [cursor, setCursor] = useState(() => dayOf(Date.now(), off));
@@ -142,8 +155,15 @@ function Planner({ meta }: { meta: any }) {
   return (
     <Card
       title="تقويم النشر"
-      action={<button className="btn btn-primary min-h-9 text-xs" onClick={() => setEditing({})}><Icon name="plus" size={15} />منشور جديد</button>}
+      action={<button className="btn btn-primary min-h-9 text-xs" onClick={() => (fbAvail ? setChoose(true) : setEditing({}))}><Icon name="plus" size={15} />منشور جديد</button>}
     >
+      <PlatformChooser
+        open={choose}
+        onClose={() => setChoose(false)}
+        title="منشور جديد — على أي منصة؟"
+        instagram={{ desc: "منشور، ريلز، ستوري، أو ألبوم", onPick: () => setEditing({}) }}
+        facebook={{ desc: "منشور على صفحتك", soon: "النشر على صفحة فيسبوك قريبًا" }}
+      />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="seg" role="group" aria-label="العرض">
           {(["month", "week", "list"] as View[]).map((v) => (
@@ -660,13 +680,16 @@ function MediaViewer({ items, start, post, onClose }: { items: any[]; start: num
 
 // ---- campaigns with a start / end time (unchanged behavior) -------------------------------------------------------
 
-function ScheduledCampaigns() {
+function ScheduledCampaigns({ pf, fbAvail }: { pf: Platform; fbAvail: boolean }) {
   const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
-  const scheduled = (campaigns ?? []).filter((c) => c.schedule_start || c.schedule_end);
+  // Only Instagram automations have a start and end date; Facebook automations run while they are active.
+  const scheduled = pf === "facebook" ? [] : (campaigns ?? []).filter((c) => c.schedule_start || c.schedule_end);
   return (
     <Card title="الأتمتة المجدولة" action={<Link to="/campaigns/new" className="btn btn-ghost min-h-9 text-xs"><Icon name="plus" size={15} />أتمتة جديدة</Link>}>
       <p className="muted mb-3 text-sm">حدد بداية ونهاية أي أتمتة من محرر الأتمتة ← خطوة «الجدول والأولوية والتكرار». الأتمتة ترد فقط داخل الفترة، والرسائل تلتزم بنوافذ Meta وقت التنفيذ.</p>
-      {!scheduled.length ? (
+      {pf === "facebook" ? (
+        <p className="muted py-4 text-center text-sm">أتمتة فيسبوك تشتغل طول ما هي «نشطة». تحديد بداية ونهاية لها قريبًا.</p>
+      ) : !scheduled.length ? (
         <p className="muted py-4 text-center text-sm">ما فيه أتمتة بموعد محدد. الأتمتة بدون موعد تشتغل طول ما هي «نشطة».</p>
       ) : (
         <div className="divide-y divide-[var(--border)]">
@@ -676,6 +699,7 @@ function ScheduledCampaigns() {
             return (
               <div key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
                 <span className="chip surface-2">{state}</span>
+                {fbAvail && <PlatformMark platform="instagram" />}
                 <b className="min-w-0 flex-1 truncate">{c.name}</b>
                 <span className="muted text-xs">{c.schedule_start ? `من ${fmtTime(c.schedule_start)}` : "من التفعيل"} — {c.schedule_end ? `إلى ${fmtTime(c.schedule_end)}` : "بدون نهاية"}</span>
                 <Link to={`/campaigns/${c.id}`} className="btn btn-ghost min-h-9 px-3 text-xs">تعديل</Link>

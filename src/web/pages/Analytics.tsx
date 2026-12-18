@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Link } from "../App";
 import { AreaChart } from "../components/Charts";
 import { DateTimeField } from "../components/DateTimeField";
+import { PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
 import { Icon } from "../components/Icon";
 import { Alert, Card, InfoDot, Modal, PageHeader, Spinner, Stat, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
 import { askConfirm } from "../components/Confirm";
@@ -32,6 +33,10 @@ export function AnalyticsPage() {
   const [media, setMedia] = useState("");
   const [type, setType] = useState("");
   const [heat, setHeat] = useState<"comments" | "messages" | "clicks">("comments");
+  const fbAvail = useFacebookAvail();
+  const [pf, setPf] = useState<Platform>("");
+  const showIg = !fbAvail || pf !== "facebook";
+  const showFb = fbAvail && pf !== "instagram";
   // The server sends the customer's time-zone offset back; until the first answer, assume Riyadh / Aden (+3).
   const [off, setOff] = useState(180);
   const range = useMemo(() => {
@@ -65,12 +70,13 @@ export function AnalyticsPage() {
     <div className="space-y-5">
       <PageHeader
         title="التحليلات"
-        subtitle="أداء أتمتتك ومنشوراتك من البيانات اللي سجّلها النظام فعليًا. إحصاءات إنستقرام نفسها (المشاهدات والوصول والإعجابات) تحتاج صلاحية إضافية."
+        subtitle={showIg ? "أداء أتمتتك ومنشوراتك من البيانات اللي سجّلها النظام فعليًا. إحصاءات إنستقرام نفسها (المشاهدات والوصول والإعجابات) تحتاج صلاحية إضافية." : "أداء أتمتة فيسبوك ورسائل ماسنجر من البيانات اللي سجّلها النظام فعليًا على صفحتك."}
         actions={<div className="flex gap-2"><Link to="/report" className="btn btn-ghost"><Icon name="cal" size={17} />التقرير الأسبوعي</Link><button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button></div>}
       />
 
       {/* Filters */}
       <Card>
+        {fbAvail && <div className="mb-3"><PlatformFilter value={pf} onChange={setPf} /></div>}
         <div className="flex flex-wrap items-end gap-3">
           {/* Four choices that wrap into two rows on phones instead of scrolling sideways. */}
           <div className="seg grid w-full grid-cols-2 !overflow-visible sm:inline-flex sm:w-auto" role="group" aria-label="الفترة">
@@ -78,6 +84,7 @@ export function AnalyticsPage() {
               <button key={k} type="button" aria-pressed={period === k} className={`text-center ${period === k ? "on" : ""}`} onClick={() => setPeriod(k)}>{l}</button>
             ))}
           </div>
+          {showIg && <>
           <select className="input !w-auto max-w-full" aria-label="الأتمتة" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
             <option value="">كل الأتمتة</option>
             {(data?.campaigns ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -92,6 +99,7 @@ export function AnalyticsPage() {
             <option value="story_reply">ردود ستوري</option>
             <option value="story_mention">منشن ستوري</option>
           </select>
+          </>}
         </div>
         {period === "custom" && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -105,7 +113,9 @@ export function AnalyticsPage() {
         </p>
       </Card>
 
-      {loading && !data ? (
+      {showFb && <FacebookAnalytics range={range} heading={showIg} />}
+      {showIg && showFb && <SectionTitle platform="instagram" title="إنستقرام" />}
+      {!showIg ? null : loading && !data ? (
         <Spinner />
       ) : error ? (
         <Alert tone="bad">{error}</Alert>
@@ -244,6 +254,84 @@ export function AnalyticsPage() {
         </>
       ) : null}
     </div>
+  );
+}
+
+function SectionTitle({ platform, title }: { platform: "instagram" | "facebook"; title: string }) {
+  return (
+    <h2 className="font-display flex items-center gap-2 pt-2 text-lg font-extrabold">
+      <PlatformMark platform={platform} size={24} />
+      {title}
+    </h2>
+  );
+}
+
+/** Facebook: what Shayyek recorded on the connected Page (comments, automatic replies, Messenger). */
+function FacebookAnalytics({ range, heading }: { range: { from: number; to: number }; heading: boolean }) {
+  const { data, loading, error } = useAsync(() => api<any>(`/api/facebook/analytics?from=${range.from}&to=${range.to}`), [range.from, range.to]);
+  const labels = useMemo(
+    () => (data?.series ?? []).map((d: any) => new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day * DAY + 12 * 3_600_000))),
+    [data],
+  );
+  const KIND: Record<string, string> = { comment: "تعليقات", message: "رسائل ماسنجر", welcome: "رسالة ترحيب" };
+  return (
+    <>
+      {heading && <SectionTitle platform="facebook" title="فيسبوك" />}
+      {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : data ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat label="تعليقات على الصفحة" value={fmt(data.comments.total)} hint={`من ${fmt(data.comments.people)} حساب مختلف`} icon={<Icon name="msg" size={18} />} info="التعليقات الجديدة اللي كتبها الناس على منشورات صفحتك في الفترة. ردود الصفحة نفسها ما تنحسب." />
+            <Stat label="وصلهم ردك الخاص" value={fmt(data.automation.dm)} hint={`${fmt(data.automation.people)} شخص تفاعلت معهم الأتمتة`} accent="green" tone="good" icon={<Icon name="check" size={18} />} info="الرسائل الخاصة اللي أرسلتها أتمتة فيسبوك في ماسنجر (ردًا على تعليق أو رسالة) وقبلتها Meta." />
+            <Stat label="رسائل ماسنجر وصلتك" value={fmt(data.messenger.received)} hint={`من ${fmt(data.messenger.people)} شخص`} accent="sky" icon={<Icon name="users" size={18} />} info="الرسائل اللي أرسلها الناس لصفحتك في ماسنجر خلال الفترة." />
+            <Stat label="ردود عامة نُشرت" value={fmt(data.automation.pub)} hint={`${fmt(data.automation.matched)} تعليق طابق الأتمتة`} accent="orange" icon={<Icon name="msg" size={18} />} info="ردود الصفحة تحت التعليقات اللي نشرتها الأتمتة." />
+          </div>
+
+          <Card title="ماسنجر">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <Mini label="أشخاص جدد" value={data.messenger.new_people} info="أول مرة يتواصلون مع صفحتك عن طريق شيّك (رسالة أو رد خاص على تعليق)." />
+              <Mini label="رسائل ترحيب" value={data.messenger.welcomed} info="رسالة الترحيب تنرسل مرة وحدة لكل شخص." />
+              <Mini label="ردود تلقائية" value={data.messenger.bot} tone="text-emerald-600 dark:text-emerald-400" info="كل الرسائل اللي أرسلها شيّك تلقائيًا في ماسنجر." />
+              <Mini label="ردودك اليدوية" value={data.messenger.manual} info="ردودك من «الرسائل» في شيّك أو من فيسبوك نفسه." />
+              <Mini label="لم تُرسل" value={data.automation.failed} tone="text-red-600 dark:text-red-400" info="ردود رفضتها Meta (مثل حذف التعليق أو إغلاق الرسائل عند الشخص)." />
+            </div>
+          </Card>
+
+          <Card title="مسار الأيام" action={<span className="muted text-xs">تعليقات · ردود خاصة · رسائل ماسنجر</span>}>
+            {data.series.some((d: any) => d.comments || d.dm || d.messages) ? (
+              <AreaChart
+                labels={labels}
+                series={[
+                  { label: "تعليقات", color: "#0866FF", values: data.series.map((d: any) => d.comments) },
+                  { label: "ردود خاصة", color: "#10b981", values: data.series.map((d: any) => d.dm) },
+                  { label: "رسائل ماسنجر", color: "#a855f7", values: data.series.map((d: any) => d.messages) },
+                ]}
+              />
+            ) : (
+              <p className="muted py-6 text-center text-sm">لا توجد بيانات فيسبوك في هذه الفترة.</p>
+            )}
+          </Card>
+
+          <Card title="أتمتة فيسبوك" action={<Link to="/campaigns" className="btn btn-ghost min-h-9 text-xs">كل الأتمتة</Link>}>
+            {data.rules.length ? (
+              <div className="divide-y divide-[var(--border)]">
+                {data.rules.map((r: any) => (
+                  <div key={r.id} className="flex flex-wrap items-center gap-2 py-2.5">
+                    <b className="min-w-0 flex-1 truncate">{r.name}</b>
+                    <span className="chip surface-2">{KIND[r.kind] ?? r.kind}</span>
+                    <Cell label="تفاعلات" value={r.triggers} />
+                    <Cell label="وصلهم" value={r.reached} />
+                    <Cell label="ردود عامة" value={r.pub} />
+                    <Cell label="لم تُرسل" value={r.failed} />
+                    <Link to={`/campaigns/fb/${r.id}/stats`} className="btn btn-ghost min-h-9 px-3 text-xs">الإحصائيات</Link>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="muted py-4 text-center text-sm">ما فيه أتمتة فيسبوك نشطة.</p>}
+          </Card>
+          <p className="muted text-xs">أرقام صفحة فيسبوك نفسها (المتابعين والوصول ومرات الظهور) قريبًا — تحتاج موافقة إضافية من Meta.</p>
+        </>
+      ) : null}
+    </>
   );
 }
 

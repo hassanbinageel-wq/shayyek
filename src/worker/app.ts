@@ -1,4 +1,5 @@
 import { checkKeys } from "./services/keycheck";
+import { facebookAnalytics } from "./services/fbanalytics";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
@@ -2805,9 +2806,11 @@ export function createApp() {
     return c.json({ ok: true });
   });
   api.get("/account", async (c) => {
-    const a = await currentAccount(c.env.DB, T(c));
+    const [a, fb] = await Promise.all([currentAccount(c.env.DB, T(c)), tenantPage(c.env.DB, T(c))]);
     return c.json({
       account: publicAccount(a),
+      // The connected Facebook Page (for the sidebar's «تم الربط» badge), or null.
+      facebook: fb ? { name: fb.name, picture_url: fb.picture_url, connected: fb.webhook_status === "subscribed" } : null,
       required_scopes: INSTAGRAM_SCOPES,
       webhook_fields: WEBHOOK_FIELDS,
       api_version: c.env.META_API_VERSION || DEFAULT_API_VERSION,
@@ -3331,6 +3334,14 @@ export function createApp() {
       tzOffsetMin: tzOffsetMinutes(tz || "Asia/Riyadh"),
     };
   };
+  // Facebook in «التحليلات»: from Shayyek's own records of the connected Page (comments, automatic replies, Messenger).
+  api.get("/facebook/analytics", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    const f = await analyticsFilter(c);
+    if (!f) return apiError(c, 422, "validation", "فترة غير صحيحة");
+    return c.json({ generated_at: Date.now(), filter: { from: f.from, to: f.to, tz_offset_min: f.tzOffsetMin }, ...(await facebookAnalytics(c.env.DB, T(c), f)) });
+  });
   api.get("/analytics", async (c) => {
     const blocked = await planBlock(c, "campaign_stats");
     if (blocked) return blocked;

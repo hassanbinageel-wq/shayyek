@@ -4,6 +4,7 @@ import { askConfirm, askText } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
 import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtTime, toast, useAsync } from "../components/ui";
+import { PlatformChooser, PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
 import { toCsv } from "../../shared/csv";
 import { canvasesToPdf, renderPages, saveBlob, type PdfLine } from "../lib/pdf";
 import { DrawStage } from "../components/DrawStage";
@@ -291,6 +292,11 @@ export function DrawsHomePage() {
   };
   const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
   const [creating, setCreating] = useState(false);
+  const fbAvail = useFacebookAvail();
+  const [pf, setPf] = useState<Platform>("");
+  const [choose, setChoose] = useState(false);
+  // Every draw so far is on Instagram; Facebook draws come later.
+  const shown = pf === "facebook" ? [] : draws;
   const [form, setForm] = useState<DrawForm>(EMPTY);
   const [campaignId, setCampaignId] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
@@ -322,10 +328,18 @@ export function DrawsHomePage() {
         actions={
           <>
             <DrawsTabs active="draws" />
-            <button className="btn btn-primary" onClick={() => setCreating(true)}>+ سحب جديد</button>
+            <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ سحب جديد</button>
           </>
         }
       />
+      <PlatformChooser
+        open={choose}
+        onClose={() => setChoose(false)}
+        title="سحب جديد — على أي منصة؟"
+        instagram={{ desc: "من تعليقات منشور أو ريلز، أو ردود الستوري", onPick: () => setCreating(true) }}
+        facebook={{ desc: "من تعليقات منشور على صفحتك", soon: "السحب من تعليقات صفحة فيسبوك قريبًا" }}
+      />
+      {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
       {creating && (
         <Modal open onClose={() => setCreating(false)} title="سحب جديد">
           <div className="space-y-4">
@@ -344,20 +358,22 @@ export function DrawsHomePage() {
         </Modal>
       )}
       <Card title="سجل السحوبات" action={draws?.length ? <button className="btn btn-ghost text-sm text-red-600" onClick={clearAll}>🗑️ مسح السجل</button> : undefined}>
-        {!draws ? (
+        {!shown ? (
           <Spinner />
-        ) : !draws.length ? (
+        ) : pf === "facebook" ? (
+          <p className="muted py-6 text-center text-sm">السحب من تعليقات صفحة فيسبوك قريبًا. سحوباتك الحالية كلها على إنستقرام.</p>
+        ) : !shown.length ? (
           <p className="muted py-6 text-center text-sm">لا توجد سحوبات بعد — اضغط «+ سحب جديد».</p>
         ) : (
           <div className="divide-y divide-[var(--border)]">
-            {draws.map((d) => (
+            {shown.map((d) => (
               <div key={d.id} className="flex items-center gap-1">
               <Link to={`/draws/${d.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 hover:bg-[var(--surface-2)]">
                 <div className="h-14 w-11 shrink-0 overflow-hidden rounded-md bg-gradient-to-br from-violet-700 to-orange-500">
                   {d.media_thumb && <img src={d.media_thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold">{d.name}</div>
+                  <div className="flex items-center gap-1.5 font-bold">{fbAvail && <PlatformMark platform="instagram" size={15} />}{d.name}</div>
                   <div className="muted text-xs">
                     {d.campaign_name ? `${d.campaign_name} · ` : ""}
                     {d.source_type === "story" ? "ردود ستوري" : "تعليقات منشور"} · {d.active_winners}/{d.winners_count} فائز · {d.fetched_count} مشاركة ·{" "}
