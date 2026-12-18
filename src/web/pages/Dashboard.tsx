@@ -8,6 +8,7 @@ import { AccountAvatar, UserAvatar } from "../components/UserAvatar";
 import { UsageCard } from "../components/UsageCard";
 import { hasPerm, isStaff } from "../lib/me";
 import { Icon } from "../components/Icon";
+import { FacebookLogo, InstagramLogo } from "../components/BrandLogos";
 import { AreaChart, Sparkline } from "../components/Charts";
 import { AR_LABELS } from "../../shared/states";
 
@@ -96,7 +97,7 @@ export function DashboardPage() {
       />
 
       <EmailNudge />
-      {!isStaff() && <GettingStarted connected={!!acc && acc.status === "active"} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
+      {!isStaff() && <GettingStarted connected={!!acc && acc.status === "active"} igName={acc?.username ?? null} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
 
       {!fresh && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {[
@@ -269,27 +270,56 @@ function MiniStat({ label, value, tone, hint }: { label: string; value: number |
   );
 }
 
-/** First steps for a new account; disappears once the account is connected and a campaign is running. */
-function GettingStarted({ connected, total, active }: { connected: boolean; total: number; active: number }) {
+/** First steps for a new account; disappears once an account (Instagram or Facebook) is connected and an automation is running. */
+function GettingStarted({ connected, igName, total, active }: { connected: boolean; igName: string | null; total: number; active: number }) {
   const { data: stores } = useAsync(() => api<any>("/api/stores").catch(() => null), []);
-  if (connected && active > 0) return null;
+  const { data: fb } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  // Facebook is offered only when it is open for this customer and in the plan.
+  const fbOffered = !!fb?.open && !!fb?.allowed;
+  const fbPage = fbOffered ? fb?.page ?? null : null;
+  const { data: fbRules } = useAsync(() => (fbPage ? api<{ rules: Array<{ status: string }> }>("/api/facebook/rules").catch(() => null) : Promise.resolve(null)), [!!fbPage]);
+  const fbTotal = fbRules?.rules.length ?? 0;
+  const fbActive = fbRules?.rules.filter((r) => r.status === "active").length ?? 0;
+  const linked = connected || !!fbPage;
+  const allTotal = total + fbTotal;
+  const allActive = active + fbActive;
+  if (linked && allActive > 0) return null;
   const storeConnected = !!stores?.stores?.some((s: any) => s.status === "active");
-  const steps: Array<{ done: boolean; title: string; text: string; to: string; cta: string }> = [
-    { done: connected, title: "اربط حساب إنستقرام حقك", text: "دقيقة وحدة عبر Meta الرسمي، بدون كلمة مرور إنستقرام. لازم يكون الحساب «احترافي» (أعمال أو صانع محتوى) — التحويل مجاني من إعدادات إنستقرام.", to: "/connection", cta: "اربط حسابي" },
-    { done: total > 0, title: "أنشئ أول أتمتة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: "/campaigns/new", cta: "أتمتة جديدة" },
-    { done: active > 0, title: "جرّبها ثم فعّلها", text: "المحاكاة تبيّن لك وش يصير بالضبط، بدون إرسال أي رسالة حقيقية.", to: total > 0 ? "/campaigns" : "/simulator", cta: total > 0 ? "الأتمتة" : "المحاكاة" },
+  const steps: Array<{ done: boolean; title: string; text: string; to: string; cta: string; connect?: true }> = [
+    fbOffered
+      ? { done: linked, title: "اربط حسابك", text: "واحد يكفي للبداية، وتقدر تضيف الثاني أي وقت. الربط رسمي عبر Meta وبدون كلمة مرور.", to: "/connection", cta: "", connect: true }
+      : { done: connected, title: "اربط حساب إنستقرام حقك", text: "دقيقة وحدة عبر Meta الرسمي، بدون كلمة مرور إنستقرام. لازم يكون الحساب «احترافي» (أعمال أو صانع محتوى) — التحويل مجاني من إعدادات إنستقرام.", to: "/connection", cta: "اربط حسابي" },
+    { done: allTotal > 0, title: "أنشئ أول أتمتة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: !connected && fbPage ? "/campaigns/fb/new" : "/campaigns/new", cta: "أتمتة جديدة" },
+    { done: allActive > 0, title: "جرّبها ثم فعّلها", text: "المحاكاة تبيّن لك وش يصير بالضبط، بدون إرسال أي رسالة حقيقية.", to: allTotal > 0 ? "/campaigns" : "/simulator", cta: allTotal > 0 ? "الأتمتة" : "المحاكاة" },
   ];
   // Optional: the store, for orders and profit per campaign (only when the plan includes it).
   if (stores?.plan) steps.push({ done: storeConnected, title: "اربط متجرك (اختياري)", text: "سلة: تعرف كم طلب وربح جابت كل أتمتة، بصلاحيات قراءة فقط.", to: "/connection", cta: "اربط المتجر" });
   const next = steps.findIndex((s) => !s.done);
+  const wide = fbOffered && next === 0;
+  const tile = (brand: "instagram" | "facebook") => {
+    const on = brand === "instagram" ? connected : !!fbPage;
+    return (
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <div className="flex w-full items-center justify-between gap-2">
+          {brand === "instagram" ? <InstagramLogo size={24} /> : <FacebookLogo size={24} />}
+          <span className={`chip ${on ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{on ? "● تم الربط" : "غير مربوط"}</span>
+        </div>
+        <b className="text-sm">{brand === "instagram" ? "إنستقرام" : "فيسبوك"}</b>
+        <span className="muted min-w-0 max-w-full truncate text-[11.5px]" dir={on ? "auto" : undefined}>
+          {on ? (brand === "instagram" ? (igName ? `@${igName}` : "") : fbPage?.name ?? "") : brand === "instagram" ? "حساب احترافي (أعمال أو صانع محتوى)" : "صفحة فيسبوك تديرها"}
+        </span>
+        <Link to="/connection" className={`btn mt-1 min-h-9 px-3 text-xs ${on || !wide ? "btn-ghost" : "btn-primary"}`}>{on ? "إدارة الربط" : brand === "instagram" ? "اربط إنستقرام" : "اربط فيسبوك"}</Link>
+      </div>
+    );
+  };
   return (
     <section className="card border-violet-500/30 p-4 sm:p-5" aria-labelledby="start-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="start-title" className="font-display text-lg font-extrabold">ابدأ هنا</h2>
         <span className="muted text-xs">{steps.filter((s) => s.done).length} من {steps.length} خطوات</span>
-        <p className="muted w-full text-xs">ابدأ بربط إنستقرام (أساسي)، بعدها أنشئ أتمتتك، وإذا عندك متجر اربطه عشان تشوف المبيعات والربح.</p>
+        <p className="muted w-full text-xs">{fbOffered ? "اربط إنستقرام أو فيسبوك (أو الاثنين)، بعدها أنشئ أتمتتك، وإذا عندك متجر اربطه عشان تشوف المبيعات والربح." : "ابدأ بربط إنستقرام (أساسي)، بعدها أنشئ أتمتتك، وإذا عندك متجر اربطه عشان تشوف المبيعات والربح."}</p>
       </div>
-      <ol className={`mt-3 grid gap-2 ${steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
+      <ol className={`mt-3 grid gap-2 ${wide ? (steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-[1.7fr_1fr_1fr_1fr]" : "md:grid-cols-[1.7fr_1fr_1fr]") : steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
         {steps.map((s, i) => (
           <li key={s.title} className={`flex gap-3 rounded-2xl border p-3 ${i === next ? "border-violet-500/50 bg-violet-500/5" : "border-[var(--border)]"}`}>
             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${s.done ? "bg-emerald-500/15 text-emerald-600" : i === next ? "grad text-white" : "surface-2 muted"}`} aria-hidden>
@@ -297,8 +327,12 @@ function GettingStarted({ connected, total, active }: { connected: boolean; tota
             </span>
             <div className="min-w-0 flex-1">
               <b className={`block text-sm ${s.done ? "muted line-through decoration-1" : ""}`}>{s.title}<span className="sr-only">{s.done ? " (تم)" : ""}</span></b>
-              {!s.done && <p className="muted mt-0.5 text-xs leading-relaxed">{s.text}</p>}
-              {i === next && <Link to={s.to} className="btn btn-primary mt-2 min-h-10 px-4 text-sm">{s.cta}</Link>}
+              {(!s.done || s.connect) && <p className="muted mt-0.5 text-xs leading-relaxed">{s.done ? "تقدر تربط المنصة الثانية أي وقت من «الربط»." : s.text}</p>}
+              {s.connect ? (
+                (i === next || !connected || !fbPage) && <div className={`mt-2 flex flex-col gap-2 ${wide ? "sm:flex-row" : ""}`}>{tile("instagram")}{tile("facebook")}</div>
+              ) : (
+                i === next && <Link to={s.to} className="btn btn-primary mt-2 min-h-10 px-4 text-sm">{s.cta}</Link>
+              )}
             </div>
           </li>
         ))}
