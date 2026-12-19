@@ -8,6 +8,7 @@ import { hasPerm } from "../lib/me";
 import { normText } from "../lib/text";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DateTimeField } from "../components/DateTimeField";
+import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { askConfirm, askText, showCopy } from "../components/Confirm";
 import { api } from "../api";
 import { API_BASE } from "../platform";
@@ -277,7 +278,25 @@ function CustomersTab() {
                 </div>
               )}
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs [&>div]:min-w-0">
-                <div><b className="font-display block truncate text-sm" dir="ltr" title={t.ig_username ? `@${t.ig_username}` : undefined} style={{ textAlign: "right" }}>{t.ig_username ? `@${t.ig_username}` : "—"}</b><span className="muted">{t.ig_status === "active" ? "إنستقرام متصل" : t.ig_username ? "غير متصل" : "لم يربط بعد"}</span></div>
+                <div className="space-y-1">
+                  {/* Each connected platform with its logo; Instagram always shows (it is the main one). */}
+                  <div className="flex min-w-0 items-center gap-1.5" title={t.ig_status === "active" ? "إنستقرام متصل" : t.ig_username ? "إنستقرام غير متصل" : "إنستقرام لم يربط بعد"}>
+                    <span className={t.ig_status === "active" ? "" : "opacity-40 grayscale"}><InstagramLogo size={16} /></span>
+                    <span className="truncate font-semibold" dir="ltr">{t.ig_username ? `@${t.ig_username}` : <span className="muted font-normal">لم يربط</span>}</span>
+                  </div>
+                  {(t.fb_page_name || t.facebook_access) && (
+                    <div className="flex min-w-0 items-center gap-1.5" title={t.fb_page_name ? (t.fb_status === "subscribed" ? "فيسبوك متصل" : "فيسبوك يحتاج إعادة ربط") : "فيسبوك لم يربط بعد"}>
+                      <span className={t.fb_page_name && t.fb_status === "subscribed" ? "" : "opacity-40 grayscale"}><FacebookLogo size={16} /></span>
+                      <span className="truncate font-semibold">{t.fb_page_name ?? <span className="muted font-normal">لم يربط</span>}</span>
+                    </div>
+                  )}
+                  {(t.wa_phone || t.whatsapp_access) && (
+                    <div className="flex min-w-0 items-center gap-1.5" title={t.wa_phone ? "واتساب متصل" : "واتساب لم يربط بعد"}>
+                      <span className={t.wa_phone && t.wa_status === "subscribed" ? "" : "opacity-40 grayscale"}><WhatsAppLogo size={16} /></span>
+                      <span className="truncate font-semibold" dir="ltr">{t.wa_phone ?? <span className="muted font-normal">لم يربط</span>}</span>
+                    </div>
+                  )}
+                </div>
                 <div><b className="font-display block text-base">{t.active_campaigns}/{t.campaigns}</b><span className="muted">أتمتة نشطة</span></div>
                 <div><b className="font-display block text-base">{t.flows_30d}</b><span className="muted">تفاعل (30 يوم)</span></div>
               </div>
