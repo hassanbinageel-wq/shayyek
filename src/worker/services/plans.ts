@@ -321,6 +321,7 @@ export async function deleteTenantData(db: D1Database, tenantId: number): Promis
     db.prepare("DELETE FROM whatsapp_rules WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM whatsapp_signup_states WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM whatsapp_accounts WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM fb_posts WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE tenant_id = ?)").bind(t),
     db.prepare("DELETE FROM fb_participants WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM facebook_replies WHERE tenant_id = ?").bind(t),

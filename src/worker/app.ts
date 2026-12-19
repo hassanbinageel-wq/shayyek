@@ -1,5 +1,6 @@
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
+import { deleteFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
 import { completeSignup, disconnectWhatsapp, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
@@ -2765,12 +2766,13 @@ export function createApp() {
       human_agent: await humanAgentOn(c.env.DB),
       facebook_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true,
       whatsapp_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "whatsapp_customers", false)) === true,
+      facebook_extras_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_extras_customers", false)) === true,
       wa_config_id: (await waConfigId(c.env.DB)) ?? "",
     }),
   );
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
-    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(), whatsapp_customers: z.boolean().optional(), wa_config_id: z.string().trim().regex(/^(\d{5,30})?$/, "رقم الإعداد أرقام فقط").optional(),
+    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(), whatsapp_customers: z.boolean().optional(), facebook_extras_customers: z.boolean().optional(), wa_config_id: z.string().trim().regex(/^(\d{5,30})?$/, "رقم الإعداد أرقام فقط").optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2794,6 +2796,10 @@ export function createApp() {
     if (p.data.whatsapp_customers !== undefined) {
       await setSetting(c.env.DB, OWNER_TENANT, "whatsapp_customers", p.data.whatsapp_customers);
       await audit(c.env.DB, T(c), c.get("session").username, "whatsapp_customers.updated", undefined, { enabled: p.data.whatsapp_customers });
+    }
+    if (p.data.facebook_extras_customers !== undefined) {
+      await setSetting(c.env.DB, OWNER_TENANT, "facebook_extras_customers", p.data.facebook_extras_customers);
+      await audit(c.env.DB, T(c), c.get("session").username, "facebook_extras_customers.updated", undefined, { enabled: p.data.facebook_extras_customers });
     }
     if (p.data.wa_config_id !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "wa_config_id", p.data.wa_config_id);
     if (p.data.human_agent !== undefined) {
@@ -2933,7 +2939,19 @@ export function createApp() {
   api.get("/facebook", async (c) => {
     const e = await ENT(c);
     const open = await facebookOpen(c);
-    return c.json({ configured: facebookConfigured(c.env), open, allowed: open && !!e.active && !!e.limits.facebook, page: await tenantPage(c.env.DB, T(c)), redirect_uri: facebookRedirectUri(c.env), webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/facebook` });
+    const page = await tenantPage(c.env.DB, T(c));
+    const extrasOpen = open && (await fbExtrasOpen(c.env.DB, T(c), c.get("session").is_owner));
+    const scopes = page ? (await first<{ scopes: string | null }>(c.env.DB, "SELECT scopes FROM facebook_pages WHERE page_id = ?", page.page_id))?.scopes : null;
+    return c.json({
+      configured: facebookConfigured(c.env),
+      open,
+      allowed: open && !!e.active && !!e.limits.facebook,
+      page,
+      // Posting and Page insights: open (owner until Meta approves) and granted by the person when connecting.
+      extras: { open: extrasOpen, posts: extrasOpen && pageHasScope(scopes, "pages_manage_posts"), insights: extrasOpen && pageHasScope(scopes, "read_insights") },
+      redirect_uri: facebookRedirectUri(c.env),
+      webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/facebook`,
+    });
   });
   api.post("/facebook/connect", async (c) => {
     if (!(await facebookOpen(c))) return apiError(c, 403, "not_available", "ربط فيسبوك غير متاح بعد");
@@ -2947,7 +2965,7 @@ export function createApp() {
     await run(c.env.DB, "DELETE FROM oauth_states WHERE expires_at < ?", now);
     // Prefixed so an Instagram state can never complete a Facebook login, and the other way round.
     await run(c.env.DB, "INSERT INTO oauth_states (state_hash, user_id, client, created_at, expires_at) VALUES (?, ?, ?, ?, ?)", await sha256Hex(`fb:${state}`), c.get("session").user_id, p.data.client, now, now + 10 * 60_000);
-    return c.json({ url: facebookAuthorizeUrl(c.env, state) });
+    return c.json({ url: facebookAuthorizeUrl(c.env, state, await fbExtrasOpen(c.env.DB, T(c), c.get("session").is_owner)) });
   });
   api.get("/facebook/pending/:pid", async (c) => {
     const pages = await pendingPages(c.env, c.req.param("pid"), T(c));
@@ -3254,6 +3272,99 @@ export function createApp() {
     const p = await parseBody(c, z.object({ text: z.string().max(1000).default(""), first_time: z.boolean().default(false), rule_id: z.number().int().positive().nullable().optional() }));
     if (!p.ok) return p.res;
     return c.json(await simulateWa(c.env.DB, T(c), { text: p.data.text, firstTime: p.data.first_time, ruleId: p.data.rule_id ?? null }));
+  });
+
+  // ---- Facebook extras (owner-only until Meta approves): posts on the Page, now or scheduled, and Page insights.
+  const fbExtrasGate = async (c: C, scope: "pages_manage_posts" | "read_insights") => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return { res: blocked };
+    if (!(await fbExtrasOpen(c.env.DB, T(c), c.get("session").is_owner))) return { res: apiError(c, 403, "not_available", "قريبًا — تحتاج موافقة Meta") };
+    const page = await first<{ page_id: string; scopes: string | null }>(c.env.DB, "SELECT page_id, scopes FROM facebook_pages WHERE tenant_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1", T(c));
+    if (!page) return { res: apiError(c, 409, "no_page", "اربط صفحة فيسبوك أولًا") };
+    if (!pageHasScope(page.scopes, scope)) return { res: apiError(c, 409, "scope_missing", "أعد ربط صفحة فيسبوك ووافق على الصلاحية الجديدة") };
+    return { page_id: page.page_id };
+  };
+  const fbPostOut = (p: any) => ({ id: p.id, message: p.message, link: p.link, images: postImages(p).length, publish_at: p.publish_at, status: p.status, fb_post_id: p.fb_post_id, error: p.error, created_at: p.created_at });
+  api.get("/facebook/compose", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    const from = Number(c.req.query("from")) || Date.now() - 31 * 86_400_000;
+    const to = Number(c.req.query("to")) || Date.now() + 80 * 86_400_000;
+    return c.json({ items: (await listFbPosts(c.env.DB, T(c), from, to)).map(fbPostOut) });
+  });
+  api.post("/facebook/compose", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    const p = await parseBody(c, z.object({ message: z.string().trim().max(5000).nullable().optional(), link: z.string().trim().max(1000).refine((v) => /^https?:\/\//.test(v), "الرابط يبدأ بـ https://").nullable().optional() }));
+    if (!p.ok) return p.res;
+    const now = Date.now();
+    const r = await first<{ id: number }>(c.env.DB, "INSERT INTO fb_posts (tenant_id, page_id, message, link, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id", T(c), g.page_id, p.data.message || null, p.data.link || null, now, now);
+    return c.json({ id: r!.id });
+  });
+  api.put("/facebook/compose/:id/image", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    if (!c.env.MEDIA) return apiError(c, 503, "no_storage", "مساحة حفظ الملفات غير مفعّلة على الخادم");
+    const post = await fbPostById(c.env.DB, T(c), idParam(c) ?? 0);
+    if (!post || post.status !== "draft") return apiError(c, 404, "not_found", "المنشور غير موجود");
+    const mime = (c.req.header("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+    const size = Number(c.req.header("Content-Length") ?? 0);
+    if (mime !== "image/jpeg") return apiError(c, 422, "type", "الصور JPEG فقط");
+    if (!size || size > 8 * 1024 * 1024) return apiError(c, 422, "size", "الصورة أكبر من 8 ميجا");
+    const imgs = postImages(post);
+    if (imgs.length >= FB_POST_IMAGES_MAX) return apiError(c, 409, "too_many", `الحد ${FB_POST_IMAGES_MAX} صور`);
+    if (!(await rateLimit(c.env.DB, `upload:${T(c)}`, 120, 3_600_000))) return apiError(c, 429, "rate_limited", "رفعت ملفات كثيرة — جرّب بعد شوي");
+    const body = c.req.raw.body;
+    if (!body) return apiError(c, 400, "empty", "الملف فاضي");
+    const key = `t${T(c)}-fbp${post.id}-${randomToken(12)}.jpg`;
+    await c.env.MEDIA.put(key, body, { httpMetadata: { contentType: mime } });
+    await run(c.env.DB, "UPDATE fb_posts SET media = ?, updated_at = ? WHERE id = ?", JSON.stringify([...imgs, key]), Date.now(), post.id);
+    return c.json({ ok: true, images: imgs.length + 1 });
+  });
+  api.post("/facebook/compose/:id/send", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    const p = await parseBody(c, z.object({ publish_at: z.number().int().positive().nullable() }));
+    if (!p.ok) return p.res;
+    const post = await fbPostById(c.env.DB, T(c), idParam(c) ?? 0);
+    if (!post || post.status !== "draft") return apiError(c, 404, "not_found", "المنشور غير موجود");
+    const bad = validateFbPost({ message: post.message, link: post.link, publish_at: p.data.publish_at }, postImages(post).length);
+    if (bad) return apiError(c, 422, "validation", bad);
+    const r = await sendFbPost(c.env, { ...post, publish_at: p.data.publish_at });
+    const now = Date.now();
+    if (!r.ok) {
+      await run(c.env.DB, "UPDATE fb_posts SET error = ?, updated_at = ? WHERE id = ?", r.error, now, post.id);
+      return apiError(c, 502 as any, "meta_error", `فيسبوك رفض المنشور: ${r.error}`);
+    }
+    await run(c.env.DB, "UPDATE fb_posts SET status = ?, fb_post_id = ?, publish_at = ?, error = NULL, media = '[]', updated_at = ? WHERE id = ?", r.status, r.fb_post_id, p.data.publish_at, now, post.id);
+    // Meta has the images now: our copies go.
+    for (const k of postImages(post)) await c.env.MEDIA?.delete(k).catch(() => undefined);
+    await audit(c.env.DB, T(c), c.get("session").username, r.status === "scheduled" ? "facebook_post.scheduled" : "facebook_post.published", r.fb_post_id);
+    return c.json({ ok: true, status: r.status });
+  });
+  api.delete("/facebook/compose/:id", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    const post = await fbPostById(c.env.DB, T(c), idParam(c) ?? 0);
+    if (!post || post.status === "canceled") return apiError(c, 404, "not_found", "المنشور غير موجود");
+    if (post.fb_post_id) {
+      const r = await deleteFbPost(c.env, post);
+      if (!r.ok) return apiError(c, 502 as any, "meta_error", `تعذّر الحذف من فيسبوك: ${r.error}`);
+    }
+    for (const k of postImages(post)) await c.env.MEDIA?.delete(k).catch(() => undefined);
+    await run(c.env.DB, "UPDATE fb_posts SET status = 'canceled', media = '[]', updated_at = ? WHERE id = ?", Date.now(), post.id);
+    await audit(c.env.DB, T(c), c.get("session").username, "facebook_post.deleted", String(post.id));
+    return c.json({ ok: true });
+  });
+  api.get("/facebook/insights", async (c) => {
+    const g = await fbExtrasGate(c, "read_insights");
+    if ("res" in g) return g.res;
+    const now = Date.now();
+    const from = Number(c.req.query("from")) || now - 28 * 86_400_000;
+    const to = Math.min(Number(c.req.query("to")) || now, now);
+    const r = await pageInsights(c.env, g.page_id, from, to);
+    if (!r.ok) return apiError(c, 502 as any, "meta_error", `فيسبوك ما أرجع الأرقام: ${r.error}`);
+    return c.json(r);
   });
 
   api.post("/account/resubscribe", async (c) => {

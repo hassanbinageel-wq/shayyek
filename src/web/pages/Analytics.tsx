@@ -4,6 +4,7 @@ import { Link } from "../App";
 import { AreaChart } from "../components/Charts";
 import { DateTimeField } from "../components/DateTimeField";
 import { PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
+import { FbPageInsights, ReconnectForScope, useFacebookExtras } from "../components/FacebookExtras";
 import { Icon } from "../components/Icon";
 import { Alert, Card, InfoDot, Modal, PageHeader, Spinner, Stat, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
 import { askConfirm } from "../components/Confirm";
@@ -268,6 +269,7 @@ function SectionTitle({ platform, title }: { platform: "instagram" | "facebook";
 
 /** Facebook: what Shayyek recorded on the connected Page (comments, automatic replies, Messenger). */
 function FacebookAnalytics({ range, heading }: { range: { from: number; to: number }; heading: boolean }) {
+  const fbx = useFacebookExtras();
   const { data, loading, error } = useAsync(() => api<any>(`/api/facebook/analytics?from=${range.from}&to=${range.to}`), [range.from, range.to]);
   const labels = useMemo(
     () => (data?.series ?? []).map((d: any) => new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day * DAY + 12 * 3_600_000))),
@@ -277,6 +279,7 @@ function FacebookAnalytics({ range, heading }: { range: { from: number; to: numb
   return (
     <>
       {heading && <SectionTitle platform="facebook" title="فيسبوك" />}
+      {fbx.insights ? <FbPageInsights range={range} /> : fbx.open ? <ReconnectForScope what="عرض أرقام صفحة فيسبوك (المتابعين والوصول)" /> : null}
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : data ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -328,7 +331,7 @@ function FacebookAnalytics({ range, heading }: { range: { from: number; to: numb
               </div>
             ) : <p className="muted py-4 text-center text-sm">ما فيه أتمتة فيسبوك نشطة.</p>}
           </Card>
-          <p className="muted text-xs">أرقام صفحة فيسبوك نفسها (المتابعين والوصول ومرات الظهور) قريبًا — تحتاج موافقة إضافية من Meta.</p>
+          {!fbx.open && <p className="muted text-xs">أرقام صفحة فيسبوك نفسها (المتابعين والوصول ومرات الظهور) قريبًا — تحتاج موافقة إضافية من Meta.</p>}
         </>
       ) : null}
     </>

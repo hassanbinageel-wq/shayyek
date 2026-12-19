@@ -7,6 +7,8 @@ import { decryptSecret, encryptSecret, randomToken } from "../lib/crypto";
  * subscription, keep its page token encrypted, subscribe the app to the page's webhooks, and store incoming events.
  */
 export const FB_SCOPES = ["pages_show_list", "pages_manage_metadata", "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement", "pages_messaging"] as const;
+/** Asked only where the owner allows it (his own page until Meta approves them): posting and Page insights. */
+export const FB_EXTRA_SCOPES = ["pages_manage_posts", "read_insights"] as const;
 export const FB_WEBHOOK_FIELDS = ["feed", "messages", "messaging_postbacks"] as const;
 
 type Fetch = typeof fetch;
@@ -21,13 +23,13 @@ export function facebookRedirectUri(env: Env): string {
   return `${env.PUBLIC_BASE_URL.replace(/\/$/, "")}/oauth/facebook/callback`;
 }
 
-export function facebookAuthorizeUrl(env: Env, state: string): string {
+export function facebookAuthorizeUrl(env: Env, state: string, extra = false): string {
   const u = new URL(`https://www.facebook.com/${env.META_API_VERSION || "v26.0"}/dialog/oauth`);
   u.searchParams.set("client_id", env.FACEBOOK_APP_ID!);
   u.searchParams.set("redirect_uri", facebookRedirectUri(env));
   u.searchParams.set("state", state);
   u.searchParams.set("response_type", "code");
-  u.searchParams.set("scope", FB_SCOPES.join(","));
+  u.searchParams.set("scope", [...FB_SCOPES, ...(extra ? FB_EXTRA_SCOPES : [])].join(","));
   return u.toString();
 }
 
@@ -49,18 +51,21 @@ export async function startPagePick(env: Env, code: string, userId: number, tena
   // The person's app-scoped id: Meta's deauthorize / data-deletion callbacks name the person, not the Page.
   const me = await getJson(f, `${base}/me?fields=id`, { headers: { Authorization: `Bearer ${long.access_token}` } }).catch(() => null);
   const fbUserId = me?.id ? String(me.id) : null;
+  // What the person actually granted (they can untick permissions in the dialog).
+  const perms = await getJson(f, `${base}/me/permissions`, { headers: { Authorization: `Bearer ${long.access_token}` } }).catch(() => null);
+  const scopes = Array.isArray(perms?.data) ? perms.data.filter((x: any) => x?.status === "granted").map((x: any) => String(x.permission)).join(",") : null;
   const pages = (acc.data ?? [])
     .filter((p: any) => p?.id && p?.access_token)
-    .map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), token: String(p.access_token), fb_user_id: fbUserId, picture: p.picture?.data?.url ?? null, can_message: (p.tasks ?? []).includes("MESSAGING") || (p.tasks ?? []).includes("MANAGE") }));
+    .map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), token: String(p.access_token), fb_user_id: fbUserId, scopes, picture: p.picture?.data?.url ?? null, can_message: (p.tasks ?? []).includes("MESSAGING") || (p.tasks ?? []).includes("MANAGE") }));
   const pendingId = randomToken(24);
   const sealed = await encryptSecret(JSON.stringify(pages), env.TOKEN_ENC_KEY, `fb-pending:${pendingId}`);
   const now = Date.now();
   await run(env.DB, "DELETE FROM facebook_oauth_pending WHERE expires_at < ?", now);
   await run(env.DB, "INSERT INTO facebook_oauth_pending (id, user_id, tenant_id, ciphertext, iv, expires_at) VALUES (?, ?, ?, ?, ?, ?)", pendingId, userId, tenantId, sealed.ciphertext, sealed.iv, now + 15 * 60_000);
-  return { pendingId, pages: pages.map(({ token: _t, ...p }: any) => p) };
+  return { pendingId, pages: pages.map(({ token: _t, scopes: _s, fb_user_id: _u, ...p }: any) => p) };
 }
 
-async function readPending(env: Env, pendingId: string, tenantId: number): Promise<Array<FbPageChoice & { token: string; fb_user_id?: string | null }> | null> {
+async function readPending(env: Env, pendingId: string, tenantId: number): Promise<Array<FbPageChoice & { token: string; fb_user_id?: string | null; scopes?: string | null }> | null> {
   const row = await first<{ ciphertext: string; iv: string }>(env.DB, "SELECT ciphertext, iv FROM facebook_oauth_pending WHERE id = ? AND tenant_id = ? AND expires_at > ?", pendingId, tenantId, Date.now());
   if (!row) return null;
   return JSON.parse(await decryptSecret(row.ciphertext, row.iv, env.TOKEN_ENC_KEY, `fb-pending:${pendingId}`));
@@ -68,7 +73,7 @@ async function readPending(env: Env, pendingId: string, tenantId: number): Promi
 
 export async function pendingPages(env: Env, pendingId: string, tenantId: number): Promise<FbPageChoice[] | null> {
   const p = await readPending(env, pendingId, tenantId);
-  return p ? p.map(({ token: _t, ...x }) => x) : null;
+  return p ? p.map(({ token: _t, scopes: _s, fb_user_id: _u, ...x }) => x) : null;
 }
 
 export class FbConnectError extends Error {
@@ -98,12 +103,12 @@ export async function choosePage(env: Env, pendingId: string, tenantId: number, 
   const now = Date.now();
   await run(
     env.DB,
-    `INSERT INTO facebook_pages (tenant_id, page_id, name, picture_url, token_ciphertext, token_iv, status, webhook_status, connected_at, updated_at, fb_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
+    `INSERT INTO facebook_pages (tenant_id, page_id, name, picture_url, token_ciphertext, token_iv, status, webhook_status, connected_at, updated_at, fb_user_id, scopes)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
      ON CONFLICT(page_id) DO UPDATE SET tenant_id = excluded.tenant_id, name = excluded.name, picture_url = excluded.picture_url, token_ciphertext = excluded.token_ciphertext,
        token_iv = excluded.token_iv, status = 'active', webhook_status = excluded.webhook_status, connected_at = COALESCE(facebook_pages.connected_at, excluded.connected_at), updated_at = excluded.updated_at,
-       fb_user_id = COALESCE(excluded.fb_user_id, facebook_pages.fb_user_id)`,
-    tenantId, pageId, page.name, page.picture, sealed.ciphertext, sealed.iv, webhook, now, now, page.fb_user_id ?? null,
+       fb_user_id = COALESCE(excluded.fb_user_id, facebook_pages.fb_user_id), scopes = excluded.scopes`,
+    tenantId, pageId, page.name, page.picture, sealed.ciphertext, sealed.iv, webhook, now, now, page.fb_user_id ?? null, page.scopes ?? null,
   );
   await run(env.DB, "DELETE FROM facebook_oauth_pending WHERE id = ?", pendingId);
   return { page_id: pageId, name: page.name, webhook_status: webhook };

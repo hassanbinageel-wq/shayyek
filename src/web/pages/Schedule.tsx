@@ -4,7 +4,8 @@ import { Link, navigate } from "../App";
 import { Icon } from "../components/Icon";
 import { api, authedObjectUrl, uploadFile } from "../api";
 import { DateTimeField } from "../components/DateTimeField";
-import { PlatformChooser, PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
+import { PlatformChooser, PlatformFilter, PlatformMark, type Platform } from "../components/Platform";
+import { FbPostComposer, FbPostsCard, ReconnectForScope, useFacebookExtras } from "../components/FacebookExtras";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
 
@@ -48,13 +49,21 @@ function StatusChip({ s }: { s: string }) {
 export function SchedulePage() {
   const { data: meta, reload: reloadMeta } = useAsync(() => api<any>("/api/schedule/meta"), []);
   const ready = meta && meta.plan && meta.granted && meta.storage;
-  const fbAvail = useFacebookAvail();
+  const fbx = useFacebookExtras();
+  const fbAvail = fbx.avail;
   const [pf, setPf] = useState<Platform>("");
+  const [composer, setComposer] = useState(false);
+  const [fbKey, setFbKey] = useState(0);
   return (
     <div className="space-y-5">
       <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />
       {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
-      {pf === "facebook" ? (
+      {composer && <FbPostComposer onClose={() => setComposer(false)} onSent={() => { setComposer(false); setFbKey((k) => k + 1); }} />}
+      {pf === "facebook" && fbx.posts ? (
+        <FbPostsCard onNew={() => setComposer(true)} reloadKey={fbKey} />
+      ) : pf === "facebook" && fbx.open ? (
+        <ReconnectForScope what="نشر منشورات فيسبوك" />
+      ) : pf === "facebook" ? (
         <Card title="تقويم النشر">
           <div className="flex flex-col items-center gap-2 py-6 text-center">
             <PlatformMark platform="facebook" size={36} />
@@ -62,7 +71,7 @@ export function SchedulePage() {
             <p className="muted max-w-md text-sm">تقدر الحين تجدول منشورات إنستقرام. نشر المنشورات على صفحة فيسبوك يحتاج موافقة جديدة من Meta، وبنضيفه أول ما توصل.</p>
           </div>
         </Card>
-      ) : !meta ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
+      ) : !meta ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
       <ScheduledCampaigns pf={pf} fbAvail={fbAvail} />
     </div>
   );
@@ -98,7 +107,7 @@ function PublishSetup({ meta, onChanged }: { meta: any; onChanged: () => void })
 
 // ---- calendar ------------------------------------------------------------------------------------------------------
 
-function Planner({ meta, fbAvail }: { meta: any; fbAvail: boolean }) {
+function Planner({ meta, fbAvail, fbPosts, onFbPost }: { meta: any; fbAvail: boolean; fbPosts: boolean; onFbPost: () => void }) {
   const [choose, setChoose] = useState(false);
   const off: number = meta.tz_offset_min ?? 180;
   const [view, setView] = useState<View>("month");
@@ -162,7 +171,7 @@ function Planner({ meta, fbAvail }: { meta: any; fbAvail: boolean }) {
         onClose={() => setChoose(false)}
         title="منشور جديد — على أي منصة؟"
         instagram={{ desc: "منشور، ريلز، ستوري، أو ألبوم", onPick: () => setEditing({}) }}
-        facebook={{ desc: "منشور على صفحتك", soon: "النشر على صفحة فيسبوك قريبًا" }}
+        facebook={fbPosts ? { desc: "منشور على صفحتك، الآن أو مجدول", onPick: onFbPost } : { desc: "منشور على صفحتك", soon: "النشر على صفحة فيسبوك قريبًا" }}
       />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="seg" role="group" aria-label="العرض">
