@@ -62,6 +62,15 @@ describe("Facebook extras: permissions asked only where open", () => {
     expect(j(r2).error.code).toBe("scope_missing");
     expect(j(await call("/api/facebook", A)).extras).toEqual({ open: true, posts: false, insights: false });
   });
+
+  it("the owner can open the extras for one customer only", async () => {
+    await connectPage(tA, "PA", "pages_manage_posts,read_insights");
+    expect((await call("/api/facebook/compose", A)).status).toBe(403);
+    await call(`/api/owner/tenants/${tA}/facebook-extras`, OWNER, "POST", { allowed: true });
+    expect((await call("/api/facebook/compose", A)).status).toBe(200);
+    expect(j(await call("/api/facebook", A)).extras).toEqual({ open: true, posts: true, insights: true });
+    expect(j(await call("/api/owner/tenants", OWNER)).find((t: any) => t.id === tA).facebook_extras_access).toBe(1);
+  });
 });
 
 describe("Facebook posts", () => {

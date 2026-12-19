@@ -17,7 +17,12 @@ export const FB_SCHEDULE_MAX_MS = 75 * 86_400_000;
 
 /** The extras are open for this customer: the owner, or the owner opened them for everyone. */
 export async function fbExtrasOpen(db: D1Database, tenantId: number, isOwner: boolean): Promise<boolean> {
-  return isOwner || tenantId === OWNER_TENANT || (await getSetting<boolean>(db, OWNER_TENANT, "facebook_extras_customers", false)) === true;
+  return (
+    isOwner ||
+    tenantId === OWNER_TENANT ||
+    (await getSetting<boolean>(db, OWNER_TENANT, "facebook_extras_customers", false)) === true ||
+    (await getSetting<boolean>(db, tenantId, "facebook_extras_access", false)) === true
+  );
 }
 
 /** Whether the connected Page granted a permission (null scopes = connected before we kept them). */

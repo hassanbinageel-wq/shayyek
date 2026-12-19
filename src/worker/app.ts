@@ -2042,6 +2042,7 @@ export function createApp() {
               (SELECT a.follow_gate_allowed FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS follow_gate_allowed,
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_access') AS facebook_access,
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':whatsapp_access') AS whatsapp_access,
+              (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_extras_access') AS facebook_extras_access,
               (SELECT p.name FROM facebook_pages p WHERE p.tenant_id = t.id AND p.status != 'disconnected' ORDER BY p.updated_at DESC LIMIT 1) AS fb_page_name,
               (SELECT p.webhook_status FROM facebook_pages p WHERE p.tenant_id = t.id AND p.status != 'disconnected' ORDER BY p.updated_at DESC LIMIT 1) AS fb_status,
               (SELECT w.display_phone FROM whatsapp_accounts w WHERE w.tenant_id = t.id AND w.status = 'active' ORDER BY w.updated_at DESC LIMIT 1) AS wa_phone,
@@ -2155,6 +2156,15 @@ export function createApp() {
     if (!p.ok) return p.res;
     await setSetting(c.env.DB, t.id, "facebook_access", p.data.allowed);
     await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "facebook_access.allowed" : "facebook_access.removed", `tenant:${t.id}`);
+    return c.json({ ok: true });
+  });
+  owner.post("/tenants/:tid/facebook-extras", async (c) => {
+    const t = await tenantParam(c);
+    if (!t) return apiError(c, 404, "not_found", "العميل غير موجود");
+    const p = await parseBody(c, z.object({ allowed: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, t.id, "facebook_extras_access", p.data.allowed);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "facebook_extras_access.allowed" : "facebook_extras_access.removed", `tenant:${t.id}`);
     return c.json({ ok: true });
   });
   owner.post("/tenants/:tid/whatsapp", async (c) => {

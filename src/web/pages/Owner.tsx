@@ -308,6 +308,19 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {!t.is_owner && !!t.facebook_access && (
+                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
+                  <Toggle
+                    checked={!!t.facebook_extras_access}
+                    onChange={async (v) => {
+                      if (v && !(await askConfirm({ title: `فتح إضافات فيسبوك لـ «${t.name}»؟`, message: "نشر منشورات فيسبوك وجدولتها، وأرقام الصفحة، وسحب فيسبوك. ربط فيسبوك عنده بيطلب صلاحيتين جديدتين ما وافقت عليها Meta بعد — لا تفتحها لحساب مراجعة Meta.", confirmLabel: "افتح له" }))) return;
+                      act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "فُتحت إضافات فيسبوك لهذا العميل" : "قُفلت إضافات فيسبوك عن هذا العميل");
+                    }}
+                    label="إضافات فيسبوك (النشر، الأرقام، السحب)"
+                    description="للتجربة قبل موافقة Meta — لا تفتحها لحساب المراجعة"
+                  />
+                </div>
+              )}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
@@ -390,7 +403,6 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
   const left = limit === null ? null : Math.max(0, limit - used);
   const leftPct = limit ? Math.max(0, Math.min(100, (left! / limit) * 100)) : 0;
   const leftTone = limit === null ? "text-emerald-600" : leftPct < 10 ? "text-red-600 dark:text-red-400" : leftPct < 25 ? "text-amber-600" : "";
-  const leftBar = limit === null ? "#10b981" : leftPct < 10 ? "#ef4444" : leftPct < 25 ? "#f59e0b" : "#10b981";
   const soon = sub.active && sub.daysLeft <= 7;
   const chip = t.status !== "active" ? ["موقوف", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : !sub.active && t.plan_expires_at ? ["منتهي", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : soon ? ["ينتهي قريبًا", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"] : ["نشط", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"];
   return (
@@ -429,10 +441,9 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
         </button>
         <button type="button" onClick={onMessages} className="mt-1.5 block w-full text-right" title="زيادة أو إنقاص رسائل الدورة">
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="muted">✉️ متبقي <b className={leftTone || "text-[var(--text)]"}>{left === null ? "غير محدود" : left.toLocaleString("en-US")}</b>{left === null ? "" : " رسالة"}</span>
+            <span className="muted">متبقي <b className={leftTone || "text-[var(--text)]"}>{left === null ? "غير محدود" : left.toLocaleString("en-US")}</b>{left === null ? "" : " رسالة"}</span>
             {limit !== null && limit > 0 && <span className="muted">من {limit.toLocaleString("en-US")}</span>}
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--border)]"><div className="h-full rounded-full" style={{ width: `${limit === null ? 100 : leftPct}%`, background: leftBar }} /></div>
         </button>
       </div>
     </div>
