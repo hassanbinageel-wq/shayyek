@@ -5,6 +5,7 @@ import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
 import { StoreConnect } from "../components/StoreConnect";
 import { FacebookConnect } from "../components/FacebookConnect";
+import { WhatsAppConnect } from "../components/WhatsAppConnect";
 import { AccountAvatar } from "../components/UserAvatar";
 import { Toggle, Alert, Badge, Card, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
 
@@ -108,6 +109,7 @@ export function ConnectionPage() {
             )}
           </section>
           <FacebookConnect isOwner={!!me?.is_owner} />
+          <WhatsAppConnect isOwner={!!me?.is_owner} />
         </div>
         {connected && me?.is_owner && (
           <div className="mt-4 rounded-2xl border border-amber-300/60 px-4 py-1 dark:border-amber-800/60">

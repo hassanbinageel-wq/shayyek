@@ -1,5 +1,5 @@
 import { DmMenuEditor, MenuHelp } from "../components/DmMenuEditor";
-import { BrandTile, FacebookLogo } from "../components/BrandLogos";
+import { BrandTile, FacebookLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { askText } from "../components/Confirm";
@@ -37,15 +37,18 @@ function left(ms: number): string {
 
 /** A small Facebook / Instagram mark on an avatar. */
 function PlatformDot({ platform }: { platform?: string }) {
+  if (platform === "whatsapp") return <span className="absolute -bottom-0.5 -left-0.5 grid place-items-center rounded-full ring-2 ring-[var(--surface)]" title="واتساب"><WhatsAppLogo size={16} /></span>;
   if (platform !== "facebook") return null;
   return <span className="absolute -bottom-0.5 -left-0.5 grid place-items-center rounded-full ring-2 ring-[var(--surface)]" title="ماسنجر"><FacebookLogo size={16} /></span>;
 }
 /** Conversation key in the list: "ig:<id>" (Instagram) or "fb:<id>" (Messenger). */
-const keyOf = (c: { id: number; platform?: string }) => `${c.platform === "facebook" ? "fb" : "ig"}:${c.id}`;
-const pathOf = (key: string) => (key.startsWith("fb:") ? `/api/fb-inbox/${key.slice(3)}` : `/api/inbox/${key.slice(3)}`);
+const keyOf = (c: { id: number; platform?: string }) => `${c.platform === "facebook" ? "fb" : c.platform === "whatsapp" ? "wa" : "ig"}:${c.id}`;
+const pathOf = (key: string) => (key.startsWith("fb:") ? `/api/fb-inbox/${key.slice(3)}` : key.startsWith("wa:") ? `/api/wa-inbox/${key.slice(3)}` : `/api/inbox/${key.slice(3)}`);
 
 function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () => void; onBack: () => void; custom: string[] }) {
-  const fb = key.startsWith("fb:");
+  const wa = key.startsWith("wa:");
+  // Messenger and WhatsApp conversations share the simple layout (a name, no Instagram profile link).
+  const fb = key.startsWith("fb:") || wa;
   const path = pathOf(key);
   const [data, setData] = useState<any>(null);
   const [text, setText] = useState("");
@@ -98,17 +101,17 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
         <button type="button" className="btn btn-ghost h-10 w-10 shrink-0 p-0 lg:hidden" aria-label="رجوع للمحادثات" onClick={onBack}>
           <Icon name="arrowL" size={18} className="rotate-180" />
         </button>
-        <span className="relative shrink-0"><UserAvatar url={p.profile_pic_url} name={p.username} size={40} /><PlatformDot platform={fb ? "facebook" : "instagram"} /></span>
+        <span className="relative shrink-0"><UserAvatar url={p.profile_pic_url} name={p.username} size={40} /><PlatformDot platform={wa ? "whatsapp" : fb ? "facebook" : "instagram"} /></span>
         <div className="min-w-0 flex-1">
           {fb ? (
-            <span className="block truncate font-bold">{p.username ?? "شخص من ماسنجر"}</span>
+            <span className="block truncate font-bold">{p.username ?? (wa ? "شخص من واتساب" : "شخص من ماسنجر")}</span>
           ) : p.username ? (
             <a href={`https://www.instagram.com/${p.username}`} target="_blank" rel="noreferrer" className="block truncate font-bold hover:underline" dir="ltr" style={{ textAlign: "right" }}>@{p.username}</a>
           ) : (
             <span className="muted font-bold">حساب غير معروف</span>
           )}
           <div className="muted truncate text-xs">
-            {fb ? "ماسنجر · صفحة فيسبوك" : data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون أتمتة"}
+            {wa ? <>واتساب{p.wa_id ? <> · <span dir="ltr">+{p.wa_id}</span></> : null}</> : fb ? "ماسنجر · صفحة فيسبوك" : data.flows.length ? data.flows.map((f: any) => `${f.campaign_name} · ${f.state === "content_sent" ? "استلم المحتوى" : "لم يكتمل"}${f.link_clicks ? " · ضغط الرابط" : ""}`).join(" | ") : "بدون أتمتة"}
           </div>
         </div>
         {!fb && p.username && (
@@ -244,11 +247,15 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [platform, setPlatform] = useState("");
-  // The platform filter shows once a Facebook page is connected.
+  // The platform filter shows once a Facebook page or a WhatsApp number is connected.
   const [hasFb, setHasFb] = useState(false);
+  const [hasWa, setHasWa] = useState(false);
   useEffect(() => {
     api<any>("/api/facebook").then((r) => setHasFb(!!r?.page)).catch(() => undefined);
+    api<any>("/api/whatsapp").then((r) => setHasWa(!!r?.account)).catch(() => undefined);
   }, []);
+  const showFb = hasFb || !!list?.some((c) => c.platform === "facebook");
+  const showWa = hasWa || !!list?.some((c) => c.platform === "whatsapp");
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [editNames, setEditNames] = useState<Record<string, string> | null>(null);
@@ -313,9 +320,9 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
             <input className="input min-w-0 flex-1" placeholder="بحث باسم الحساب…" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn btn-ghost shrink-0 px-3" title="تعديل أسماء التصنيفات" aria-label="تعديل أسماء التصنيفات" onClick={() => setEditNames({ ...names })}>✏️</button>
           </div>
-          {(hasFb || list?.some((c) => c.platform === "facebook")) && (
-            <div className="mb-2 grid shrink-0 grid-cols-3 gap-1.5" role="group" aria-label="تصفية حسب المنصة">
-              {([["", "الكل"], ["instagram", "إنستقرام"], ["facebook", "ماسنجر"]] as const).map(([k, t]) => (
+          {(showFb || showWa) && (
+            <div className={`mb-2 grid shrink-0 gap-1.5 ${showFb && showWa ? "grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="تصفية حسب المنصة">
+              {([["", "الكل"], ["instagram", "إنستقرام"], ...(showFb ? [["facebook", "ماسنجر"]] : []), ...(showWa ? [["whatsapp", "واتساب"]] : [])] as Array<["" | "instagram" | "facebook" | "whatsapp", string]>).map(([k, t]) => (
                 <button
                   key={k}
                   type="button"
@@ -323,7 +330,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
                   onClick={() => setPlatform(k)}
                   className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border-2 px-1.5 text-sm font-bold transition ${
                     platform === k
-                      ? k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : k === "instagram" ? "border-pink-500 bg-pink-500/5" : "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                      ? k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : k === "whatsapp" ? "border-[#25D366] bg-[#25D366]/5" : k === "instagram" ? "border-pink-500 bg-pink-500/5" : "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300"
                       : "border-[var(--border)] hover:bg-[var(--surface-2)]"
                   }`}
                 >
@@ -368,8 +375,8 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
                   <span className="relative shrink-0"><UserAvatar url={c.profile_pic_url} name={c.username} size={40} /><PlatformDot platform={c.platform} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      {c.platform === "facebook" ? (
-                        <span className="min-w-0 truncate font-bold">{c.username ?? "شخص من ماسنجر"}</span>
+                      {c.platform === "facebook" || c.platform === "whatsapp" ? (
+                        <span className="min-w-0 truncate font-bold">{c.username ?? (c.platform === "whatsapp" ? "شخص من واتساب" : "شخص من ماسنجر")}</span>
                       ) : (
                         <span className="min-w-0 truncate font-bold" dir="ltr">{c.username ? `@${c.username}` : "حساب غير معروف"}</span>
                       )}

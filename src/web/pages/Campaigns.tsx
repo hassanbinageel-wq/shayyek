@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { BrandTile, FacebookLogo, InstagramLogo } from "../components/BrandLogos";
+import { BrandTile, FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
+import { WaCard, WaRuleEditor, type WaRule, type WaRulesData } from "../components/WhatsAppRules";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
@@ -141,6 +142,12 @@ export function CampaignsPage() {
   const [fbLog, setFbLog] = useState(false);
   // Facebook automations are listed with the Instagram ones (same cards, same filters).
   const fbRules = useAsync(() => (fbAvail ? api<FbRulesData>("/api/facebook/rules") : Promise.resolve(null)), [fbAvail]);
+  // WhatsApp: offered once the plan includes it and a number is connected (owner-only until opened to customers).
+  const wa = useAsync(() => api<any>("/api/whatsapp").catch(() => null), []);
+  const waAvail = !!wa.data?.allowed && !!wa.data?.account;
+  const waRules = useAsync(() => (waAvail ? api<WaRulesData>("/api/whatsapp/rules") : Promise.resolve(null)), [waAvail]);
+  const [waEdit, setWaEdit] = useState<WaRule | null | undefined>(undefined);
+  const multi = fbAvail || waAvail;
   // Card size (min card width in px), remembered on this device.
   const [size, setSize] = useState(() => {
     try {
@@ -188,7 +195,7 @@ export function CampaignsPage() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <div>
             <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الأتمتة</h1>
-            {data && <p className="muted mt-1 text-sm">{data.length + (fbRules.data?.rules.length ?? 0)} أتمتة · {data.filter((c) => c.status === "active").length + (fbRules.data?.rules.filter((r) => r.status === "active").length ?? 0)} نشطة</p>}
+            {data && <p className="muted mt-1 text-sm">{data.length + (fbRules.data?.rules.length ?? 0) + (waRules.data?.rules.length ?? 0)} أتمتة · {data.filter((c) => c.status === "active").length + (fbRules.data?.rules.filter((r) => r.status === "active").length ?? 0) + (waRules.data?.rules.filter((r) => r.status === "active").length ?? 0)} نشطة</p>}
           </div>
           <label className="hidden items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 sm:flex" title="حجم بطاقات الأتمتة">
             <Icon name="grid" size={15} className="muted" />
@@ -205,20 +212,29 @@ export function CampaignsPage() {
             <Icon name="image" size={19} className="muted" />
           </label>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : navigate("/campaigns/new"))}><Icon name="plus" size={18} />أتمتة جديدة</button>
+        <button type="button" className="btn btn-primary" onClick={() => (multi ? setChoose(true) : navigate("/campaigns/new"))}><Icon name="plus" size={18} />أتمتة جديدة</button>
       </header>
       <Modal open={choose} onClose={() => setChoose(false)} title="أتمتة جديدة — على أي منصة؟" center>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={`grid gap-3 ${fbAvail && waAvail ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-pink-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/new"); }}>
             <BrandTile brand="instagram" />
             <b className="font-display">إنستقرام</b>
             <span className="muted text-xs">تعليقات المنشورات والريلز، الستوري، المنشن</span>
           </button>
+          {fbAvail && (
           <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-blue-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/fb/new"); }}>
             <BrandTile brand="facebook" />
             <b className="font-display">فيسبوك</b>
             <span className="muted text-xs">تعليقات الصفحة، رسائل ماسنجر، رسالة ترحيب</span>
           </button>
+          )}
+          {waAvail && (
+          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-emerald-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); setWaEdit(null); }}>
+            <BrandTile brand="whatsapp" />
+            <b className="font-display">واتساب</b>
+            <span className="muted text-xs">رسالة ترحيب، رد حسب الكلمة، أزرار</span>
+          </button>
+          )}
         </div>
       </Modal>
       <div className="flex flex-wrap items-center gap-2">
@@ -226,16 +242,16 @@ export function CampaignsPage() {
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />
           <input className="input pr-10" placeholder="بحث بالاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         </div>
-        {fbAvail && (
+        {multi && (
           <div className="seg max-w-full overflow-x-auto" role="group" aria-label="تصفية حسب المنصة">
-            {([["", "كل المنصات"], ["instagram", "إنستقرام"], ["facebook", "فيسبوك"]] as const).map(([v, l]) => (
+            {([["", "كل المنصات"], ["instagram", "إنستقرام"], ...(fbAvail ? [["facebook", "فيسبوك"]] : []), ...(waAvail ? [["whatsapp", "واتساب"]] : [])] as Array<[string, string]>).map(([v, l]) => (
               <button key={v} type="button" aria-pressed={platformF === v} aria-label={l} title={l} className={platformF === v ? "on" : ""} onClick={() => setPlatformF(v)}>
-                {v === "instagram" ? <InstagramLogo size={22} /> : v === "facebook" ? <FacebookLogo size={22} /> : l}
+                {v === "instagram" ? <InstagramLogo size={22} /> : v === "facebook" ? <FacebookLogo size={22} /> : v === "whatsapp" ? <WhatsAppLogo size={22} /> : l}
               </button>
             ))}
           </div>
         )}
-        {fbAvail && !!fbRules.data?.replies.length && platformF !== "instagram" && (
+        {fbAvail && !!fbRules.data?.replies.length && (platformF === "" || platformF === "facebook") && (
           <button type="button" className="btn btn-ghost min-h-10 text-sm" onClick={() => setFbLog(true)}>آخر ردود فيسبوك</button>
         )}
         <div className="seg max-w-full overflow-x-auto" role="group" aria-label="تصفية حسب الحالة">
@@ -249,19 +265,23 @@ export function CampaignsPage() {
           ))}
         </div>
       </div>
+      {waEdit !== undefined && <WaRuleEditor rule={waEdit} hasWelcome={!!waRules.data?.rules.some((r) => r.kind === "welcome")} onClose={() => setWaEdit(undefined)} onSaved={() => { setWaEdit(undefined); waRules.reload(); }} />}
       {fbRules.data && <FbRepliesLog open={fbLog} onClose={() => setFbLog(false)} replies={fbRules.data.replies} />}
       {(() => {
         const ql = q.trim().toLowerCase();
         // Facebook cards follow the same filters: name search, status (no drafts on Facebook), type (comments only).
-        const fbList = platformF === "instagram" || !fbRules.data ? [] : fbRules.data.rules.filter((r) =>
+        const waList = (platformF !== "" && platformF !== "whatsapp") || !waRules.data ? [] : waRules.data.rules.filter((r) =>
+          (!ql || r.name.toLowerCase().includes(ql)) && (!status || r.status === status) && !type);
+        const fbList = (platformF !== "" && platformF !== "facebook") || !fbRules.data ? [] : fbRules.data.rules.filter((r) =>
           (!ql || r.name.toLowerCase().includes(ql)) && (!status || r.status === status) && (!type || (type === "comment" && r.kind === "comment")));
-        const igList = platformF === "facebook" ? [] : data ?? [];
-        if (platformF !== "facebook" && loading && !data) return <Spinner />;
-        if (platformF !== "facebook" && error) return <Alert tone="bad">{error}</Alert>;
-        if (!igList.length && !fbList.length)
+        const igOnly = platformF === "" || platformF === "instagram";
+        const igList = igOnly ? data ?? [] : [];
+        if (igOnly && loading && !data) return <Spinner />;
+        if (igOnly && error) return <Alert tone="bad">{error}</Alert>;
+        if (!igList.length && !fbList.length && !waList.length)
           return (
             <div className="grid max-w-md">
-              <button type="button" onClick={() => (fbAvail ? setChoose(true) : navigate("/campaigns/new"))} className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
+              <button type="button" onClick={() => (multi ? setChoose(true) : navigate("/campaigns/new"))} className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
                 <span className="grad flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/30"><Icon name="plus" size={26} /></span>
                 <b className="font-display mt-2 text-base">{q || status || type ? "ما فيه أتمتة بهذا البحث" : "لا توجد أتمتة — أنشئ أول أتمتة"}</b>
                 <span className="muted text-xs">ابدأ واختبرها في المحاكاة قبل التفعيل</span>
@@ -270,6 +290,7 @@ export function CampaignsPage() {
           );
         return (
         <div className="grid gap-3 sm:gap-4" style={{ gridTemplateColumns: phone ? "repeat(2, minmax(0, 1fr))" : `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))` }}>
+          {waList.map((r) => <WaCard key={`wa${r.id}`} r={r} phone={phone} compact={compact} size={size} onEdit={() => setWaEdit(r)} onChanged={waRules.reload} />)}
           {fbList.map((r) => <FbCard key={`fb${r.id}`} r={r} phone={phone} compact={compact} size={size} onChanged={fbRules.reload} />)}
           {igList.map((c) => {
             const rate = c.people_count ? Math.round((c.delivered_count / c.people_count) * 100) : null;

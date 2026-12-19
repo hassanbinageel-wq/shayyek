@@ -13,7 +13,7 @@ import { PromoLayer } from "./components/Promos";
 import { extraNote, messagesUsed, subscriptionLeft, usageBarStyle } from "./lib/messagesBar";
 import { BrandLogo } from "./components/Brand";
 import { AccountAvatar } from "./components/UserAvatar";
-import { FacebookLogo, InstagramLogo } from "./components/BrandLogos";
+import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "./components/BrandLogos";
 import { LoginPage } from "./pages/Login";
 import { canOpenPage } from "../shared/staff";
 import { hasPerm, setMe } from "./lib/me";
@@ -270,7 +270,7 @@ export function App() {
     let alive = true;
     const load = () => {
       Promise.all([
-        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null })).catch(() => null),
+        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null, wa: r.whatsapp ?? null })).catch(() => null),
         api<{ unread: number }>("/api/inbox-unread").then((r) => r.unread).catch(() => 0),
         // The usage bar changes slowly: asked at most every 10 minutes (its counts read many rows).
         isOwner && Date.now() - usageAt.current.at > 600_000
@@ -418,12 +418,13 @@ export function App() {
           </span>
           <span className="min-w-0 flex-1 leading-tight">
             <b className="block truncate text-sm" dir={acc?.ig ? "ltr" : "auto"} style={{ textAlign: "right" }}>
-              {acc?.ig && acc?.username ? `@${acc.username}` : acc?.fb?.name ?? (acc?.username ? `@${acc.username}` : "لا يوجد حساب")}
+              {acc?.ig && acc?.username ? `@${acc.username}` : acc?.fb?.name ?? acc?.wa?.name ?? (acc?.username ? `@${acc.username}` : "لا يوجد حساب")}
             </b>
-            {acc?.ig || acc?.fb ? (
+            {acc?.ig || acc?.fb || acc?.wa ? (
               <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
                 {acc?.ig && <InstagramLogo size={13} />}
                 {acc?.fb && <FacebookLogo size={13} />}
+                {acc?.wa && <WhatsAppLogo size={13} />}
                 تم الربط
               </span>
             ) : (

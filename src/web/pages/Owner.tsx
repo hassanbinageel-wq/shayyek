@@ -318,6 +318,19 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {!t.is_owner && (
+                <div className="mt-2 rounded-2xl border border-emerald-300/60 px-3 dark:border-emerald-800/60">
+                  <Toggle
+                    checked={!!t.whatsapp_access}
+                    onChange={async (v) => {
+                      if (v && !(await askConfirm({ title: `فتح واتساب لـ «${t.name}»؟`, message: "يشوف ربط واتساب وأتمتة واتساب قبل باقي العملاء — مناسب لحساب مراجعة Meta. يحتاج الباقة الاحترافية.", confirmLabel: "افتح له" }))) return;
+                      act(() => api(`/api/owner/tenants/${t.id}/whatsapp`, { body: { allowed: v } }), v ? "فُتح واتساب لهذا العميل" : "قُفل واتساب عن هذا العميل");
+                    }}
+                    label="فتح واتساب لهذا العميل"
+                    description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
+                  />
+                </div>
+              )}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
@@ -706,7 +719,8 @@ const LIMIT_FIELDS: Array<[string, string]> = [
 function PlansTab() {
   const { data, reload } = useAsync(() => api<any[]>("/api/owner/plans"), []);
   const { data: catalog, reload: reloadCatalog } = useAsync(() => api<any>("/api/public/plans"), []);
-  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; follow_step_customers: boolean; human_agent?: boolean; facebook_customers?: boolean }>("/api/owner/settings"), []);
+  const { data: settings, reload: reloadSettings } = useAsync(() => api<{ sales_contact: string; app_download_url: string; card_button_label: string; price_note: string; exchange_rates: Record<string, number>; code_box: CodeBox; follow_step_customers: boolean; human_agent?: boolean; facebook_customers?: boolean; whatsapp_customers?: boolean; wa_config_id?: string }>("/api/owner/settings"), []);
+  const [waConfig, setWaConfig] = useState<string | null>(null);
   const [contact, setContact] = useState<string | null>(null);
   const [download, setDownload] = useState<string | null>(null);
   const [cardLabel, setCardLabel] = useState<string | null>(null);
@@ -732,6 +746,23 @@ function PlansTab() {
           }}
           label="إظهار ربط صفحة فيسبوك للعملاء"
           description={settings.facebook_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون صفحاتهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
+        />
+      </Card>
+      <Card title="🟢 ربط واتساب">
+        <Field label="رقم إعداد Embedded Signup (Configuration ID)" hint="من لوحة Meta: Facebook Login for Business ← Configurations ← إعداد «WhatsApp Embedded Signup». رقم عام وليس سرًا.">
+          <div className="flex gap-2">
+            <input className="input flex-1" dir="ltr" inputMode="numeric" value={waConfig ?? settings.wa_config_id ?? ""} onChange={(e) => setWaConfig(e.target.value.replace(/\D/g, ""))} placeholder="1234567890" />
+            <button className="btn btn-primary" disabled={waConfig === null} onClick={() => { saveSetting({ wa_config_id: waConfig ?? "" }); setWaConfig(null); }}>حفظ</button>
+          </div>
+        </Field>
+        <Toggle
+          checked={!!settings.whatsapp_customers}
+          onChange={async (on) => {
+            if (on && !(await askConfirm({ title: "إظهار ربط واتساب للعملاء؟", message: "عملاء الباقة الاحترافية يشوفون مربع «واتساب» في صفحة الربط ويقدرون يربطون أرقامهم.\n\nشغّله بعد ما توافق Meta على صلاحيات واتساب في مراجعة التطبيق — قبلها ربط العملاء يفشل.", confirmLabel: "أظهر للعملاء" }))) return;
+            saveSetting({ whatsapp_customers: on });
+          }}
+          label="إظهار ربط واتساب للعملاء"
+          description={settings.whatsapp_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون أرقامهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
         />
       </Card>
       <Card title="🧑‍💼 الرد بعد 24 ساعة (Human Agent)">

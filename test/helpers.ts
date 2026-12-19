@@ -128,6 +128,13 @@ export function makeCtx(meta: MockMeta, clock?: { t: number }): EngineContext {
 }
 
 const TABLES = [
+  "wa_messages",
+  "wa_participants",
+  "whatsapp_replies",
+  "whatsapp_rules",
+  "whatsapp_events",
+  "whatsapp_signup_states",
+  "whatsapp_accounts",
   "fb_messages",
   "fb_participants",
   "facebook_replies",
@@ -205,7 +212,7 @@ export async function resetDb() {
     DB.prepare("DELETE FROM offer_events"),
     DB.prepare("DELETE FROM topup_packs"),
     DB.prepare("UPDATE tenants SET status = 'active' WHERE id = 1"),
-    DB.prepare("DELETE FROM app_settings WHERE key LIKE 't%:%' OR key IN ('sales_contact', 'app_download_url', 'exchange_rates', 'login_banner', 'login_banner_at', 'login_banner_mobile', 'login_banner_mobile_at', 'login_texts', 'login_logo', 'featured_plan', 'login_app_icon', 'feature_order', 'publish_scope', 'publish_scope_customers', 'card_button_label', 'support_response_time', 'support_incident', 'silence_alert', 'silence_notice_at', 'price_note', 'email_last_error', 'code_box', 'topup_settings', 'tpl_topup_added', 'offer_templates', 'facebook_customers', 'human_agent', 'fb_dm_menu', 'dm_menu')"),
+    DB.prepare("DELETE FROM app_settings WHERE key LIKE 't%:%' OR key IN ('sales_contact', 'app_download_url', 'exchange_rates', 'login_banner', 'login_banner_at', 'login_banner_mobile', 'login_banner_mobile_at', 'login_texts', 'login_logo', 'featured_plan', 'login_app_icon', 'feature_order', 'publish_scope', 'publish_scope_customers', 'card_button_label', 'support_response_time', 'support_incident', 'silence_alert', 'silence_notice_at', 'price_note', 'email_last_error', 'code_box', 'topup_settings', 'tpl_topup_added', 'offer_templates', 'facebook_customers', 'whatsapp_customers', 'wa_config_id', 'human_agent', 'fb_dm_menu', 'dm_menu')"),
   ]);
   await DB.prepare("UPDATE app_settings SET value = 'true' WHERE key IN ('automation_enabled','any_reply_counts_as_start')").run();
   await DB.prepare("UPDATE app_settings SET value = '10' WHERE key = 'global_user_hourly_limit'").run();

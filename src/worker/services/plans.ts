@@ -313,6 +313,20 @@ export async function deleteTenantData(db: D1Database, tenantId: number): Promis
     db.prepare("DELETE FROM stores WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM plan_upgrades WHERE tenant_id = ?").bind(t),
     db.prepare("UPDATE activation_codes SET used_by_tenant = NULL WHERE used_by_tenant = ?").bind(t),
+    // WhatsApp and Facebook: conversations, logs, events and the connected number / page.
+    db.prepare("DELETE FROM wa_messages WHERE participant_id IN (SELECT id FROM wa_participants WHERE tenant_id = ?)").bind(t),
+    db.prepare("DELETE FROM wa_participants WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM whatsapp_replies WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM whatsapp_events WHERE phone_number_id IN (SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ?)").bind(t),
+    db.prepare("DELETE FROM whatsapp_rules WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM whatsapp_signup_states WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM whatsapp_accounts WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE tenant_id = ?)").bind(t),
+    db.prepare("DELETE FROM fb_participants WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM facebook_replies WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM facebook_events WHERE page_id IN (SELECT page_id FROM facebook_pages WHERE tenant_id = ?)").bind(t),
+    db.prepare("DELETE FROM facebook_rules WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM facebook_pages WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM tenants WHERE id = ?").bind(t),
   ]);
 }

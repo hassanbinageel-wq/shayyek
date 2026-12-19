@@ -28,6 +28,8 @@ export interface PlanLimits {
   dm_menu?: boolean;
   /** Facebook Pages: comments and Messenger (top plan). */
   facebook?: boolean;
+  /** WhatsApp Business: automatic replies and the inbox (top plan). */
+  whatsapp?: boolean;
 }
 
 /** The owner's own workspace: everything, no expiry. */
@@ -53,6 +55,7 @@ export const OWNER_LIMITS: PlanLimits = {
   staff: null,
   dm_menu: true,
   facebook: true,
+  whatsapp: true,
 };
 
 export const FEATURE_LABELS: Record<string, string> = {
@@ -72,6 +75,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   utm: "روابط Google Analytics (UTM) لكل أتمتة",
   dm_menu: "القائمة التلقائية في الرسائل",
   facebook: "ربط صفحة فيسبوك (التعليقات وماسنجر)",
+  whatsapp: "ربط واتساب للأعمال (الردود التلقائية والرسائل)",
 };
 
 /** The four limit rows shown before the on/off features, by key. */

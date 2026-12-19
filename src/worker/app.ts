@@ -1,5 +1,7 @@
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
+import { completeSignup, disconnectWhatsapp, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
+import { waSignupCsp, waSignupPage } from "./pages-wa";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
@@ -498,6 +500,66 @@ export function createApp() {
       console.error("facebook oauth failed", sanitize(String(e)));
       await audit(c.env.DB, owner.tenant_id, "system", "facebook.oauth_failed", undefined, { detail: sanitize(String(e)).slice(0, 200) });
       return c.html(oauthResultPage(false, "تعذّر إكمال ربط فيسبوك مع Meta — حاول مرة ثانية.", st.client, c.env.APP_DEEP_LINK), 502);
+    }
+  });
+
+  // ---- WhatsApp Business (Cloud API): webhooks and the Embedded Signup page
+  app.get("/webhooks/whatsapp", (c) => {
+    const token = c.req.query("hub.verify_token") ?? "";
+    if (c.req.query("hub.mode") === "subscribe" && c.env.META_WEBHOOK_VERIFY_TOKEN && timingSafeEqual(token, c.env.META_WEBHOOK_VERIFY_TOKEN)) return c.text(c.req.query("hub.challenge") ?? "", 200);
+    return c.text("forbidden", 403);
+  });
+  app.post("/webhooks/whatsapp", async (c) => {
+    const raw = new Uint8Array(await c.req.arrayBuffer());
+    if (raw.byteLength > 1_000_000) return c.text("payload too large", 413);
+    if (!(await verifyMetaSignature(raw, c.req.header("X-Hub-Signature-256") ?? null, c.env.FACEBOOK_APP_SECRET ?? ""))) return c.text("invalid signature", 401);
+    let body: unknown;
+    try {
+      body = JSON.parse(new TextDecoder().decode(raw));
+    } catch {
+      return c.text("bad json", 400);
+    }
+    try {
+      await storeWhatsappEvents(c.env.DB, body);
+    } catch (err) {
+      console.error("whatsapp webhook store failed", sanitize(String(err)));
+      return c.text("storage error", 500); // Meta will retry
+    }
+    const msgs = waMessagesOf(body);
+    if (msgs.length) c.executionCtx.waitUntil(handleWaMessages(c.env, msgs));
+    return c.text("ok", 200);
+  });
+  // The signup page: opened from «الربط» with a one-time state; loads Meta's SDK under its own CSP.
+  app.get("/wa/signup", async (c) => {
+    const state = c.req.query("state") ?? "";
+    c.header("Cache-Control", "no-store");
+    const ok = state && (await first(c.env.DB, "SELECT 1 FROM whatsapp_signup_states WHERE state_hash = ? AND used_at IS NULL AND expires_at > ?", await sha256Hex(`wa:${state}`), Date.now()));
+    const configId = await waConfigId(c.env.DB);
+    if (!ok || !configId || !c.env.FACEBOOK_APP_ID) {
+      c.header("Content-Security-Policy", PAGE_CSP);
+      return c.html(oauthResultPage(false, !configId ? "ربط واتساب غير مفعّل على الخادم بعد." : "رابط الربط غير صالح أو منتهي. ابدأ ربط واتساب من جديد من صفحة «الربط».", "web", c.env.APP_DEEP_LINK), 400);
+    }
+    const nonce = randomToken(16);
+    c.header("Content-Security-Policy", waSignupCsp(nonce));
+    return c.html(waSignupPage({ nonce, state, appId: c.env.FACEBOOK_APP_ID, configId, apiVersion: c.env.META_API_VERSION || "v26.0", back: "/#/connection" }));
+  });
+  app.post("/wa/signup/complete", async (c) => {
+    if (!(await rateLimit(c.env.DB, `wa_signup:${c.req.header("CF-Connecting-IP") ?? "?"}`, 20, 3_600_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة — حاول بعد ساعة");
+    const p = await parseBody(c, z.object({ state: z.string().min(10).max(200), code: z.string().min(10).max(2000), waba_id: z.string().regex(/^\d{3,30}$/), phone_number_id: z.string().regex(/^\d{3,30}$/), business_id: z.string().regex(/^\d{3,30}$/).nullable().optional(), event: z.string().max(60).optional() }));
+    if (!p.ok) return p.res;
+    const now = Date.now();
+    // One use per link: claimed here, so a replayed request cannot connect a number to someone else.
+    const st = await first<{ tenant_id: number; user_id: number }>(c.env.DB, "UPDATE whatsapp_signup_states SET used_at = ? WHERE state_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING tenant_id, user_id", now, await sha256Hex(`wa:${p.data.state}`), now);
+    if (!st) return apiError(c, 400, "bad_state", "رابط الربط غير صالح أو منتهي — ابدأ من جديد من صفحة «الربط»");
+    try {
+      const r = await completeSignup(c.env, st.tenant_id, { code: p.data.code, waba_id: p.data.waba_id, phone_number_id: p.data.phone_number_id, business_id: p.data.business_id ?? null, coexistence: p.data.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" });
+      await audit(c.env.DB, st.tenant_id, "system", "whatsapp.connected", p.data.phone_number_id);
+      return c.json({ ok: true, display_phone: r.display_phone, webhook_status: r.webhook_status });
+    } catch (e) {
+      if (e instanceof WaConnectError) return apiError(c, 409, e.code, e.message);
+      console.error("whatsapp signup failed", sanitize(String(e)));
+      await audit(c.env.DB, st.tenant_id, "system", "whatsapp.signup_failed", undefined, { detail: sanitize(String(e)).slice(0, 200) });
+      return apiError(c, 502 as any, "meta_error", "تعذّر إكمال ربط واتساب مع Meta — حاول مرة ثانية");
     }
   });
 
@@ -1051,6 +1113,7 @@ export function createApp() {
     undo: "SELECT 1 FROM undo_ops WHERE id = ? AND tenant_id = ?",
     inbox: `SELECT 1 FROM participants WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
     "fb-inbox": "SELECT 1 FROM fb_participants WHERE id = ? AND tenant_id = ?",
+    "wa-inbox": "SELECT 1 FROM wa_participants WHERE id = ? AND tenant_id = ?",
     flows: `SELECT 1 FROM conversation_flows WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
     jobs: `SELECT 1 FROM action_jobs WHERE id = ? AND account_id IN ${TENANT_ACCOUNTS}`,
   };
@@ -1976,6 +2039,7 @@ export function createApp() {
               (SELECT a.status FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS ig_status,
               (SELECT a.follow_gate_allowed FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS follow_gate_allowed,
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_access') AS facebook_access,
+              (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':whatsapp_access') AS whatsapp_access,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL) AS campaigns,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL AND c.status = 'active') AS active_campaigns,
               (SELECT COUNT(*) FROM conversation_flows f WHERE f.is_demo = 0 AND f.created_at > ? AND f.account_id IN (SELECT id FROM instagram_accounts WHERE tenant_id = t.id)) AS flows_30d,
@@ -2085,6 +2149,15 @@ export function createApp() {
     if (!p.ok) return p.res;
     await setSetting(c.env.DB, t.id, "facebook_access", p.data.allowed);
     await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "facebook_access.allowed" : "facebook_access.removed", `tenant:${t.id}`);
+    return c.json({ ok: true });
+  });
+  owner.post("/tenants/:tid/whatsapp", async (c) => {
+    const t = await tenantParam(c);
+    if (!t) return apiError(c, 404, "not_found", "العميل غير موجود");
+    const p = await parseBody(c, z.object({ allowed: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, t.id, "whatsapp_access", p.data.allowed);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "whatsapp_access.allowed" : "whatsapp_access.removed", `tenant:${t.id}`);
     return c.json({ ok: true });
   });
   // Cloudflare free-plan usage (requests, database writes and size, R2 storage) for the owner.
@@ -2691,11 +2764,13 @@ export function createApp() {
       follow_step_customers: await getSetting<boolean>(c.env.DB, OWNER_TENANT, FOLLOW_STEP_SWITCH, true),
       human_agent: await humanAgentOn(c.env.DB),
       facebook_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false)) === true,
+      whatsapp_customers: (await getSetting<boolean>(c.env.DB, OWNER_TENANT, "whatsapp_customers", false)) === true,
+      wa_config_id: (await waConfigId(c.env.DB)) ?? "",
     }),
   );
   owner.put("/settings", async (c) => {
     const httpsOrEmpty = z.string().trim().max(300).refine((v) => v === "" || /^https:\/\//.test(v), "الرابط يجب أن يبدأ بـ https://");
-    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(),
+    const p = await parseBody(c, z.object({ sales_contact: httpsOrEmpty.optional(), app_download_url: httpsOrEmpty.optional(), card_button_label: z.string().trim().max(40).optional(), silence_alert: z.boolean().optional(), price_note: z.string().trim().max(60).optional(), exchange_rates: exchangeRatesSchema.optional(), follow_step_customers: z.boolean().optional(), human_agent: z.boolean().optional(), facebook_customers: z.boolean().optional(), whatsapp_customers: z.boolean().optional(), wa_config_id: z.string().trim().regex(/^(\d{5,30})?$/, "رقم الإعداد أرقام فقط").optional(),
       code_box: z.object({
         enabled: z.boolean(),
         title: z.string().trim().max(60),
@@ -2716,6 +2791,11 @@ export function createApp() {
       await setSetting(c.env.DB, OWNER_TENANT, "facebook_customers", p.data.facebook_customers);
       await audit(c.env.DB, T(c), c.get("session").username, "facebook_customers.updated", undefined, { enabled: p.data.facebook_customers });
     }
+    if (p.data.whatsapp_customers !== undefined) {
+      await setSetting(c.env.DB, OWNER_TENANT, "whatsapp_customers", p.data.whatsapp_customers);
+      await audit(c.env.DB, T(c), c.get("session").username, "whatsapp_customers.updated", undefined, { enabled: p.data.whatsapp_customers });
+    }
+    if (p.data.wa_config_id !== undefined) await setSetting(c.env.DB, OWNER_TENANT, "wa_config_id", p.data.wa_config_id);
     if (p.data.human_agent !== undefined) {
       // Replies after the 24 hours (Meta's Human Agent tag): turned on once Meta has approved the feature.
       await setSetting(c.env.DB, OWNER_TENANT, "human_agent", p.data.human_agent);
@@ -2806,11 +2886,12 @@ export function createApp() {
     return c.json({ ok: true });
   });
   api.get("/account", async (c) => {
-    const [a, fb] = await Promise.all([currentAccount(c.env.DB, T(c)), tenantPage(c.env.DB, T(c))]);
+    const [a, fb, wa] = await Promise.all([currentAccount(c.env.DB, T(c)), tenantPage(c.env.DB, T(c)), tenantWhatsapp(c.env.DB, T(c))]);
     return c.json({
       account: publicAccount(a),
       // The connected Facebook Page (for the sidebar's «تم الربط» badge), or null.
       facebook: fb ? { name: fb.name, picture_url: fb.picture_url, connected: fb.webhook_status === "subscribed" } : null,
+      whatsapp: wa ? { name: wa.verified_name, phone: wa.display_phone, connected: wa.webhook_status === "subscribed" } : null,
       required_scopes: INSTAGRAM_SCOPES,
       webhook_fields: WEBHOOK_FIELDS,
       api_version: c.env.META_API_VERSION || DEFAULT_API_VERSION,
@@ -3069,6 +3150,110 @@ export function createApp() {
     const ok = await disconnectPage(c.env, T(c));
     if (ok) await audit(c.env.DB, T(c), c.get("session").username, "facebook.disconnected");
     return c.json({ ok });
+  });
+
+  // ---- WhatsApp Business (phase 1): connection, automatic replies, simulator.
+  const whatsappOpen = async (c: C) => whatsappOpenFor(c.env.DB, T(c), c.get("session").is_owner);
+  const waGate = async (c: C) => {
+    if (!(await whatsappOpen(c))) return apiError(c, 403, "not_available", "ربط واتساب غير متاح بعد");
+    return planBlock(c, "whatsapp");
+  };
+  api.get("/whatsapp", async (c) => {
+    const e = await ENT(c);
+    const open = await whatsappOpen(c);
+    return c.json({
+      configured: !!c.env.FACEBOOK_APP_ID && !!c.env.FACEBOOK_APP_SECRET && !!(await waConfigId(c.env.DB)),
+      open,
+      allowed: open && !!e.active && !!e.limits.whatsapp,
+      account: await tenantWhatsapp(c.env.DB, T(c)),
+      webhook_url: `${c.env.PUBLIC_BASE_URL}/webhooks/whatsapp`,
+    });
+  });
+  api.post("/whatsapp/signup", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    if (!(await waConfigId(c.env.DB)) || !c.env.FACEBOOK_APP_ID) return apiError(c, 503, "not_configured", "ربط واتساب غير مفعّل على الخادم بعد");
+    const state = randomToken(32);
+    const now = Date.now();
+    await run(c.env.DB, "DELETE FROM whatsapp_signup_states WHERE expires_at < ?", now);
+    await run(c.env.DB, "INSERT INTO whatsapp_signup_states (state_hash, tenant_id, user_id, expires_at) VALUES (?, ?, ?, ?)", await sha256Hex(`wa:${state}`), T(c), c.get("session").user_id, now + 30 * 60_000);
+    return c.json({ url: `${c.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/wa/signup?state=${encodeURIComponent(state)}` });
+  });
+  api.delete("/whatsapp", async (c) => {
+    const ok = await disconnectWhatsapp(c.env, T(c));
+    if (ok) await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.disconnected");
+    return c.json({ ok });
+  });
+  const waRuleSchema = z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      kind: z.enum(["message", "welcome"]).default("message"),
+      status: z.enum(["active", "paused"]).default("active"),
+      match_all: z.boolean().default(false),
+      keywords: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+      reply_text: z.string().trim().min(1).max(1000),
+      reply_url: z.string().trim().max(500).refine((v) => /^https:\/\//.test(v), "الرابط يبدأ بـ https://").nullable().optional(),
+      buttons: z.array(z.object({ title: z.string().trim().min(1).max(20), reply: z.string().trim().min(1).max(1000) })).max(3).default([]),
+    })
+    .refine((r) => r.kind === "welcome" || r.match_all || r.keywords.length > 0, { message: "أضف كلمة واحدة على الأقل", path: ["keywords"] })
+    .refine((r) => new Set(r.buttons.map((b) => b.title)).size === r.buttons.length, { message: "أسماء الأزرار لازم تكون مختلفة", path: ["buttons"] });
+  const waRuleOut = (r: WaRule) => ({ id: r.id, kind: r.kind, name: r.name, status: r.status, match_all: r.match_all === 1, keywords: waRuleKeywords(r), reply_text: r.reply_text, reply_url: r.reply_url, buttons: waRuleButtons(r) });
+  api.get("/whatsapp/rules", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const rules = await all<WaRule>(c.env.DB, "SELECT * FROM whatsapp_rules WHERE tenant_id = ? ORDER BY id", T(c));
+    const sent = new Map((await all<{ rule_id: number; n: number }>(c.env.DB, "SELECT rule_id, COUNT(*) AS n FROM whatsapp_replies WHERE tenant_id = ? AND status = 'sent' AND rule_id IS NOT NULL GROUP BY rule_id", T(c))).map((x) => [x.rule_id, x.n]));
+    const replies = await all(c.env.DB, "SELECT r.id, r.rule_id, r.keyword, r.status, r.error, r.created_at, w.name AS rule_name FROM whatsapp_replies r LEFT JOIN whatsapp_rules w ON w.id = r.rule_id WHERE r.tenant_id = ? ORDER BY r.id DESC LIMIT 50", T(c));
+    return c.json({ rules: rules.map((r) => ({ ...waRuleOut(r), sent: sent.get(r.id) ?? 0 })), replies, max: WA_RULES_MAX });
+  });
+  const saveWaRule = async (c: C, id: number | null) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, waRuleSchema);
+    if (!p.ok) return p.res;
+    const d = p.data;
+    const db = c.env.DB;
+    if (d.kind === "welcome") {
+      // One welcome message per number.
+      const other = await first(db, "SELECT 1 FROM whatsapp_rules WHERE tenant_id = ? AND kind = 'welcome' AND id != ?", T(c), id ?? 0);
+      if (other) return apiError(c, 409, "welcome_exists", "عندك رسالة ترحيب واتساب — عدّلها بدل ما تضيف ثانية");
+    }
+    const now = Date.now();
+    const vals = [d.name, d.kind, d.status, d.match_all ? 1 : 0, JSON.stringify(d.keywords), d.reply_text, d.reply_url ?? null, JSON.stringify(d.buttons)];
+    if (id) {
+      const r = await first<{ id: number }>(db, "UPDATE whatsapp_rules SET name = ?, kind = ?, status = ?, match_all = ?, keywords = ?, reply_text = ?, reply_url = ?, buttons = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", ...vals, now, id, T(c));
+      if (!r) return apiError(c, 404, "not_found", "غير موجود");
+      await audit(db, T(c), c.get("session").username, "whatsapp_rule.updated", String(id));
+      return c.json({ id });
+    }
+    const n = await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM whatsapp_rules WHERE tenant_id = ?", T(c));
+    if ((n?.n ?? 0) >= WA_RULES_MAX) return apiError(c, 409, "limit", `الحد ${WA_RULES_MAX} أتمتة واتساب`);
+    const r = await first<{ id: number }>(db, "INSERT INTO whatsapp_rules (tenant_id, name, kind, status, match_all, keywords, reply_text, reply_url, buttons, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", T(c), ...vals, now, now);
+    await audit(db, T(c), c.get("session").username, "whatsapp_rule.created", String(r!.id));
+    return c.json({ id: r!.id });
+  };
+  api.post("/whatsapp/rules", (c) => saveWaRule(c, null));
+  api.put("/whatsapp/rules/:id", (c) => saveWaRule(c, idParam(c)));
+  api.post("/whatsapp/rules/:id/status", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({ status: z.enum(["active", "paused"]) }));
+    if (!p.ok) return p.res;
+    const r = await first<{ id: number }>(c.env.DB, "UPDATE whatsapp_rules SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ? RETURNING id", p.data.status, Date.now(), idParam(c), T(c));
+    return r ? c.json({ ok: true }) : apiError(c, 404, "not_found", "غير موجود");
+  });
+  api.delete("/whatsapp/rules/:id", async (c) => {
+    const r = await first<{ id: number }>(c.env.DB, "DELETE FROM whatsapp_rules WHERE id = ? AND tenant_id = ? RETURNING id", idParam(c), T(c));
+    if (!r) return apiError(c, 404, "not_found", "غير موجود");
+    await audit(c.env.DB, T(c), c.get("session").username, "whatsapp_rule.deleted", String(r.id));
+    return c.json({ ok: true });
+  });
+  api.post("/whatsapp/simulate", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({ text: z.string().max(1000).default(""), first_time: z.boolean().default(false), rule_id: z.number().int().positive().nullable().optional() }));
+    if (!p.ok) return p.res;
+    return c.json(await simulateWa(c.env.DB, T(c), { text: p.data.text, firstTime: p.data.first_time, ruleId: p.data.rule_id ?? null }));
   });
 
   api.post("/account/resubscribe", async (c) => {
@@ -4697,7 +4882,7 @@ export function createApp() {
     }
     // One indexed query per account (account_id, last_message_at): reads the newest conversations only, never
     // every person the account ever talked to. Unread is counted only where the person wrote after the last read.
-    const accounts = platform === "facebook" ? [] : await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
+    const accounts = platform === "facebook" || platform === "whatsapp" ? [] : await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
     const lists = await Promise.all(
       accounts.map((a) =>
         all<any>(
@@ -4716,7 +4901,34 @@ export function createApp() {
     );
     // Messenger conversations of the customer's Facebook page (same shape, platform "facebook").
     let fbRows: any[] = [];
-    if (platform !== "instagram") {
+    let waRows: any[] = [];
+    if (platform === "" || platform === "whatsapp") {
+      let ww = "p.tenant_id = ? AND p.last_message_at IS NOT NULL";
+      const wx: unknown[] = [];
+      if (q) {
+        ww += " AND (p.name LIKE ? ESCAPE '\\' OR p.wa_id LIKE ? ESCAPE '\\')";
+        const like = `%${q.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
+        wx.push(like, like);
+      }
+      if (label === "none") ww += " AND p.inbox_label IS NULL";
+      else if (label) {
+        ww += " AND p.inbox_label = ?";
+        wx.push(label.slice(0, 24));
+      }
+      waRows = await all<any>(
+        c.env.DB,
+        `SELECT p.id, COALESCE(p.name, p.wa_id) AS username, NULL AS profile_pic_url, p.last_message_at, p.last_user_message_at, p.inbox_read_at, NULL AS last_follow_status, p.inbox_label, p.inbox_label_source,
+                (SELECT m.text FROM wa_messages m WHERE m.participant_id = p.id ORDER BY m.id DESC LIMIT 1) AS last_text,
+                (SELECT m.direction FROM wa_messages m WHERE m.participant_id = p.id ORDER BY m.id DESC LIMIT 1) AS last_direction,
+                CASE WHEN p.last_user_message_at > COALESCE(p.inbox_read_at, 0)
+                     THEN (SELECT COUNT(*) FROM wa_messages m WHERE m.participant_id = p.id AND m.direction = 'in' AND m.created_at > COALESCE(p.inbox_read_at, 0))
+                     ELSE 0 END AS unread
+           FROM wa_participants p WHERE ${ww} ORDER BY p.last_message_at DESC LIMIT 150`,
+        T(c),
+        ...wx,
+      );
+    }
+    if (platform === "" || platform === "facebook") {
       let fw = "p.tenant_id = ? AND p.last_message_at IS NOT NULL";
       const fx: unknown[] = [];
       if (q) {
@@ -4741,7 +4953,7 @@ export function createApp() {
         ...fx,
       );
     }
-    const rows = [...lists.flat().map((r) => ({ ...r, platform: "instagram" })), ...fbRows.map((r) => ({ ...r, platform: "facebook" }))]
+    const rows = [...lists.flat().map((r) => ({ ...r, platform: "instagram" })), ...fbRows.map((r) => ({ ...r, platform: "facebook" })), ...waRows.map((r) => ({ ...r, platform: "whatsapp" }))]
       .sort((x, y) => y.last_message_at - x.last_message_at)
       .slice(0, 150);
     const now = Date.now();
@@ -4793,6 +5005,46 @@ export function createApp() {
     await audit(c.env.DB, T(c), s.username, "inbox.sent_messenger", String(p.id));
     return c.json({ ok: true });
   });
+  // ---- WhatsApp conversations: same shape as an Instagram conversation.
+  api.get("/wa-inbox/:id", async (c) => {
+    const id = idParam(c);
+    const p = id && (await first<any>(c.env.DB, "SELECT id, COALESCE(name, wa_id) AS username, wa_id, NULL AS profile_pic_url, last_user_message_at, inbox_label, inbox_label_source FROM wa_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
+    const messages = await all<any>(c.env.DB, "SELECT id, direction, source, 'message' AS kind, text, created_at, sent_by, status FROM wa_messages WHERE participant_id = ? ORDER BY id DESC LIMIT 200", id);
+    const now = Date.now();
+    await run(c.env.DB, "UPDATE wa_participants SET inbox_read_at = ? WHERE id = ?", now, id);
+    const expires = p.last_user_message_at ? p.last_user_message_at + WA_WINDOW_MS : null;
+    return c.json({ platform: "whatsapp", participant: { ...p, last_follow_status: null }, messages: messages.reverse(), flows: [], window_open: !!expires && expires > now, window_expires_at: expires, agent_open: false, agent_expires_at: null });
+  });
+  api.put("/wa-inbox/:id/label", async (c) => {
+    const id = idParam(c);
+    const body = await parseBody(c, z.object({ label: z.string().trim().min(1).max(24).nullable() }));
+    if (!body.ok) return body.res;
+    await run(c.env.DB, "UPDATE wa_participants SET inbox_label = ?, inbox_label_source = ? WHERE id = ? AND tenant_id = ?", body.data.label, body.data.label ? "manual" : null, id, T(c));
+    return c.json({ ok: true });
+  });
+  api.post("/wa-inbox/:id/send", async (c) => {
+    const blocked = await planBlock(c, "inbox_manual");
+    if (blocked) return blocked;
+    const id = idParam(c);
+    const body = await parseBody(c, z.object({ text: z.string().trim().min(1).max(4000) }));
+    if (!body.ok) return body.res;
+    const p = id && (await first<{ id: number; phone_number_id: string; user_id: string; last_user_message_at: number | null }>(c.env.DB, "SELECT id, phone_number_id, user_id, last_user_message_at FROM wa_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
+    if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
+    const now = Date.now();
+    // Free-form messages only inside the 24-hour customer service window (Meta's rule for WhatsApp).
+    if (!p.last_user_message_at || now - p.last_user_message_at >= WA_WINDOW_MS) return apiError(c, 409, "window_closed", "مرّت 24 ساعة على آخر رسالة من الشخص — واتساب لا يسمح بالرد حتى يراسلك مرة أخرى");
+    const acc = await first<{ phone_number_id: string }>(c.env.DB, "SELECT phone_number_id FROM whatsapp_accounts WHERE phone_number_id = ? AND tenant_id = ? AND status = 'active'", p.phone_number_id, T(c));
+    const token = acc ? await waToken(c.env, p.phone_number_id) : null;
+    if (!token) return apiError(c, 409, "no_token", "رقم واتساب غير مربوط — أعد الربط من صفحة «الربط»");
+    const r = await sendWhatsapp(c.env, p.phone_number_id, p.user_id, { type: "text", text: { body: body.data.text, preview_url: /https?:\/\//.test(body.data.text) } }, token, (i, init) => fetch(i, init));
+    if (!r.ok) return apiError(c, 502 as any, "meta_error", "تعذّر إرسال الرد — حاول مرة ثانية");
+    const s = c.get("session");
+    await recordWaMessage(c.env.DB, { participantId: p.id, direction: "out", source: "manual", text: body.data.text, mid: r.mid, at: now, sentBy: s.role === "staff" ? (s.display_name ?? s.username) : null });
+    await run(c.env.DB, "UPDATE wa_participants SET inbox_read_at = ? WHERE id = ?", now, p.id);
+    await audit(c.env.DB, T(c), s.username, "inbox.sent_whatsapp", String(p.id));
+    return c.json({ ok: true });
+  });
   // The unread badge: conversations where the person wrote after the merchant last opened them (last 30 days).
   // Cheap on purpose: the app asks every minute.
   api.get("/inbox-unread", async (c) => {
@@ -4810,6 +5062,8 @@ export function createApp() {
     }
     const fb = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
     unread += fb?.n ?? 0;
+    const wa = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
+    unread += wa?.n ?? 0;
     return c.json({ unread });
   });
   // Fills missing / expired profile pictures (bounded batch; the client calls it when the inbox opens).
@@ -4855,8 +5109,9 @@ export function createApp() {
       T(c),
     );
     const fb = await all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c));
+    const wa = await all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c));
     const merged = new Map<string | null, number>();
-    for (const r of [...rows, ...fb]) merged.set(r.label, (merged.get(r.label) ?? 0) + r.n);
+    for (const r of [...rows, ...fb, ...wa]) merged.set(r.label, (merged.get(r.label) ?? 0) + r.n);
     return c.json([...merged].map(([label, n]) => ({ label, n })));
   });
 
