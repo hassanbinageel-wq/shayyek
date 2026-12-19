@@ -161,7 +161,9 @@ function CustomersTab() {
     const limit = t.plan_id && t.messages_limit != null ? t.messages_limit + (t.messages_extra ?? 0) : null;
     return limit ? (t.messages_month ?? 0) / limit : -1;
   };
-  const customers = sort === "new" ? found : [...found].sort((a, b) => (sort === "most" ? usage(b) - usage(a) : (usage(a) < 0 ? 2 : usage(a)) - (usage(b) < 0 ? 2 : usage(b))));
+  const sorted = sort === "new" ? found : [...found].sort((a, b) => (sort === "most" ? usage(b) - usage(a) : (usage(a) < 0 ? 2 : usage(a)) - (usage(b) < 0 ? 2 : usage(b))));
+  // Whoever is online right now comes first (the chosen order is kept inside each group).
+  const customers = [...sorted.filter((t) => t.online_kind), ...sorted.filter((t) => !t.online_kind)];
   return (
     <div className="space-y-5">
       {adding && <NewCustomer onClose={() => setAdding(false)} onDone={reload} />}
@@ -215,44 +217,10 @@ function CustomersTab() {
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : !all.length ? (
         <Empty title="لا يوجد عملاء بعد">اضغط «عميل جديد» لإنشاء أول حساب.</Empty>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="card divide-y divide-[var(--border)] p-0">
           {customers.map((t) => (
-            <Card key={t.id} className={`self-start ${t.status !== "active" ? "opacity-70" : ""}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <b className="font-display block truncate text-base">{t.name}</b>
-                  <span className="muted block text-xs">اسم المستخدم: <b className="text-[var(--text)]">{t.name}</b></span>
-                  <span className="muted block text-xs">اسم الحساب على الإنستقرام (الدخول): <b className="text-[var(--text)]" dir="ltr">{t.username ?? "—"}</b></span>
-                  {!t.is_owner && <span className="muted block text-xs">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-600">✓ مؤكَّد</span> : <span className="text-amber-600">(غير مؤكَّد)</span>}</> : "—"}</span>}
-                  {!t.is_owner && !!t.totp_enabled_at && (
-                    <span className="muted flex flex-wrap items-center gap-2 text-xs">
-                      🔐 التحقق بخطوتين: <b className="text-emerald-600">مفعّل</b>
-                      <button
-                        type="button"
-                        className="font-semibold text-red-600 underline"
-                        onClick={async () => {
-                          if (!(await askConfirm({ title: `إيقاف التحقق بخطوتين لـ «${t.name}»؟`, message: "استخدمه بس إذا العميل ضيّع جواله ورموز الاسترداد، وتأكدت إنه صاحب الحساب فعلًا. بعدها يدخل بكلمة المرور وحدها ويقدر يفعّله من جديد.", confirmLabel: "إيقاف", danger: true }))) return;
-                          act(() => api(`/api/owner/tenants/${t.id}/totp-reset`, { body: {} }), "تم إيقاف التحقق بخطوتين");
-                        }}
-                      >
-                        إيقاف (فقد جواله)
-                      </button>
-                    </span>
-                  )}
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  {t.online_kind ? (
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                      <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
-                      متصل الحين <ClientPill client={t.online_kind} />
-                    </span>
-                  ) : t.last_seen_at ? (
-                    <span className="muted flex items-center gap-1.5 text-[11px]">آخر ظهور {ago(t.last_seen_at)} <ClientPill client={t.last_seen_kind} /></span>
-                  ) : (
-                    <span className="muted text-[11px]">لم يدخل بعد</span>
-                  )}
-                </div>
-              </div>
+            <div key={t.id} className={`px-3 py-3 sm:px-4 ${t.status !== "active" ? "opacity-70" : ""}`}>
+              <CustomerRow t={t} open={open.has(t.id)} onToggle={() => toggle(t.id)} onPlan={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
               {t.dup_ig && (
                 <div className="mt-3 rounded-2xl border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
                   <b className="block">⚠️ إنستقرام مكرر</b>
@@ -277,38 +245,28 @@ function CustomersTab() {
                   <button className="btn btn-ghost min-h-8 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: false } }), "أُلغي السماح")}>إلغاء</button>
                 </div>
               )}
-              <div className="mt-3 grid grid-cols-3 gap-2 text-xs [&>div]:min-w-0">
-                <div className="space-y-1">
-                  {/* Each connected platform with its logo; Instagram always shows (it is the main one). */}
-                  <div className="flex min-w-0 items-center gap-1.5" title={t.ig_status === "active" ? "إنستقرام متصل" : t.ig_username ? "إنستقرام غير متصل" : "إنستقرام لم يربط بعد"}>
-                    <span className={t.ig_status === "active" ? "" : "opacity-40 grayscale"}><InstagramLogo size={16} /></span>
-                    <span className="truncate font-semibold" dir="ltr">{t.ig_username ? `@${t.ig_username}` : <span className="muted font-normal">لم يربط</span>}</span>
-                  </div>
-                  {(t.fb_page_name || t.facebook_access) && (
-                    <div className="flex min-w-0 items-center gap-1.5" title={t.fb_page_name ? (t.fb_status === "subscribed" ? "فيسبوك متصل" : "فيسبوك يحتاج إعادة ربط") : "فيسبوك لم يربط بعد"}>
-                      <span className={t.fb_page_name && t.fb_status === "subscribed" ? "" : "opacity-40 grayscale"}><FacebookLogo size={16} /></span>
-                      <span className="truncate font-semibold">{t.fb_page_name ?? <span className="muted font-normal">لم يربط</span>}</span>
-                    </div>
-                  )}
-                  {(t.wa_phone || t.whatsapp_access) && (
-                    <div className="flex min-w-0 items-center gap-1.5" title={t.wa_phone ? "واتساب متصل" : "واتساب لم يربط بعد"}>
-                      <span className={t.wa_phone && t.wa_status === "subscribed" ? "" : "opacity-40 grayscale"}><WhatsAppLogo size={16} /></span>
-                      <span className="truncate font-semibold" dir="ltr">{t.wa_phone ?? <span className="muted font-normal">لم يربط</span>}</span>
-                    </div>
-                  )}
-                </div>
-                <div><b className="font-display block text-base">{t.active_campaigns}/{t.campaigns}</b><span className="muted">أتمتة نشطة</span></div>
-                <div><b className="font-display block text-base">{t.flows_30d}</b><span className="muted">تفاعل (30 يوم)</span></div>
-              </div>
-              <SubscriptionBar t={t} onEdit={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
-              <div className="mt-3 flex items-center gap-2">
-                <button type="button" className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-500/5 dark:text-violet-300" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}>
-                  التفاصيل <Icon name="chev" size={16} className={`transition ${open.has(t.id) ? "rotate-180" : ""}`} />
-                </button>
-                {/* The account itself (the owner can stop it), not the subscription or being online. */}
-                <span className={`shrink-0 text-xs font-bold ${t.status === "active" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} title={t.status === "active" ? "الحساب مفعّل" : "أوقفت هذا الحساب"}>{t.status === "active" ? "نشط" : "موقوف"}</span>
-              </div>
               {open.has(t.id) && (<>
+              <div className="mt-3 space-y-0.5 text-xs">
+                <span className="muted block">اسم المستخدم: <b className="text-[var(--text)]">{t.name}</b> · الدخول: <b className="text-[var(--text)]" dir="ltr">{t.username ?? "—"}</b></span>
+                {!t.is_owner && <span className="muted block">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-600">✓ مؤكَّد</span> : <span className="text-amber-600">(غير مؤكَّد)</span>}</> : "—"}</span>}
+                {!t.is_owner && !!t.totp_enabled_at && (
+                  <span className="muted flex flex-wrap items-center gap-2">
+                    🔐 التحقق بخطوتين: <b className="text-emerald-600">مفعّل</b>
+                    <button
+                      type="button"
+                      className="font-semibold text-red-600 underline"
+                      onClick={async () => {
+                        if (!(await askConfirm({ title: `إيقاف التحقق بخطوتين لـ «${t.name}»؟`, message: "استخدمه بس إذا العميل ضيّع جواله ورموز الاسترداد، وتأكدت إنه صاحب الحساب فعلًا. بعدها يدخل بكلمة المرور وحدها ويقدر يفعّله من جديد.", confirmLabel: "إيقاف", danger: true }))) return;
+                        act(() => api(`/api/owner/tenants/${t.id}/totp-reset`, { body: {} }), "تم إيقاف التحقق بخطوتين");
+                      }}
+                    >
+                      إيقاف (فقد جواله)
+                    </button>
+                  </span>
+                )}
+                <PlatformLines t={t} />
+              </div>
+
               {t.notes && <p className="muted mt-2 text-xs">📝 {t.notes}</p>}
               <p className="muted mt-2 text-[11px]">أُنشئ {fmtTime(t.created_at)} · آخر دخول {t.last_seen_at ? fmtTime(t.last_seen_at) : "لم يدخل بعد"}</p>
               {t.ig_username && (
@@ -388,10 +346,95 @@ function CustomersTab() {
                 </button>
               </div>
               </>)}
-            </Card>
+            </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const initial = (name: string) => (name || "?").trim().slice(0, 1);
+const AVATAR_GRADS = ["from-violet-600 via-pink-600 to-orange-500", "from-sky-500 to-indigo-600", "from-emerald-500 to-teal-600", "from-amber-500 to-rose-500"];
+
+/** Each platform with its logo (coloured when connected); Instagram always, Facebook / WhatsApp when open or connected. */
+function PlatformLogos({ t }: { t: any }) {
+  const ig = t.ig_status === "active";
+  const fb = !!t.fb_page_name && t.fb_status === "subscribed";
+  const wa = !!t.wa_phone && t.wa_status === "subscribed";
+  const label = ig && t.ig_username ? `@${t.ig_username}` : fb ? t.fb_page_name : wa ? t.wa_phone : "لم يربط";
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <span className={ig ? "" : "opacity-35 grayscale"} title={ig ? "إنستقرام متصل" : "إنستقرام غير مربوط"}><InstagramLogo size={18} /></span>
+      {(t.fb_page_name || t.facebook_access) && <span className={fb ? "" : "opacity-35 grayscale"} title={fb ? `فيسبوك: ${t.fb_page_name}` : "فيسبوك غير مربوط"}><FacebookLogo size={18} /></span>}
+      {(t.wa_phone || t.whatsapp_access) && <span className={wa ? "" : "opacity-35 grayscale"} title={wa ? `واتساب: ${t.wa_phone}` : "واتساب غير مربوط"}><WhatsAppLogo size={18} /></span>}
+      <span className={`truncate text-xs ${ig || fb || wa ? "" : "muted"}`} dir="auto">{label}</span>
+    </div>
+  );
+}
+function PlatformLines({ t }: { t: any }) {
+  return (
+    <span className="muted block">
+      إنستقرام: <b className="text-[var(--text)]" dir="ltr">{t.ig_username ? `@${t.ig_username}` : "—"}</b>
+      {(t.fb_page_name || t.facebook_access) && <> · فيسبوك: <b className="text-[var(--text)]">{t.fb_page_name ?? "—"}</b></>}
+      {(t.wa_phone || t.whatsapp_access) && <> · واتساب: <b className="text-[var(--text)]" dir="ltr">{t.wa_phone ?? "—"}</b></>}
+    </span>
+  );
+}
+
+/** One customer as a compact row: who, platforms, automations, engagement, the plan (days and messages left), status. */
+function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: boolean; onToggle: () => void; onPlan: () => void; onMessages: () => void }) {
+  const sub = subscriptionLeft(t.plan_expires_at ?? null);
+  const limit: number | null = t.plan_id ? (t.messages_limit == null ? null : t.messages_limit + (t.messages_extra ?? 0)) : 0;
+  const used = t.messages_month ?? 0;
+  const left = limit === null ? null : Math.max(0, limit - used);
+  const leftPct = limit ? Math.max(0, Math.min(100, (left! / limit) * 100)) : 0;
+  const leftTone = limit === null ? "text-emerald-600" : leftPct < 10 ? "text-red-600 dark:text-red-400" : leftPct < 25 ? "text-amber-600" : "";
+  const leftBar = limit === null ? "#10b981" : leftPct < 10 ? "#ef4444" : leftPct < 25 ? "#f59e0b" : "#10b981";
+  const soon = sub.active && sub.daysLeft <= 7;
+  const chip = t.status !== "active" ? ["موقوف", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : !sub.active && t.plan_expires_at ? ["منتهي", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : soon ? ["ينتهي قريبًا", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"] : ["نشط", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"];
+  return (
+    <div className="grid items-center gap-x-4 gap-y-3 [grid-template-columns:minmax(0,1fr)_auto] lg:[grid-template-columns:minmax(0,2.2fr)_minmax(0,1.4fr)_5rem_5rem_minmax(0,1.8fr)_auto]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-base font-extrabold text-white ${AVATAR_GRADS[t.id % AVATAR_GRADS.length]}`}>{initial(t.name)}</span>
+        <div className="min-w-0">
+          <b className="font-display block truncate">{t.name}</b>
+          <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
+            <span className="muted truncate" dir="ltr">{t.username ?? ""}</span>
+            <span className="muted">·</span>
+            {t.online_kind ? (
+              <span className="flex shrink-0 items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
+                متصل الآن <ClientPill client={t.online_kind} />
+              </span>
+            ) : t.last_seen_at ? (
+              <span className="muted flex shrink-0 items-center gap-1">آخر ظهور {ago(t.last_seen_at)} <ClientPill client={t.last_seen_kind} /></span>
+            ) : (
+              <span className="muted shrink-0">لم يدخل بعد</span>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-1.5 justify-self-end lg:order-last">
+        <span className={`chip ${chip[1]}`}>{chip[0]}</span>
+        <button type="button" className="btn btn-ghost min-h-9 px-2.5" aria-expanded={open} aria-label={`تفاصيل ${t.name}`} onClick={onToggle}><Icon name="chev" size={16} className={`transition ${open ? "rotate-180" : ""}`} /></button>
+      </div>
+      <div className="col-span-2 lg:col-span-1"><PlatformLogos t={t} /></div>
+      <div className="text-center"><b className="font-display block">{t.active_campaigns}/{t.campaigns}</b><span className="muted text-[11px]">أتمتة نشطة</span></div>
+      <div className="text-center"><b className="font-display block">{(t.flows_30d ?? 0).toLocaleString("en-US")}</b><span className="muted text-[11px]">تفاعل</span></div>
+      <div className="col-span-2 min-w-0 lg:col-span-1">
+        <button type="button" onClick={onPlan} className="block w-full text-right" title="تعديل الاشتراك">
+          <div className="flex items-center justify-between gap-2 text-xs"><b>{t.plan_name ?? "بدون باقة"}</b><span className={`font-bold ${sub.tone}`}>{sub.label}</span></div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--border)]"><div className="h-full rounded-full" style={sub.style} /></div>
+        </button>
+        <button type="button" onClick={onMessages} className="mt-1.5 block w-full text-right" title="زيادة أو إنقاص رسائل الدورة">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="muted">✉️ متبقي <b className={leftTone || "text-[var(--text)]"}>{left === null ? "غير محدود" : left.toLocaleString("en-US")}</b>{left === null ? "" : " رسالة"}</span>
+            {limit !== null && limit > 0 && <span className="muted">من {limit.toLocaleString("en-US")}</span>}
+          </div>
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--border)]"><div className="h-full rounded-full" style={{ width: `${limit === null ? 100 : leftPct}%`, background: leftBar }} /></div>
+        </button>
+      </div>
     </div>
   );
 }
