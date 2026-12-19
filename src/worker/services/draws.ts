@@ -18,6 +18,8 @@ export interface DrawRow {
   /** The customer the draw belongs to: its Instagram account is the only one used. */
   tenant_id: number;
   campaign_id: number;
+  /** instagram (default) or facebook (comments of a Page post; campaign_id is the hidden holder). */
+  platform?: string;
   name: string;
   source_type: "media" | "story";
   media_id: string;
@@ -283,7 +285,9 @@ async function fetchStoryReplies(ctx: EngineContext, d: DrawRow): Promise<DrawRo
 // ---------------------------------------------------------------------------------------------------------------
 
 export async function eligibilityContext(db: D1Database, d: DrawRow, excludeDrawId = true): Promise<EligibilityContext> {
-  const acc = await first<{ ig_user_id: string; app_scoped_id: string | null; username: string | null }>(
+  // Facebook: «حسابك» is the Page (its id is the start of the post id).
+  const fbPage = d.platform === "facebook" ? await first<{ page_id: string; name: string | null }>(db, "SELECT page_id, name FROM facebook_pages WHERE page_id = ?", d.media_id.split("_")[0]) : null;
+  const acc = d.platform === "facebook" ? null : await first<{ ig_user_id: string; app_scoped_id: string | null; username: string | null }>(
     db,
     "SELECT ig_user_id, app_scoped_id, username FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0 ORDER BY status = 'active' DESC, id LIMIT 1",
     d.tenant_id,
@@ -299,8 +303,8 @@ export async function eligibilityContext(db: D1Database, d: DrawRow, excludeDraw
     for (const r of rows) previous.add(r.identity_key);
   }
   return {
-    own_ids: [acc?.ig_user_id, acc?.app_scoped_id].filter(Boolean) as string[],
-    own_username: acc?.username ?? null,
+    own_ids: (d.platform === "facebook" ? [fbPage?.page_id ?? d.media_id.split("_")[0]] : [acc?.ig_user_id, acc?.app_scoped_id]).filter(Boolean) as string[],
+    own_username: d.platform === "facebook" ? fbPage?.name ?? null : acc?.username ?? null,
     previous_winner_keys: previous,
   };
 }

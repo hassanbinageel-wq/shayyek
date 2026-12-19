@@ -4,7 +4,8 @@ import { askConfirm, askText } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
 import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtTime, toast, useAsync } from "../components/ui";
-import { PlatformChooser, PlatformFilter, PlatformMark, useFacebookAvail, type Platform } from "../components/Platform";
+import { PlatformChooser, PlatformFilter, PlatformMark, type Platform } from "../components/Platform";
+import { useFacebookExtras } from "../components/FacebookExtras";
 import { toCsv } from "../../shared/csv";
 import { canvasesToPdf, renderPages, saveBlob, type PdfLine } from "../lib/pdf";
 import { DrawStage } from "../components/DrawStage";
@@ -292,11 +293,12 @@ export function DrawsHomePage() {
   };
   const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
   const [creating, setCreating] = useState(false);
-  const fbAvail = useFacebookAvail();
+  const fbx = useFacebookExtras();
+  const fbAvail = fbx.avail;
   const [pf, setPf] = useState<Platform>("");
   const [choose, setChoose] = useState(false);
-  // Every draw so far is on Instagram; Facebook draws come later.
-  const shown = pf === "facebook" ? [] : draws;
+  const [fbCreate, setFbCreate] = useState(false);
+  const shown = draws?.filter((d) => !pf || (d.platform ?? "instagram") === pf);
   const [form, setForm] = useState<DrawForm>(EMPTY);
   const [campaignId, setCampaignId] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
@@ -337,9 +339,10 @@ export function DrawsHomePage() {
         onClose={() => setChoose(false)}
         title="سحب جديد — على أي منصة؟"
         instagram={{ desc: "من تعليقات منشور أو ريلز، أو ردود الستوري", onPick: () => setCreating(true) }}
-        facebook={{ desc: "من تعليقات منشور على صفحتك", soon: "السحب من تعليقات صفحة فيسبوك قريبًا" }}
+        facebook={fbx.open ? { desc: "من تعليقات منشور على صفحتك", onPick: () => setFbCreate(true) } : { desc: "من تعليقات منشور على صفحتك", soon: "السحب من تعليقات صفحة فيسبوك قريبًا" }}
       />
       {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
+      {fbCreate && <FbDrawModal onClose={() => setFbCreate(false)} />}
       {creating && (
         <Modal open onClose={() => setCreating(false)} title="سحب جديد">
           <div className="space-y-4">
@@ -360,7 +363,7 @@ export function DrawsHomePage() {
       <Card title="سجل السحوبات" action={draws?.length ? <button className="btn btn-ghost text-sm text-red-600" onClick={clearAll}>🗑️ مسح السجل</button> : undefined}>
         {!shown ? (
           <Spinner />
-        ) : pf === "facebook" ? (
+        ) : pf === "facebook" && !fbx.open ? (
           <p className="muted py-6 text-center text-sm">السحب من تعليقات صفحة فيسبوك قريبًا. سحوباتك الحالية كلها على إنستقرام.</p>
         ) : !shown.length ? (
           <p className="muted py-6 text-center text-sm">لا توجد سحوبات بعد — اضغط «+ سحب جديد».</p>
@@ -373,7 +376,7 @@ export function DrawsHomePage() {
                   {d.media_thumb && <img src={d.media_thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 font-bold">{fbAvail && <PlatformMark platform="instagram" size={15} />}{d.name}</div>
+                  <div className="flex items-center gap-1.5 font-bold">{fbAvail && <PlatformMark platform={d.platform === "facebook" ? "facebook" : "instagram"} size={15} />}{d.name}</div>
                   <div className="muted text-xs">
                     {d.campaign_name ? `${d.campaign_name} · ` : ""}
                     {d.source_type === "story" ? "ردود ستوري" : "تعليقات منشور"} · {d.active_winners}/{d.winners_count} فائز · {d.fetched_count} مشاركة ·{" "}
@@ -389,6 +392,45 @@ export function DrawsHomePage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** New Facebook draw: pick a post of the Page, the name, the winners and the rules (same rules as Instagram). */
+function FbDrawModal({ onClose }: { onClose: () => void }) {
+  const { data, error } = useAsync(() => api<{ posts: Array<{ id: string; text: string | null; picture: string | null; created_at: number | null }> }>("/api/facebook/posts"), []);
+  const [form, setForm] = useState<DrawForm>({ ...EMPTY, source_type: "media" });
+  const [busy, setBusy] = useState(false);
+  const set = (p: Partial<DrawForm>) => setForm((f) => ({ ...f, ...p }));
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ id: number }>("/api/facebook/draws", { body: { ...payload(form), url: undefined } });
+      toast("تم إنشاء السحب");
+      navigate(`/draws/${r.id}`);
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={() => !busy && onClose()} title="سحب فيسبوك جديد">
+      <div className="space-y-4">
+        <Field label="المنشور" hint="منشورات صفحتك الأخيرة. السحب من التعليقات والردود عليه.">
+          {error ? <Alert tone="bad">{error}</Alert> : !data ? <Spinner /> : !data.posts.length ? <p className="muted text-sm">ما لقينا منشورات في صفحتك.</p> : (
+            <div className="grid max-h-64 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+              {data.posts.map((p) => (
+                <button key={p.id} type="button" aria-pressed={form.media_id === p.id} onClick={() => set({ media_id: p.id })} className={`overflow-hidden rounded-xl border-2 text-right ${form.media_id === p.id ? "border-[#0866FF]" : "border-transparent"}`}>
+                  <div className="aspect-square bg-[var(--surface-2)]">{p.picture ? <img src={p.picture} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" /> : <div className="grid size-full place-items-center p-1 text-[10px] leading-tight">{(p.text ?? "").slice(0, 60)}</div>}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
+        <SettingsFields form={form} set={set} />
+        <button className="btn btn-primary w-full !bg-[#0866FF] !bg-none" disabled={busy || !form.name.trim() || !form.media_id} onClick={create}>{busy ? "جارٍ التحقق…" : "إنشاء السحب"}</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -417,6 +459,10 @@ const SEND_LABEL: Record<string, [string, string]> = {
   sending: ["⏳ جارٍ الإرسال", "surface-2"],
 };
 
+/** The open draw is on Facebook: names are shown as they are (no @, no Instagram link). Set by DrawPage. */
+let drawFb = false;
+const nm = (u: string | null | undefined, empty = "—") => (u ? (drawFb ? u : `@${u}`) : empty);
+
 function WinnerCard({ w, onReplace, onCard }: { w: any; onReplace?: () => void; onCard?: () => void }) {
   return (
     <div className="card count-pop flex items-start gap-3 p-4">
@@ -428,7 +474,9 @@ function WinnerCard({ w, onReplace, onCard }: { w: any; onReplace?: () => void; 
       </div>
       <UserAvatar name={w.author_username} size={44} />
       <div className="min-w-0 flex-1">
-        {w.author_username ? (
+        {w.author_username && drawFb ? (
+          <span className="text-lg font-bold">{w.author_username}</span>
+        ) : w.author_username ? (
           <a href={`https://www.instagram.com/${w.author_username}`} target="_blank" rel="noreferrer" className="text-lg font-bold hover:underline" dir="ltr">
             @{w.author_username}
           </a>
@@ -610,6 +658,8 @@ export function DrawPage({ id }: { id: number }) {
   const stopFetch = useRef(false);
 
   const d = data?.draw;
+  drawFb = d?.platform === "facebook";
+  const PLAT = drawFb ? "فيسبوك" : "إنستقرام";
   useEffect(() => {
     if (!d) return;
     setForm({
@@ -810,7 +860,7 @@ export function DrawPage({ id }: { id: number }) {
             )}
           </a>
           {d.media_caption && <p className="muted mt-2 line-clamp-3 text-xs">{d.media_caption}</p>}
-          {d.media_comments_count != null && <p className="mt-2 text-xs">إنستقرام يذكر {d.media_comments_count} تعليقًا على المنشور.</p>}
+          {d.media_comments_count != null && <p className="mt-2 text-xs">{PLAT} يذكر {d.media_comments_count} تعليقًا على المنشور.</p>}
         </Card>
 
         <div className="space-y-4">
@@ -829,7 +879,7 @@ export function DrawPage({ id }: { id: number }) {
               {d.fetch_error && <Alert tone="warn">{d.fetch_error}</Alert>}
               {d.source_type === "media" && d.fetch_status === "complete" && d.media_comments_count != null && d.fetched_count < d.media_comments_count && (
                 <Alert tone="info">
-                  جُلب {d.fetched_count} من أصل {d.media_comments_count} يذكرها إنستقرام. الفرق عادةً تعليقات محذوفة أو مخفية أو مقيّدة لا تعيدها واجهة Meta — هذا كل ما
+                  جُلب {d.fetched_count} من أصل {d.media_comments_count} يذكرها {PLAT}. الفرق عادةً تعليقات محذوفة أو مخفية أو مقيّدة لا تعيدها واجهة Meta — هذا كل ما
                   تتيحه الواجهة الرسمية.
                 </Alert>
               )}
@@ -869,7 +919,7 @@ export function DrawPage({ id }: { id: number }) {
 
       <Card title="3) المعاينة قبل السحب">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total}</div><div className="muted flex items-center justify-center gap-1 text-xs">مشاركات مجلوبة<InfoDot text="كل التعليقات والردود اللي جبناها من إنستقرام مباشرة على المنشور (مع المكرر وتعليقات حسابك)." /></div></div>
+          <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total}</div><div className="muted flex items-center justify-center gap-1 text-xs">مشاركات مجلوبة<InfoDot text={`كل التعليقات والردود اللي جبناها من ${PLAT} مباشرة على المنشور (مع المكرر وتعليقات حسابك).`} /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold text-emerald-600">{pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مؤهلة<InfoDot text="التعليقات اللي تنطبق عليها شروط السحب وتدخل القرعة." /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total - pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مستبعدة<InfoDot text="التعليقات اللي انشالت حسب شروطك، مثل: تعليقات حسابك، أو ما فيها الكلمة المطلوبة، أو خارج فترة السحب، أو ردود على تعليقات، أو فائز سابق. الأسباب بالتفصيل تحت." /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.unique_people}</div><div className="muted flex items-center justify-center gap-1 text-xs">حسابات فريدة مؤهلة<InfoDot text="عدد الأشخاص المختلفين بين المشاركات المؤهلة. اللي علّق أكثر من مرة ينحسب هنا شخص واحد." /></div></div>
@@ -904,7 +954,7 @@ export function DrawPage({ id }: { id: number }) {
             <div key={e.id} className="flex items-start gap-2 py-2 text-sm">
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${e.eligible ? "bg-emerald-500" : "bg-slate-400"}`} />
               <div className="min-w-0 flex-1">
-                <span className="font-semibold" dir="ltr">{e.author_username ? `@${e.author_username}` : "بدون اسم"}</span>
+                <span className="font-semibold" dir={drawFb ? "auto" : "ltr"}>{nm(e.author_username, "بدون اسم")}</span>
                 {e.source === "reply" && <span className="muted text-xs"> · رد</span>}
                 <span className="muted text-xs"> · {e.created_time ? fmtTime(e.created_time) : "—"}</span>
                 <div className="break-words">{e.text}</div>
@@ -961,7 +1011,7 @@ export function DrawPage({ id }: { id: number }) {
           <div className="space-y-2">
             {Array.from({ length: d.winners_count }, (_, i) => i + 1).map((pos) => {
               const w = byPosition.get(pos);
-              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={() => setCardFor(w)} />;
+              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={drawFb ? undefined : () => setCardFor(w)} />;
               if (pos === nextPosition)
                 return (
                   <button key={pos} className="btn btn-primary w-full py-4 text-lg" disabled={running || !firstPickOk} onClick={() => pickNextWinner(pos)}>
@@ -1004,7 +1054,7 @@ export function DrawPage({ id }: { id: number }) {
               <ul className="mt-2 space-y-1">
                 {history.map((w) => (
                   <li key={w.id} className="muted">
-                    المركز {w.position}: {w.author_username ? `@${w.author_username}` : "—"} — استُبدل {w.replaced_at ? fmtTime(w.replaced_at) : ""} بسبب: {w.replaced_reason}
+                    المركز {w.position}: {nm(w.author_username)} — استُبدل {w.replaced_at ? fmtTime(w.replaced_at) : ""} بسبب: {w.replaced_reason}
                   </li>
                 ))}
               </ul>
@@ -1032,7 +1082,7 @@ export function DrawPage({ id }: { id: number }) {
       {replaceFor && (
         <Modal open onClose={() => setReplaceFor(null)} title={`استبدال الفائز في المركز ${replaceFor.position}`}>
           <p className="mb-2 text-sm">
-            سيُستبعد {replaceFor.author_username ? `@${replaceFor.author_username}` : "هذا الحساب"} من هذا السحب، ويُختار بديل عشوائيًا بنفس القواعد. تبقى النتيجة السابقة في السجل.
+            سيُستبعد {nm(replaceFor.author_username, "هذا الحساب")} من هذا السحب، ويُختار بديل عشوائيًا بنفس القواعد. تبقى النتيجة السابقة في السجل.
           </p>
           <Field label="سبب الاستبدال">
             <input className="input" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="مثال: لم يرد خلال 48 ساعة" />

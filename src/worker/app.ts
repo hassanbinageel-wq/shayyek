@@ -1,5 +1,6 @@
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
+import { fbDrawPost, fbDrawsHolder, fetchFbBatch } from "./services/fbdraws";
 import { deleteFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
 import { completeSignup, disconnectWhatsapp, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
@@ -4609,7 +4610,7 @@ export function createApp() {
   api.get("/draws", async (c) => {
     const rows = await all<any>(
       c.env.DB,
-      `SELECT d.id, d.name, d.campaign_id, c.name AS campaign_name, d.source_type, d.media_thumb, d.media_caption, d.winners_count, d.status, d.fetch_status,
+      `SELECT d.id, d.name, d.campaign_id, CASE WHEN d.platform = 'facebook' THEN NULL ELSE c.name END AS campaign_name, d.platform, d.source_type, d.media_thumb, d.media_caption, d.winners_count, d.status, d.fetch_status,
               d.fetched_count, d.drawn_at, d.created_at,
               (SELECT COUNT(*) FROM draw_winners w WHERE w.draw_id = d.id AND w.status = 'active') AS active_winners
          FROM draws d LEFT JOIN campaigns c ON c.id = d.campaign_id WHERE d.tenant_id = ? ORDER BY d.id DESC LIMIT 300`,
@@ -4671,6 +4672,39 @@ export function createApp() {
       return drawError(c, e);
     }
   });
+  // Facebook draw: comments of a post on the customer's Page (owner-only until Meta approves the use).
+  api.post("/facebook/draws", async (c) => {
+    const blocked = await fbRulesGate(c);
+    if (blocked) return blocked;
+    if (!(await fbExtrasOpen(c.env.DB, T(c), c.get("session").is_owner))) return apiError(c, 403, "not_available", "قريبًا — تحتاج موافقة Meta");
+    const p = await parseBody(c, drawInputSchema);
+    if (!p.ok) return p.res;
+    const d = p.data;
+    if (!d.media_id) return apiError(c, 422, "validation", "اختر منشورًا من صفحتك");
+    const ent = await ENT(c);
+    if (!ent.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
+    if (ent.limits.draws_per_month !== null && (await drawsThisMonth(c.env.DB, T(c))) >= ent.limits.draws_per_month) {
+      return apiError(c, 403, "plan_draws", ent.limits.draws_per_month === 0 ? "باقتك لا تشمل: السحوبات — رقِّ باقتك من صفحة «اشتراكي»" : `وصلت لحد السحوبات الشهري في باقتك (${ent.limits.draws_per_month})`);
+    }
+    try {
+      const m = await fbDrawPost(c.env, T(c), d.media_id);
+      const now = Date.now();
+      const holder = await fbDrawsHolder(c.env.DB, T(c), now);
+      const r = await first<{ id: number }>(
+        c.env.DB,
+        `INSERT INTO draws (tenant_id, campaign_id, platform, name, source_type, media_id, media_permalink, media_caption, media_thumb, media_comments_count, winners_count,
+           starts_at, ends_at, timezone, include_replies, keyword, exclude_own, excluded_accounts, entry_mode, allow_repeat_winner, exclude_previous_winners, created_at, updated_at)
+         VALUES (?, ?, 'facebook', ?, 'media', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        T(c), holder, d.name, m.media_id, m.permalink, m.caption, m.thumb, m.comments_count, d.winners_count,
+        d.starts_at ?? null, d.ends_at ?? null, d.timezone ?? null, +d.include_replies, d.keyword?.trim() || null, +d.exclude_own,
+        JSON.stringify(d.excluded_accounts), d.entry_mode, d.entry_mode === "per_comment" ? +d.allow_repeat_winner : 0, +d.exclude_previous_winners, now, now,
+      );
+      await audit(c.env.DB, T(c), c.get("session").username, "draw.created", String(r!.id), { platform: "facebook" });
+      return c.json({ id: r!.id });
+    } catch (e) {
+      return drawError(c, e);
+    }
+  });
   api.get("/draws/:id", async (c) => {
     const id = idParam(c);
     const d = id && (await loadDraw(c.env.DB, id));
@@ -4711,7 +4745,8 @@ export function createApp() {
     const p = await parseBody(c, z.object({ restart: z.boolean().default(false) }));
     if (!p.ok) return p.res;
     try {
-      const d = await fetchBatch(engineContext(c.env), id!, { restart: p.data.restart });
+      const row = await loadDraw(c.env.DB, id!);
+      const d = row?.platform === "facebook" ? await fetchFbBatch(c.env, id!, { restart: p.data.restart }) : await fetchBatch(engineContext(c.env), id!, { restart: p.data.restart });
       return c.json({ fetch_status: d.fetch_status, fetched_count: d.fetched_count, fetch_error: d.fetch_error, fetch_updated_at: d.fetch_updated_at });
     } catch (e) {
       return drawError(c, e);
