@@ -54,16 +54,18 @@ export function SchedulePage() {
   const [pf, setPf] = useState<Platform>("");
   const [composer, setComposer] = useState(false);
   const [fbKey, setFbKey] = useState(0);
+  // Facebook-only customers (no Instagram linked) see the Facebook side under «كل المنصات» too.
+  const fbView = pf === "facebook" || (pf === "" && fbAvail && !!meta && !meta.connected);
   return (
     <div className="space-y-5">
       <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />
       {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
       {composer && <FbPostComposer onClose={() => setComposer(false)} onSent={() => { setComposer(false); setFbKey((k) => k + 1); }} />}
-      {pf === "facebook" && fbx.posts ? (
+      {fbView && fbx.posts ? (
         <FbPostsCard onNew={() => setComposer(true)} reloadKey={fbKey} />
-      ) : pf === "facebook" && fbx.open ? (
+      ) : fbView && fbx.open ? (
         <ReconnectForScope what="نشر منشورات فيسبوك" />
-      ) : pf === "facebook" ? (
+      ) : fbView ? (
         <Card title="تقويم النشر">
           <div className="flex flex-col items-center gap-2 py-6 text-center">
             <PlatformMark platform="facebook" size={36} />
