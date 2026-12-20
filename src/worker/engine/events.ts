@@ -24,6 +24,7 @@ import { recordMessage } from "../services/inbox";
 import { getEntitlement, monthlyMessages } from "../services/plans";
 import { cacheMediaStmt } from "../services/media";
 import { campaignMenuTap, isCampaignMenuPayload, isMenuPayload, menuForMessage, menuTap } from "./menu";
+import { orderStatusReply } from "../services/orderstatus";
 
 export interface EventRow {
   id: number;
@@ -391,7 +392,23 @@ async function routeButton(ctx: EngineContext, row: EventRow, ev: NormalizedEven
 async function routeControl(ctx: EngineContext, row: EventRow, ev: NormalizedEvent, participant: ParticipantRow, account: AccountRow): Promise<ProcessOutcome> {
   const flows = await openFlows(ctx.db, participant.id);
   // Not inside a campaign conversation: the customer's DM menu (if they set one up).
-  if (!flows.length) return ev.kind === "message" ? menuForMessage(ctx, row, account, participant, ev.text ?? "") : { status: "ignored", reason: "plain_message_no_trigger" };
+  if (!flows.length) {
+    if (ev.kind !== "message") return { status: "ignored", reason: "plain_message_no_trigger" };
+    // «وين طلبي؟» / an order number: the order status from the connected store (when turned on).
+    const order = await orderStatusReply(ctx.db, account.tenant_id, `ig:${participant.id}`, ev.text);
+    if (order) {
+      const ent = await getEntitlement(ctx.db, account.tenant_id, ctx.now());
+      if (!account.is_demo && ent.limits.monthly_messages !== null && (await monthlyMessages(ctx.db, account.tenant_id, ctx.now())) >= ent.limits.monthly_messages)
+        return { status: "ignored", reason: "monthly_limit_reached" };
+      await enqueue(
+        ctx.db,
+        { kind: "order_reply", accountId: account.id, isDemo: account.is_demo === 1, payload: { participant_id: participant.id, text: order }, dedupKey: `order:ev${row.id}` },
+        ctx.now(),
+      );
+      return { status: "processed", reason: "order_status" };
+    }
+    return menuForMessage(ctx, row, account, participant, ev.text ?? "");
+  }
   const text = ev.text ?? "";
   const awaitingStart = flows.find((f) => f.state === "awaiting_user_interaction");
   const awaitingFollow = flows.find((f) => f.state === "awaiting_follow");

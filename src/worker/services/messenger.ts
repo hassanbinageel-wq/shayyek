@@ -8,6 +8,7 @@ import { getSetting } from "../lib/db";
 import { matchKeyword } from "../../shared/match";
 import { normalizeText } from "../../shared/normalize";
 import { findNode, MENU_PAYLOAD, menuParts, menuPayload, type DmMenu, type MenuNode } from "../../shared/menu";
+import { orderStatusReply } from "./orderstatus";
 
 /**
  * Facebook phase 3: Messenger. Incoming messages (and messages the page sends from Facebook itself) are kept for the
@@ -167,6 +168,30 @@ export async function handleMessage(env: Env, m: FbMessage, f: Fetch = (i, init)
     if (!node) return { status: "recorded", reason: "menu_option_unavailable" };
     await run(db, "INSERT INTO dm_menu_taps (tenant_id, node_key, taps, last_at) VALUES (?, ?, 1, ?) ON CONFLICT(tenant_id, node_key) DO UPDATE SET taps = taps + 1, last_at = excluded.last_at", tenantId, `fb:${node.key}`, now);
     return sendMenuNode(env, db, tenantId, gate.ent.limits.monthly_messages, who.id, m, node, token, f, now, "menu_option");
+  }
+
+  // «وين طلبي؟» / an order number: the order status from the connected store (when turned on).
+  const order = await orderStatusReply(db, tenantId, `fb:${who.id}`, m.text);
+  if (order) {
+    const claimed = await first<{ id: number }>(
+      db,
+      "INSERT INTO facebook_replies (tenant_id, page_id, rule_id, comment_id, from_id, keyword, error, created_at) VALUES (?, ?, NULL, ?, ?, 'order', NULL, ?) ON CONFLICT(comment_id) DO NOTHING RETURNING id",
+      tenantId, m.pageId, `m:${m.mid}`, m.psid, now,
+    );
+    if (!claimed) return { status: "ignored", reason: "duplicate" };
+    if (!(await fbRoom(db, tenantId, gate.ent.limits.monthly_messages, now))) {
+      await run(db, "UPDATE facebook_replies SET error = 'quota' WHERE id = ?", claimed.id);
+      return { status: "recorded", reason: "quota" };
+    }
+    const r = await sendMessenger(env, m.pageId, m.psid, order, token, f);
+    if (!r.ok) {
+      await run(db, "UPDATE facebook_replies SET dm_status = 'failed', error = ? WHERE id = ?", `dm: ${r.error}`, claimed.id);
+      return { status: "recorded", reason: "send_failed" };
+    }
+    await countMessage(db, tenantId, now);
+    await run(db, "UPDATE facebook_replies SET dm_status = 'sent' WHERE id = ?", claimed.id);
+    await recordFbMessage(db, { participantId: who.id, direction: "out", source: "bot", text: order, mid: r.mid, at: now });
+    return { status: "replied", reason: "order_status" };
   }
 
   const rules = await all<FbRule>(db, "SELECT * FROM facebook_rules WHERE tenant_id = ? AND status = 'active' AND kind IN ('message','welcome') ORDER BY id", tenantId);

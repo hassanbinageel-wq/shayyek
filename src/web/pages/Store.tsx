@@ -3,7 +3,8 @@ import { api } from "../api";
 import { Link } from "../App";
 import { AreaChart } from "../components/Charts";
 import { Icon } from "../components/Icon";
-import { Alert, Card, InfoDot, Modal, PageHeader, Spinner, fmtDate, toast, useAsync } from "../components/ui";
+import { Alert, Card, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtDate, toast, useAsync } from "../components/ui";
+import { isStaff } from "../lib/me";
 import { saveFile } from "../lib/save";
 
 /** Store analytics: orders and revenue joined to campaigns (by discount code) and to products (by link). */
@@ -26,6 +27,35 @@ const STATUS_AR: Record<string, string> = {
   payment_pending: "بانتظار الدفع", under_review: "بانتظار المراجعة", in_progress: "قيد التنفيذ", completed: "تم التنفيذ", delivering: "جاري التوصيل",
   delivered: "تم التوصيل", shipped: "تم الشحن", canceled: "ملغي", cancelled: "ملغي", refunded: "مسترجع", restored: "مسترجع", restoring: "قيد الاسترجاع",
 };
+
+/** «وين طلبي؟»: the shopper writes «وين طلبي» or the order number in a DM, and gets the order's status (status only). */
+function OrderRepliesCard() {
+  const { data, reload } = useAsync(() => api<{ enabled: boolean }>("/api/store/order-replies").catch(() => null), []);
+  if (!data) return null;
+  const set = async (enabled: boolean) => {
+    try {
+      await api("/api/store/order-replies", { method: "PUT", body: { enabled } });
+      toast(enabled ? "تم التشغيل — الرد يشتغل في الخاص على إنستقرام وفيسبوك وواتساب" : "تم الإيقاف");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  return (
+    <Card title="📦 «وين طلبي؟»">
+      <div className="space-y-2 text-sm">
+        <Toggle checked={data.enabled} onChange={set} label="رد تلقائي بحالة الطلب" description="إذا كتب العميل في الخاص «وين طلبي» أو رقم الطلب، يوصله رد بحالته من متجرك." />
+        <div className="surface-2 rounded-xl p-3 text-xs leading-6">
+          <div><span className="muted">العميل:</span> وين طلبي؟</div>
+          <div><span className="muted">الرد:</span> أرسل رقم طلبك (مثل 12345678) وأقولك حالته 📦</div>
+          <div><span className="muted">العميل:</span> 12345678</div>
+          <div><span className="muted">الرد:</span> طلبك رقم 12345678: تم الشحن 📦</div>
+        </div>
+        <p className="muted text-xs">يرسل الحالة بس — بدون اسم ولا عنوان ولا مبلغ. يشتغل لما ما يكون الشخص داخل أتمتة، ويُحسب من رسائل باقتك.</p>
+      </div>
+    </Card>
+  );
+}
 
 export function StorePage() {
   const [days, setDays] = useState(30);
@@ -67,6 +97,7 @@ export function StorePage() {
             <span className="muted text-xs">{data.store.name ?? "متجر سلة"} · {fmtDate(range.from)} — {fmtDate(range.to)}</span>
           </div>
           {data.store.status !== "active" && <Alert tone="warn">تفويض المتجر يحتاج إعادة ربط — الطلبات الجديدة ما توصل لين تعيد الربط من صفحة الربط.</Alert>}
+          {!isStaff() && <OrderRepliesCard />}
 
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Tile big label="المبيعات" value={money(t.revenue, cur)} d={delta(t.revenue, data.previous.revenue)} info="مجموع قيمة الطلبات (شامل الشحن والضريبة وبعد الخصم) بدون الملغية والمسترجعة. المقارنة مع الفترة السابقة بنفس الطول." />

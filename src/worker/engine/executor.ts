@@ -210,6 +210,8 @@ export async function executeJob(ctx: EngineContext, job: JobRow, owner: string)
       return execPublicReply(ctx, job, owner);
     case "menu_send":
       return execMenuSend(ctx, job, owner);
+    case "order_reply":
+      return execOrderReply(ctx, job, owner);
   }
   await finishJob(ctx.db, job, owner, "failed", ctx.now(), { error: "unknown job kind" });
   return { outcome: "failed" };
@@ -752,6 +754,51 @@ async function execMenuSend(ctx: EngineContext, job: JobRow, owner: string): Pro
   if (e.kind === "auth") await ctx.onAuthError?.(account, e.message);
   await finishJob(ctx.db, job, owner, "failed", now, { error: `${e.kind}: ${e.message}` });
   return { outcome: "failed", error: e };
+}
+
+/** «وين طلبي؟»: the order status line, worked out when the message arrived (status only, no personal data). */
+async function execOrderReply(ctx: EngineContext, job: JobRow, owner: string): Promise<ExecResult> {
+  const p = JSON.parse(job.payload || "{}") as { participant_id?: number; text?: string };
+  const account = job.account_id ? await loadAccount(ctx.db, job.account_id) : null;
+  const participant = p.participant_id ? await loadParticipant(ctx.db, p.participant_id) : null;
+  if (!account || !participant || participant.account_id !== account.id || !p.text) {
+    await finishJob(ctx.db, job, owner, "cancelled", ctx.now(), { error: "missing account, person or text" });
+    return { outcome: "cancelled" };
+  }
+  let now = ctx.now();
+  if (account.status !== "active" || account.tenant_status !== "active") {
+    await finishJob(ctx.db, job, owner, "cancelled", now, { error: "account not active" });
+    return { outcome: "cancelled" };
+  }
+  if (!windowOpen(participant, now)) {
+    await finishJob(ctx.db, job, owner, "failed", now, { error: "messaging window closed (24h since last user message)" });
+    return { outcome: "failed" };
+  }
+  const token = await ctx.getAccessToken(account);
+  if (!token) {
+    await finishJob(ctx.db, job, owner, "failed", now, { error: "no access token" });
+    return { outcome: "failed" };
+  }
+  if (!(await markExternalStart(ctx.db, job, owner, now))) return { outcome: "lease_lost" };
+  const started = now;
+  const r = await ctx.meta(account.is_demo === 1).sendMessage(token, account.ig_user_id, participant.igsid, { text: p.text });
+  now = ctx.now();
+  if (r.ok) {
+    await recordAttempt(ctx.db, job, started, now, "accepted", { httpStatus: r.httpStatus });
+    if (!account.is_demo) await countMessage(ctx.db, account.tenant_id, now);
+    await finishJob(ctx.db, job, owner, "accepted", now, { result: { message_id: r.data.message_id, ...(account.is_demo === 1 ? { text: p.text } : {}) } });
+    await recordMessage(ctx.db, { accountId: account.id, participantId: participant.id, direction: "out", source: "bot", kind: "order", text: p.text, mid: r.data.message_id ?? null, isDemo: account.is_demo === 1, at: now });
+    return { outcome: "accepted" };
+  }
+  const e = r.error;
+  await recordAttempt(ctx.db, job, started, now, e.kind, { httpStatus: e.httpStatus, errorCode: e.code !== undefined ? String(e.code) : e.kind, errorMessage: e.message, retryAfterMs: e.retryAfterMs });
+  if (e.kind === "rate_limited" || e.kind === "retryable") {
+    const st = await scheduleRetry(ctx.db, job, owner, now, e.message, e.retryAfterMs, { rateLimited: e.kind === "rate_limited" });
+    return { outcome: st, error: e };
+  }
+  if (e.kind === "auth") await ctx.onAuthError?.(account, e.message);
+  await finishJob(ctx.db, job, owner, e.kind === "uncertain" ? "uncertain" : "failed", now, { error: `${e.kind}: ${e.message}` });
+  return { outcome: e.kind === "uncertain" ? "uncertain" : "failed", error: e };
 }
 
 export interface RunQueueOptions {

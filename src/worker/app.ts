@@ -120,6 +120,7 @@ import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, li
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
+import { ORDER_REPLY_SETTING } from "./services/orderstatus";
 
 type C = Context<AppEnv>;
 
@@ -4138,6 +4139,15 @@ export function createApp() {
     if (stmts.length) await c.env.DB.batch(stmts);
     await audit(c.env.DB, T(c), c.get("session").username, "store.costs", String(s.id), { items: p.data.items?.length ?? 0, default_pct: p.data.default_pct });
     return c.json({ ok: true });
+  });
+  // «وين طلبي؟»: answer «وين طلبي» / an order number in DMs with the order status (account holder's switch).
+  api.get("/store/order-replies", async (c) => c.json({ enabled: await getSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, false) }));
+  api.put("/store/order-replies", async (c) => {
+    const p = await parseBody(c, z.object({ enabled: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, p.data.enabled);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.enabled ? "order_replies.on" : "order_replies.off");
+    return c.json({ enabled: p.data.enabled });
   });
   api.get("/store/analytics", async (c) => {
     const blocked = await planBlock(c, "store");

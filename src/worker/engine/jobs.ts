@@ -1,6 +1,6 @@
 import { all, first, run } from "../lib/db";
 
-export type JobKind = "process_event" | "send_message" | "public_reply" | "follow_check" | "menu_send";
+export type JobKind = "process_event" | "send_message" | "public_reply" | "follow_check" | "menu_send" | "order_reply";
 
 /** follow_check purposes: a check the person asked for, and the one quiet automatic re-check that may follow it. */
 export const VERIFY_CHECK = "verify";

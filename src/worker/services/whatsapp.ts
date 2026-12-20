@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret } from "../lib/crypto";
 import { evaluateMatch } from "../../shared/match";
 import { countMessage, getEntitlement, monthlyMessages } from "./plans";
 import { suggestLabel } from "./inbox";
+import { orderStatusReply } from "./orderstatus";
 
 /**
  * WhatsApp Business (Cloud API), connected with Meta's Embedded Signup on the same Meta app as Instagram and Facebook.
@@ -366,15 +367,21 @@ export async function handleWaMessage(env: Env, m: WaIncoming, f: Fetch = (i, in
     if (!rule || !b) return { status: "recorded", reason: "button_unavailable" };
     send = { rule, keyword: b.title, message: { type: "text", text: { body: b.reply.slice(0, 4096), preview_url: /https?:\/\//.test(b.reply) } }, plain: b.reply, reason: "button" };
   } else {
-    const rules = await all<WaRule>(db, "SELECT * FROM whatsapp_rules WHERE tenant_id = ? AND status = 'active' ORDER BY id", tenantId);
+    // «وين طلبي؟» / an order number: the order status from the connected store (when turned on).
+    const order = await orderStatusReply(db, tenantId, `wa:${who.id}`, m.text);
+    const rules = order ? [] : await all<WaRule>(db, "SELECT * FROM whatsapp_rules WHERE tenant_id = ? AND status = 'active' ORDER BY id", tenantId);
+    if (order) send = { rule: null, keyword: "order", message: { type: "text", text: { body: order } }, plain: order, reason: "order_status" };
     let hit = m.text ? matchWaRule(rules.filter((r) => r.kind === "message"), m.text) : null;
     if (!hit && !who.welcomed_at) {
       const w = rules.find((r) => r.kind === "welcome");
       if (w) hit = { rule: w, keyword: null };
     }
-    if (!hit) return { status: "recorded", reason: "no_rule_match" };
-    send = { rule: hit.rule, keyword: hit.keyword, ...waRuleMessage(hit.rule), reason: hit.rule.kind === "welcome" ? "welcome" : "keyword" };
+    if (!send) {
+      if (!hit) return { status: "recorded", reason: "no_rule_match" };
+      send = { rule: hit.rule, keyword: hit.keyword, ...waRuleMessage(hit.rule), reason: hit.rule.kind === "welcome" ? "welcome" : "keyword" };
+    }
   }
+  if (!send) return { status: "recorded", reason: "no_rule_match" };
 
   const recent =
     send.rule && send.reason === "keyword"
