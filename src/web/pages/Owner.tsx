@@ -321,6 +321,19 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {!t.is_owner && (
+                <div className="mt-2 rounded-2xl border border-violet-300/60 px-3 dark:border-violet-800/60">
+                  <Toggle
+                    checked={!!t.ai_access}
+                    onChange={async (v) => {
+                      if (v && !(await askConfirm({ title: `فتح «الردود الذكية» لـ «${t.name}»؟`, message: "Claude يكتب الرد العام على تعليقات عملائه باللهجة السعودية. كل رد له تكلفة على حساب Anthropic حقك (بحد أقصى 1000 رد باليوم لكل عميل).", confirmLabel: "افتح له" }))) return;
+                      act(() => api(`/api/owner/tenants/${t.id}/ai`, { body: { allowed: v } }), v ? "فُتحت الردود الذكية لهذا العميل" : "قُفلت الردود الذكية عن هذا العميل");
+                    }}
+                    label="🤖 الردود الذكية (Claude)"
+                    description="يقدر يشغّلها من الإعدادات ويكتب وصف نشاطه"
+                  />
+                </div>
+              )}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
@@ -821,6 +834,7 @@ function PlansTab() {
           description={settings.facebook_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون صفحاتهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
         />
       </Card>
+      <AiModelCard />
       <Card title={<span className="inline-flex items-center gap-2"><WhatsAppLogo size={22} />ربط واتساب</span>}>
         <Field label="رقم إعداد Embedded Signup (Configuration ID)" hint="من لوحة Meta: Facebook Login for Business ← Configurations ← إعداد «WhatsApp Embedded Signup». رقم عام وليس سرًا.">
           <div className="flex gap-2">
@@ -1944,4 +1958,39 @@ function Stages({ w, compact }: { w: any; compact?: boolean }) {
 function PaymentsTab() {
   const [v, setV] = useState(0);
   return <><PaymentsReportCard onDeleted={() => setV((x) => x + 1)} /><UpgradesCard key={`u${v}`} /><CardPaymentsCard key={`c${v}`} /></>;
+}
+
+/** «الردود الذكية»: which Claude model writes the replies (for every customer it is open to). */
+function AiModelCard() {
+  const { data, reload } = useAsync(() => api<{ configured: boolean; model: string | null }>("/api/ai").catch(() => null), []);
+  if (!data) return null;
+  const set = async (model: string) => {
+    try {
+      await api("/api/owner/ai-model", { method: "PUT", body: { model } });
+      toast("تم تغيير النموذج");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  const opts = [
+    { id: "claude-opus-5-5", name: "Claude Opus 5.5", hint: "الأذكى — تقريبًا 4 هللات للرد" },
+    { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", hint: "الأرخص والأسرع — أقل من هللة للرد" },
+  ];
+  return (
+    <Card title="🤖 الردود الذكية (Claude)">
+      <div className="space-y-2 text-sm">
+        {!data.configured && <Alert tone="warn">مفتاح Anthropic غير مضاف بعد. أضفه في أسرار GitHub باسم <b dir="ltr">ANTHROPIC_API_KEY</b>، ويتفعّل مع النشر الجاي.</Alert>}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {opts.map((o) => (
+            <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 ${data.model === o.id ? "border-violet-400 bg-violet-500/10" : "border-[var(--border)]"}`}>
+              <input type="radio" name="ai-model" className="mt-1" checked={data.model === o.id} onChange={() => set(o.id)} />
+              <span><b className="block">{o.name}</b><span className="muted text-xs">{o.hint}</span></span>
+            </label>
+          ))}
+        </div>
+        <p className="muted text-xs">التكلفة تقديرية من أسعار Anthropic المنشورة لرد قصير. حسابك أنت مفتوح دائمًا، والعملاء تفتحها لهم من «العملاء ← التفاصيل».</p>
+      </div>
+    </Card>
+  );
 }

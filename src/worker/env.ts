@@ -21,6 +21,8 @@ export interface Env {
   /** Facebook Pages (Facebook Login for Business on the same Meta app): the Meta app's own id and secret. */
   FACEBOOK_APP_ID?: string;
   FACEBOOK_APP_SECRET?: string;
+  /** Anthropic API key for Claude smart replies (GitHub secret ANTHROPIC_API_KEY, synced on deploy). */
+  ANTHROPIC_API_KEY?: string;
   META_WEBHOOK_VERIFY_TOKEN: string;
   TOKEN_ENC_KEY: string; // base64, 32 bytes
   PASSWORD_PEPPER: string;

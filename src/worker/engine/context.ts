@@ -16,6 +16,8 @@ export interface EngineContext {
   /** Owner notifications (Telegram), best-effort: never throws, never blocks the flow. */
   /** Telegram notification to the account's owner (tenant). */
   notify?: (tenantId: number, kind: NotifyKind, text: string) => Promise<void>;
+  /** «الردود الذكية»: Claude's public reply to a comment, or null (off, failed) — the fixed replies are used then. */
+  smartReply?: (tenantId: number, input: { comment: string; username?: string | null; examples: string[]; dmSent: boolean; platform: "instagram" | "facebook" }) => Promise<string | null>;
 }
 
 export type NotifyKind = "new_follower" | "delivery" | "reauth" | "failures" | "spike" | "usage" | "report" | "test" | "expiry" | "domain" | "stock" | "story" | "plan" | "service" | "message" | "support" | "support_reply" | "referral" | "system";

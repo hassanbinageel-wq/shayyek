@@ -24,6 +24,7 @@ import { buttonPayload, processEvent, type EventRow } from "./events";
 import { campaignMenuRoot, loadMenu, menuMessage } from "./menu";
 import { findNode, menuParts, parseMenuRoot, type MenuNode } from "../../shared/menu";
 import { activeWheel, DEFAULT_WHEEL_MESSAGE, wheelLink } from "../services/wheel";
+import { commentTextOf } from "../services/ai";
 import {
   AUTO_RECHECK,
   AUTO_RECHECK_DELAY_MS,
@@ -646,6 +647,14 @@ async function execPublicReply(ctx: EngineContext, job: JobRow, owner: string): 
     if (!pool.length) pool = SAFE_PUBLIC_REPLIES;
     text = renderTemplate(pickVariant(pool, l.flow.id), vars);
     if (mustNotClaim && claimsDelivery(text)) text = pickVariant(SAFE_PUBLIC_REPLIES, l.flow.id);
+    // «الردود الذكية»: Claude words this reply (in the style of the campaign's own replies); the fixed one if not.
+    if (ctx.smartReply && !l.flow.is_demo) {
+      const comment = await commentTextOf(ctx.db, l.flow.trigger_event_id);
+      const smart = comment
+        ? await ctx.smartReply(l.account.tenant_id, { comment, username: l.participant.username, examples: pool.map((v) => renderTemplate(v, vars)), dmSent: !mustNotClaim, platform: "instagram" })
+        : null;
+      if (smart && !(mustNotClaim && claimsDelivery(smart))) text = smart;
+    }
   }
   text = stripContent(text, l.campaign.final_url);
   let now = ctx.now();

@@ -10,7 +10,7 @@ import { Link } from "../App";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { PushCard } from "../components/PushCard";
 import { Icon } from "../components/Icon";
-import { Alert, Card, InfoDot, PageHeader, Spinner, Toggle, setTz, toast, useAsync } from "../components/ui";
+import { Alert, Card, Field, InfoDot, PageHeader, Spinner, Toggle, setTz, toast, useAsync } from "../components/ui";
 import { bioUser, disableBio } from "../lib/biometric";
 import { RecoveredList } from "../components/UsageCard";
 
@@ -192,6 +192,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
                 {showRecovered && <RecoveredList onClose={() => setShowRecovered(false)} />}
               </div>
             </Card>
+            {!isStaff() && <AiRepliesCard />}
           </section>}
 
           {active === "notifications" && <section id="set-notifications" className="max-w-3xl space-y-4">
@@ -256,5 +257,57 @@ function BiometricRow() {
         <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={async () => { await disableBio(); setUser(null); toast("أُوقف الدخول بالبصمة"); }}>إيقاف</button>
       )}
     </div>
+  );
+}
+
+/** «الردود الذكية»: Claude words the public reply under comments, from the automation's own replies and this description. */
+function AiRepliesCard() {
+  const { data, reload } = useAsync(() => api<{ open: boolean; configured: boolean; settings: { enabled: boolean; business: string } }>("/api/ai").catch(() => null), []);
+  const [business, setBusiness] = useState<string | null>(null);
+  const [comment, setComment] = useState("كم السعر؟ وهل يوصل للرياض؟");
+  const [reply, setReply] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!data?.open) return null;
+  const desc = business ?? data.settings.business;
+  const save = async (enabled: boolean) => {
+    try {
+      await api("/api/ai", { method: "PUT", body: { enabled, business: desc } });
+      toast(enabled ? "تم التشغيل — Claude يكتب الردود العامة على التعليقات" : "تم الحفظ");
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  const tryIt = async () => {
+    setBusy(true);
+    setReply(null);
+    try {
+      setReply((await api<{ reply: string }>("/api/ai/try", { body: { comment, business: desc } })).reply);
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="🤖 الردود الذكية (Claude)">
+      <div className="space-y-3 text-sm">
+        {!data.configured && <Alert tone="warn">الخدمة لسا ما تفعّلت على الخادم — تقدر تجهّز وصف نشاطك الحين.</Alert>}
+        <Toggle checked={data.settings.enabled} onChange={save} label="Claude يكتب الرد العام على التعليقات" description="رد مختلف كل مرة وباللهجة السعودية، على نفس أسلوب ردودك في الأتمتة. إذا تعذّر، يُرسل ردك الثابت." />
+        <Field label="عن نشاطك" hint="اكتب اللي تبغى Claude يعرفه: وش تبيع، المدن اللي توصل لها، أوقات العمل… ما يخترع معلومات من عنده.">
+          <textarea className="input min-h-24" maxLength={1500} placeholder="متجر قهوة مختصة في الرياض، نوصل لكل مدن المملكة خلال 2-4 أيام، والطلب من الموقع." value={desc} onChange={(e) => setBusiness(e.target.value)} />
+        </Field>
+        {business !== null && business !== data.settings.business && <button className="btn btn-ghost text-xs" onClick={() => save(data.settings.enabled)}>حفظ الوصف</button>}
+        <div className="surface-2 space-y-2 rounded-xl p-3">
+          <div className="text-xs font-bold">جرّب قبل التشغيل</div>
+          <div className="flex gap-2">
+            <input className="input !min-h-9 flex-1 !py-1 text-sm" maxLength={300} value={comment} onChange={(e) => setComment(e.target.value)} aria-label="تعليق للتجربة" />
+            <button className="btn btn-primary !min-h-9 px-4 text-sm" disabled={busy || !comment.trim() || !data.configured} onClick={tryIt}>{busy ? "…" : "جرّب"}</button>
+          </div>
+          {reply && <div className="rounded-xl bg-[var(--surface)] p-2.5 text-sm">💬 {reply}</div>}
+        </div>
+        <p className="muted text-xs">يرسل لـ Anthropic نص التعليق ووصف نشاطك فقط، عشان يكتب الرد.</p>
+      </div>
+    </Card>
   );
 }

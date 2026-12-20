@@ -81,7 +81,7 @@ export function privacyPage(baseUrl: string, lang: Lang = "ar"): string {
 <li>If the account owner allows the insights permission: aggregated Instagram numbers for their own posts (views, reach, likes, saves, shares) and aggregated audience data (age, gender, countries) as returned by Meta, not linked to any person.</li>
 </ul>
 <h2>Service providers</h2>
-<p>Cloudflare (hosting and database), Meta (Instagram API), Resend (account emails), Moyasar (card payments) and Salla (only if the customer connects their store). Each receives only what its part of the service needs.</p>
+<p>Cloudflare (hosting and database), Meta (Instagram API), Resend (account emails), Moyasar (card payments), Salla (only if the customer connects their store) and Anthropic (only if the customer turns on smart replies: the text of the comment being answered and the business description the customer wrote, to word the public reply). Each receives only what its part of the service needs.</p>
 <h2>What we never do</h2>
 <ul><li>We never ask for an Instagram password.</li><li>We do not sell or share data with third parties for advertising.</li><li>We do not collect follower lists and do not use scraping.</li></ul>
 <h2>Retention and deletion</h2>
@@ -113,7 +113,7 @@ ${contact(lang)}
 <li>إذا سمح صاحب الحساب بصلاحية الإحصاءات: أرقام إنستقرام المجمّعة لمنشورات حسابه هو فقط (المشاهدات، الوصول، الإعجابات، الحفظ، المشاركات) وإحصاءات جمهور متابعيه المجمّعة (العمر، الجنس، الدول) كما تعيدها Meta، دون ربطها بأي شخص.</li>
 </ul>
 <h2>مزوّدو الخدمة</h2>
-<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهة إنستقرام)، Resend (إيميلات الحساب)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
+<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهة إنستقرام)، Resend (إيميلات الحساب)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره)، وAnthropic (فقط إذا شغّل العميل «الردود الذكية»: نص التعليق اللي نرد عليه ووصف النشاط اللي كتبه العميل، عشان تنصاغ صيغة الرد العام). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
 <h2>ما لا نفعله</h2>
 <ul><li>لا نطلب كلمة مرور إنستقرام أبدًا.</li><li>لا نبيع البيانات ولا نشاركها مع أي طرف ثالث لأغراض إعلانية.</li><li>لا نجمع قوائم المتابعين ولا نستخدم scraping.</li></ul>
 <h2>الاحتفاظ والحذف</h2>

@@ -3,6 +3,7 @@ import { all, first, getSetting, OWNER_TENANT, run } from "../lib/db";
 import { evaluateMatch } from "../../shared/match";
 import { countMessage, getEntitlement, monthlyMessages } from "./plans";
 import { pageToken } from "./facebook";
+import { smartPublicReply } from "./ai";
 
 /**
  * Facebook phase 2: automatic replies to Page comments. A rule matches a new top-level comment by keyword (or every
@@ -184,7 +185,9 @@ export async function replyToComment(env: Env, c: FbComment, f: Fetch = (i, init
   if (rule.public_reply_text) {
     if (!(await room())) errors.push("quota");
     else {
-      const r = await post(f, `${graph(env)}/${encodeURIComponent(c.commentId)}/comments`, token, { message: rule.public_reply_text });
+      // «الردود الذكية»: Claude words the reply in the style of the rule's own; the rule's text when it cannot.
+      const smart = await smartPublicReply(env, db, tenantId, { comment: c.message, username: c.fromName ?? null, examples: [rule.public_reply_text], dmSent: dmStatus === "sent", platform: "facebook" });
+      const r = await post(f, `${graph(env)}/${encodeURIComponent(c.commentId)}/comments`, token, { message: smart ?? rule.public_reply_text });
       publicStatus = r.ok ? "sent" : "failed";
       if (r.ok) await countMessage(db, tenantId, now);
       else errors.push(`public: ${r.error}`);

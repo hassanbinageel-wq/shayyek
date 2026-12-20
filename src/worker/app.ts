@@ -124,6 +124,7 @@ import { ORDER_REPLY_SETTING } from "./services/orderstatus";
 import { cleanPrizes, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
+import { AI_MODELS, AI_SETTING, aiModel, aiOpen, smartPublicReply, type AiSettings } from "./services/ai";
 
 type C = Context<AppEnv>;
 
@@ -2115,6 +2116,7 @@ export function createApp() {
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_access') AS facebook_access,
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':whatsapp_access') AS whatsapp_access,
               (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':facebook_extras_access') AS facebook_extras_access,
+              (SELECT s.value = 'true' FROM app_settings s WHERE s.key = 't' || t.id || ':ai_access') AS ai_access,
               (SELECT p.name FROM facebook_pages p WHERE p.tenant_id = t.id AND p.status != 'disconnected' ORDER BY p.updated_at DESC LIMIT 1) AS fb_page_name,
               (SELECT p.webhook_status FROM facebook_pages p WHERE p.tenant_id = t.id AND p.status != 'disconnected' ORDER BY p.updated_at DESC LIMIT 1) AS fb_status,
               (SELECT w.display_phone FROM whatsapp_accounts w WHERE w.tenant_id = t.id AND w.status = 'active' ORDER BY w.updated_at DESC LIMIT 1) AS wa_phone,
@@ -2228,6 +2230,22 @@ export function createApp() {
     if (!p.ok) return p.res;
     await setSetting(c.env.DB, t.id, "facebook_access", p.data.allowed);
     await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "facebook_access.allowed" : "facebook_access.removed", `tenant:${t.id}`);
+    return c.json({ ok: true });
+  });
+  owner.post("/tenants/:tid/ai", async (c) => {
+    const t = await tenantParam(c);
+    if (!t) return apiError(c, 404, "not_found", "العميل غير موجود");
+    const p = await parseBody(c, z.object({ allowed: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, t.id, "ai_access", p.data.allowed);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allowed ? "ai_access.allowed" : "ai_access.removed", `tenant:${t.id}`);
+    return c.json({ ok: true });
+  });
+  owner.put("/ai-model", async (c) => {
+    const p = await parseBody(c, z.object({ model: z.enum(AI_MODELS) }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, T(c), "ai_model", p.data.model);
+    await audit(c.env.DB, T(c), c.get("session").username, "ai_model.set", p.data.model);
     return c.json({ ok: true });
   });
   owner.post("/tenants/:tid/facebook-extras", async (c) => {
@@ -3566,6 +3584,31 @@ export function createApp() {
       return res;
     });
     return c.json({ url: tokenFailed ? null : r.url });
+  });
+
+  // ---- «الردود الذكية» (Claude): the customer's switch and business description; a «جرّب» preview.
+  api.get("/ai", async (c) => {
+    const open = await aiOpen(c.env.DB, T(c));
+    const s = await getSetting<AiSettings | null>(c.env.DB, T(c), AI_SETTING, null);
+    return c.json({ open, configured: !!c.env.ANTHROPIC_API_KEY, model: open ? await aiModel(c.env.DB) : null, settings: { enabled: !!s?.enabled, business: s?.business ?? "" } });
+  });
+  api.put("/ai", async (c) => {
+    if (!(await aiOpen(c.env.DB, T(c)))) return apiError(c, 403, "not_available", "الردود الذكية غير متاحة لحسابك بعد");
+    const p = await parseBody(c, z.object({ enabled: z.boolean(), business: z.string().trim().max(1500).default("") }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, T(c), AI_SETTING, p.data);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.enabled ? "ai_replies.on" : "ai_replies.off");
+    return c.json({ ok: true });
+  });
+  api.post("/ai/try", async (c) => {
+    if (!(await aiOpen(c.env.DB, T(c)))) return apiError(c, 403, "not_available", "الردود الذكية غير متاحة لحسابك بعد");
+    if (!c.env.ANTHROPIC_API_KEY) return apiError(c, 503, "not_configured", "مفتاح Claude غير مضاف على الخادم بعد");
+    if (!(await rateLimit(c.env.DB, `ai_try:${T(c)}`, 30, 3_600_000))) return apiError(c, 429, "rate_limited", "جربت كثير — حاول بعد ساعة");
+    const p = await parseBody(c, z.object({ comment: z.string().trim().min(1).max(300), business: z.string().trim().max(1500).default(""), example: z.string().trim().max(300).default("") }));
+    if (!p.ok) return p.res;
+    const reply = await smartPublicReply(c.env, c.env.DB, T(c), { comment: p.data.comment, examples: p.data.example ? [p.data.example] : [], dmSent: true, platform: "instagram" }, undefined, { preview: { enabled: true, business: p.data.business } });
+    if (!reply) return apiError(c, 422, "ai_failed", "ما قدر Claude يكتب رد لهذا التعليق — جرّب تعليق ثاني");
+    return c.json({ reply });
   });
 
   // ---- «عجلة الحظ»: one wheel per Instagram automation (its content link becomes the wheel link).

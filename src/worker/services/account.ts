@@ -8,6 +8,7 @@ import { optionalScopes } from "./publish";
 import { DemoMetaClient } from "../meta/demo";
 import type { AccountRow, EngineContext } from "../engine/context";
 import { cancelJobsWhere } from "../engine/jobs";
+import { smartPublicReply } from "./ai";
 
 export const DEFAULT_API_VERSION = "v26.0";
 
@@ -70,6 +71,7 @@ export function engineContext(env: Env, onRequest?: () => void): EngineContext {
     },
     publicBaseUrl: env.PUBLIC_BASE_URL,
     notify: (tenantId, kind, text) => notify(env, tenantId, kind, text, onRequest),
+    smartReply: (tenantId, input) => smartPublicReply(env, env.DB, tenantId, input),
   };
 }
 
