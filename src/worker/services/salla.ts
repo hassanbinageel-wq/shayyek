@@ -342,6 +342,24 @@ async function customerHash(env: Env, merchantId: string, customerId: string | n
   return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`salla-customer:${merchantId}:${customerId}`))).slice(0, 24);
 }
 
+/**
+ * An order's current status read from Salla (GET /orders/{id}), for «تتبّع الطلبات»: the stored status may be behind
+ * when a status-change webhook did not arrive. Null when the store cannot be read (no token, not found, slow).
+ */
+export function sallaLiveStatus(env: Env, f: Fetch = defaultFetch): (storeId: number, orderId: string) => Promise<string | null> {
+  return async (storeId, orderId) => {
+    if (!/^\d{1,20}$/.test(orderId)) return null;
+    const store = await first<StoreRow>(env.DB, "SELECT * FROM stores WHERE id = ? AND status != 'disconnected'", storeId);
+    if (!store) return null;
+    const token = await storeToken(env, store, f);
+    if (!token) return null;
+    const r = await f(`${API}/orders/${orderId}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal: AbortSignal.timeout(4000) }).catch(() => null);
+    if (!r || !r.ok) return null;
+    const j = (await r.json().catch(() => ({}))) as { data?: any };
+    return j.data ? parseOrder(j.data).status : null;
+  };
+}
+
 /** Applies one verified webhook. Unknown merchants and events are ignored. */
 export async function handleSallaWebhook(env: Env, body: any, now = Date.now()): Promise<string> {
   const event = String(body?.event ?? "");
@@ -360,7 +378,8 @@ export async function handleSallaWebhook(env: Env, body: any, now = Date.now()):
   }
   if (store.status === "disconnected") return "disconnected";
   if (event.startsWith("order.")) {
-    const o = parseOrder(d);
+    // Some order events (a status change) may carry the order nested under data.order: read the order itself then.
+    const o = parseOrder(d?.order && typeof d.order === "object" && d.order.id ? d.order : d);
     if (!o.id) return "no_id";
     if (event === "order.deleted") {
       await run(env.DB, "UPDATE store_orders SET deleted = 1, updated_at = ? WHERE store_id = ? AND order_id = ?", now, store.id, o.id);

@@ -5,6 +5,7 @@ import { evaluateMatch } from "../../shared/match";
 import { countMessage, getEntitlement, monthlyMessages } from "./plans";
 import { suggestLabel } from "./inbox";
 import { orderStatusReply } from "./orderstatus";
+import { sallaLiveStatus } from "./salla";
 import { templateProblem } from "../../shared/watemplate";
 export { templateProblem };
 
@@ -510,7 +511,7 @@ export async function handleWaMessage(env: Env, m: WaIncoming, f: Fetch = (i, in
     send = { rule, keyword: b.title, message: { type: "text", text: { body: b.reply.slice(0, 4096), preview_url: /https?:\/\//.test(b.reply) } }, plain: b.reply, reason: "button" };
   } else {
     // «وين طلبي؟» / an order number: the order status from the connected store (when turned on).
-    const order = await orderStatusReply(db, tenantId, `wa:${who.id}`, m.text);
+    const order = await orderStatusReply(db, tenantId, `wa:${who.id}`, m.text, sallaLiveStatus(env));
     const rules = order ? [] : await all<WaRule>(db, "SELECT * FROM whatsapp_rules WHERE tenant_id = ? AND status = 'active' ORDER BY id", tenantId);
     if (order) send = { rule: null, keyword: "order", message: { type: "text", text: { body: order } }, plain: order, reason: "order_status" };
     let hit = m.text ? matchWaRule(rules.filter((r) => r.kind === "message"), m.text) : null;

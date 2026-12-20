@@ -1,3 +1,4 @@
+import { sallaLiveStatus } from "./salla";
 import type { Env } from "../env";
 import { audit, first, OWNER_TENANT, run } from "../lib/db";
 import { checkFreeOnConnect } from "./freeplan";
@@ -72,6 +73,7 @@ export function engineContext(env: Env, onRequest?: () => void): EngineContext {
     publicBaseUrl: env.PUBLIC_BASE_URL,
     notify: (tenantId, kind, text) => notify(env, tenantId, kind, text, onRequest),
     smartReply: (tenantId, input) => smartPublicReply(env, env.DB, tenantId, input),
+    liveOrderStatus: sallaLiveStatus(env),
   };
 }
 

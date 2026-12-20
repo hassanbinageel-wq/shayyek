@@ -1,4 +1,4 @@
-import { all, first, getSetting } from "../lib/db";
+import { all, first, getSetting, run } from "../lib/db";
 import { ORDER_STATUS_AR } from "../../shared/orders";
 import { rateLimit } from "./auth";
 
@@ -56,8 +56,14 @@ export function orderQuery(text: string | null | undefined): { kind: "number"; r
   return null;
 }
 
-/** The status line for an order of this customer's stores, or null when not found. */
-export async function findOrderStatus(db: D1Database, tenantId: number, ref: string): Promise<{ ref: string; status: string } | null> {
+/** Reads an order's current status from the store itself (Salla's status slug), or null when it cannot. */
+export type LiveOrderStatus = (storeId: number, orderId: string) => Promise<string | null>;
+
+/**
+ * The status line for an order of this customer's stores, or null when not found. With `live`, the status is read
+ * from the store at that moment (and kept), so a change made in the store shows even if its webhook did not arrive.
+ */
+export async function findOrderStatus(db: D1Database, tenantId: number, ref: string, live?: LiveOrderStatus): Promise<{ ref: string; status: string } | null> {
   const stores = await all<{ id: number }>(db, "SELECT id FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", tenantId);
   for (const s of stores) {
     const o = await first<{ reference: string | null; order_id: string; status: string | null }>(
@@ -65,7 +71,15 @@ export async function findOrderStatus(db: D1Database, tenantId: number, ref: str
       "SELECT reference, order_id, status FROM store_orders WHERE store_id = ? AND deleted = 0 AND (reference = ? OR order_id = ?) ORDER BY ordered_at DESC LIMIT 1",
       s.id, ref, ref,
     );
-    if (o) return { ref: o.reference ?? o.order_id, status: ORDER_STATUS_AR[o.status ?? ""] ?? "قيد المتابعة" };
+    if (o) {
+      let status = o.status;
+      const now = live ? await live(s.id, o.order_id).catch(() => null) : null;
+      if (now && now !== status) {
+        status = now;
+        await run(db, "UPDATE store_orders SET status = ?, updated_at = ? WHERE store_id = ? AND order_id = ?", now, Date.now(), s.id, o.order_id);
+      }
+      return { ref: o.reference ?? o.order_id, status: ORDER_STATUS_AR[status ?? ""] ?? "قيد المتابعة" };
+    }
   }
   return null;
 }
@@ -74,7 +88,7 @@ export async function findOrderStatus(db: D1Database, tenantId: number, ref: str
  * The reply to send for this message, or null (feature off, no store, not about an order, too many lookups).
  * `person` keys the lookup limit (10 an hour per person), so numbers cannot be tried one after another.
  */
-export async function orderStatusReply(db: D1Database, tenantId: number, person: string, text: string | null | undefined): Promise<string | null> {
+export async function orderStatusReply(db: D1Database, tenantId: number, person: string, text: string | null | undefined, live?: LiveOrderStatus): Promise<string | null> {
   const q = orderQuery(text);
   if (!q) return null;
   if (!(await getSetting(db, tenantId, ORDER_REPLY_SETTING, false))) return null;
@@ -82,7 +96,7 @@ export async function orderStatusReply(db: D1Database, tenantId: number, person:
   const texts = await orderTexts(db, tenantId);
   if (q.kind === "ask") return texts.ask;
   if (!(await rateLimit(db, `order:${tenantId}:${person}`, 10, 3_600_000))) return null;
-  const o = await findOrderStatus(db, tenantId, q.ref);
+  const o = await findOrderStatus(db, tenantId, q.ref, live);
   if (o) return fill(texts.found, o.ref, o.status);
   // A bare number that is not an order may be anything else: stay quiet. Asked about an order: say so.
   return q.explicit ? fill(texts.missing, q.ref, "") : null;

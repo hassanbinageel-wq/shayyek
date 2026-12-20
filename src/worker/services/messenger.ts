@@ -9,6 +9,7 @@ import { matchKeyword } from "../../shared/match";
 import { normalizeText } from "../../shared/normalize";
 import { findNode, MENU_PAYLOAD, menuParts, menuPayload, type DmMenu, type MenuNode } from "../../shared/menu";
 import { orderStatusReply } from "./orderstatus";
+import { sallaLiveStatus } from "./salla";
 
 /**
  * Facebook phase 3: Messenger. Incoming messages (and messages the page sends from Facebook itself) are kept for the
@@ -171,7 +172,7 @@ export async function handleMessage(env: Env, m: FbMessage, f: Fetch = (i, init)
   }
 
   // «وين طلبي؟» / an order number: the order status from the connected store (when turned on).
-  const order = await orderStatusReply(db, tenantId, `fb:${who.id}`, m.text);
+  const order = await orderStatusReply(db, tenantId, `fb:${who.id}`, m.text, sallaLiveStatus(env));
   if (order) {
     const claimed = await first<{ id: number }>(
       db,

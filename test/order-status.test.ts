@@ -38,6 +38,19 @@ describe("«وين طلبي؟» replies", () => {
     expect(await orderStatusReply(DB, 1, "p1", "12345678")).toBeNull();
   });
 
+  it("reads the current status from the store when it can, and keeps it", async () => {
+    await setSetting(DB, 1, "order_status_reply", true);
+    const asked: string[] = [];
+    // The status changed in Salla but its webhook did not arrive: the live read wins and is stored.
+    const live = async (_store: number, orderId: string) => (asked.push(orderId), "delivering");
+    expect(await orderStatusReply(DB, 1, "p1", "12345678", live)).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
+    expect(asked.length).toBe(1);
+    expect((await DB.prepare("SELECT status FROM store_orders WHERE store_id = ?").bind(s1).first<any>()).status).toBe("delivering");
+    // The store cannot be read (no token, slow): the stored status is used.
+    expect(await orderStatusReply(DB, 1, "p2", "12345678", async () => null)).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
+    expect(await orderStatusReply(DB, 1, "p3", "12345678", async () => { throw new Error("down"); })).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
+  });
+
   it("answers with the status only", async () => {
     await setSetting(DB, 1, "order_status_reply", true);
     expect(await orderStatusReply(DB, 1, "p1", "وين طلبي")).toContain("أرسل رقم طلبك");

@@ -17,6 +17,8 @@ export interface EngineContext {
   /** Telegram notification to the account's owner (tenant). */
   notify?: (tenantId: number, kind: NotifyKind, text: string) => Promise<void>;
   /** «الردود الذكية»: Claude's public reply to a comment, or null (off, failed) — the fixed replies are used then. */
+  /** «تتبّع الطلبات»: an order's current status read from the store (Salla), or null. */
+  liveOrderStatus?: (storeId: number, orderId: string) => Promise<string | null>;
   smartReply?: (tenantId: number, input: { comment: string; username?: string | null; examples: string[]; dmSent: boolean; platform: "instagram" | "facebook" }) => Promise<string | null>;
 }
 
