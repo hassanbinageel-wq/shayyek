@@ -268,6 +268,13 @@ export function CampaignsPage() {
         </div>
       </div>
       {waEdit !== undefined && <WaRuleEditor rule={waEdit} hasWelcome={!!waRules.data?.rules.some((r) => r.kind === "welcome")} onClose={() => setWaEdit(undefined)} onSaved={() => { setWaEdit(undefined); waRules.reload(); }} />}
+      {(() => {
+        // The last automatic WhatsApp reply failed: say why (Meta's reason), so it can be fixed.
+        const last = waRules.data?.replies?.find((x: any) => x.status === "sent" || x.status === "failed");
+        return last?.status === "failed" ? (
+          <Alert tone="bad">آخر رد تلقائي على واتساب ما انرسل{last.rule_name ? ` («${last.rule_name}»)` : ""} — سبب Meta: <span dir="ltr">{last.error ?? "غير معروف"}</span></Alert>
+        ) : null;
+      })()}
       {fbRules.data && <FbRepliesLog open={fbLog} onClose={() => setFbLog(false)} replies={fbRules.data.replies} />}
       {(() => {
         const ql = q.trim().toLowerCase();

@@ -5483,7 +5483,7 @@ export function createApp() {
     const id = idParam(c);
     const body = await parseBody(c, z.object({ text: z.string().trim().min(1).max(4000) }));
     if (!body.ok) return body.res;
-    const p = id && (await first<{ id: number; phone_number_id: string; user_id: string; last_user_message_at: number | null }>(c.env.DB, "SELECT id, phone_number_id, user_id, last_user_message_at FROM wa_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
+    const p = id && (await first<{ id: number; phone_number_id: string; user_id: string; wa_id: string | null; last_user_message_at: number | null }>(c.env.DB, "SELECT id, phone_number_id, user_id, wa_id, last_user_message_at FROM wa_participants WHERE id = ? AND tenant_id = ?", id, T(c)));
     if (!p) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
     const now = Date.now();
     // Free-form messages only inside the 24-hour customer service window (Meta's rule for WhatsApp).
@@ -5491,8 +5491,8 @@ export function createApp() {
     const acc = await first<{ phone_number_id: string }>(c.env.DB, "SELECT phone_number_id FROM whatsapp_accounts WHERE phone_number_id = ? AND tenant_id = ? AND status = 'active'", p.phone_number_id, T(c));
     const token = acc ? await waToken(c.env, p.phone_number_id) : null;
     if (!token) return apiError(c, 409, "no_token", "رقم واتساب غير مربوط — أعد الربط من صفحة «الربط»");
-    const r = await sendWhatsapp(c.env, p.phone_number_id, p.user_id, { type: "text", text: { body: body.data.text, preview_url: /https?:\/\//.test(body.data.text) } }, token, (i, init) => fetch(i, init));
-    if (!r.ok) return apiError(c, 502 as any, "meta_error", "تعذّر إرسال الرد — حاول مرة ثانية");
+    const r = await sendWhatsapp(c.env, p.phone_number_id, p.user_id, { type: "text", text: { body: body.data.text, preview_url: /https?:\/\//.test(body.data.text) } }, token, (i, init) => fetch(i, init), p.wa_id);
+    if (!r.ok) return apiError(c, 422, "meta_error", `رفضت Meta الإرسال: ${sanitize(r.error).slice(0, 200)}`);
     const s = c.get("session");
     await recordWaMessage(c.env.DB, { participantId: p.id, direction: "out", source: "manual", text: body.data.text, mid: r.mid, at: now, sentBy: s.role === "staff" ? (s.display_name ?? s.username) : null });
     await run(c.env.DB, "UPDATE wa_participants SET inbox_read_at = ? WHERE id = ?", now, p.id);

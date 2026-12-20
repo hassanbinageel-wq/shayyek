@@ -347,20 +347,34 @@ export async function storeWhatsappEvents(db: D1Database, body: any, now = Date.
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Send to a person by BSUID (or phone when the id is a "wa:<phone>" fallback). */
-export async function sendWhatsapp(env: Env, phoneNumberId: string, userId: string, message: Record<string, unknown>, token: string, f: Fetch): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
-  const to = userId.startsWith("wa:") ? { to: userId.slice(3) } : { recipient: userId };
-  try {
-    const r = await f(`${graph(env)}/${encodeURIComponent(phoneNumberId)}/messages`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...to, ...message }),
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok || j?.error) return { ok: false, error: String(j?.error?.message ?? `HTTP ${r.status}`).slice(0, 200) };
-    return { ok: true, mid: j.messages?.[0]?.id ? String(j.messages[0].id) : null };
-  } catch (e) {
-    return { ok: false, error: String(e).slice(0, 200) };
+/**
+ * Sends to a person. With their phone number known (wa_id), to that number first — Meta's test numbers deliver only to
+ * the numbers on their list, matched by number — then by their business-scoped user id (BSUID). The error is Meta's own.
+ */
+export async function sendWhatsapp(env: Env, phoneNumberId: string, userId: string, message: Record<string, unknown>, token: string, f: Fetch, waId?: string | null): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
+  const targets: Array<Record<string, string>> = [];
+  if (userId.startsWith("wa:")) targets.push({ to: userId.slice(3) });
+  else {
+    if (waId && /^\d{6,20}$/.test(waId)) targets.push({ to: waId });
+    targets.push({ recipient: userId });
   }
+  let error = "";
+  for (const to of targets) {
+    try {
+      const r = await f(`${graph(env)}/${encodeURIComponent(phoneNumberId)}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...to, ...message }),
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (r.ok && !j?.error) return { ok: true, mid: j.messages?.[0]?.id ? String(j.messages[0].id) : null };
+      const e = j?.error ?? {};
+      error = String(e.error_data?.details || e.error_user_msg || e.message || `HTTP ${r.status}`).slice(0, 200) + (e.code ? ` (${e.code})` : "");
+    } catch (err) {
+      error = String(err).slice(0, 200);
+    }
+  }
+  return { ok: false, error };
 }
 
 export async function recordWaMessage(db: D1Database, m: { participantId: number; direction: "in" | "out"; source: string; text: string | null; mid: string | null; at: number; sentBy?: string | null }): Promise<boolean> {
@@ -525,7 +539,7 @@ export async function handleWaMessage(env: Env, m: WaIncoming, f: Fetch = (i, in
     await run(db, "UPDATE whatsapp_replies SET error = 'quota' WHERE id = ?", claim.id);
     return { status: "recorded", reason: "quota" };
   }
-  const r = await sendWhatsapp(env, m.phoneNumberId, m.userId, send.message, token, f);
+  const r = await sendWhatsapp(env, m.phoneNumberId, m.userId, send.message, token, f, m.waId);
   if (!r.ok) {
     await run(db, "UPDATE whatsapp_replies SET status = 'failed', error = ? WHERE id = ?", r.error, claim.id);
     return { status: "recorded", reason: "send_failed" };

@@ -82,8 +82,9 @@ describe("WhatsApp automatic replies", () => {
     const env = { ...TEST_ENV, DB } as any;
     const first = msg("PA", "مرحبا");
     expect(await handleWaMessage(env, first, graph)).toEqual({ status: "replied", reason: "welcome" });
-    expect(sent.at(-1)!.body).toMatchObject({ messaging_product: "whatsapp", recipient: "SA.111", type: "text", text: { body: "أهلًا بك 👋" } });
-    expect(sent.at(-1)!.body.to).toBeUndefined();
+    // the phone number when WhatsApp shares it (test numbers deliver only to listed numbers), the BSUID otherwise
+    expect(sent.at(-1)!.body).toMatchObject({ messaging_product: "whatsapp", to: "966500000001", type: "text", text: { body: "أهلًا بك 👋" } });
+    expect(sent.at(-1)!.body.recipient).toBeUndefined();
     // the same message again (Meta retry): nothing more
     const before = sent.length;
     expect((await handleWaMessage(env, first, graph)).reason).toBe("duplicate");
@@ -170,6 +171,26 @@ describe("Embedded Signup", () => {
     expect(page.headers.get("Content-Security-Policy")).toContain("https://connect.facebook.net");
     const bad = await call("/wa/signup/complete", {}, "POST", { state: "x".repeat(20), code: "c".repeat(20), waba_id: "1234", phone_number_id: "5678" });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("Sending to a person", () => {
+  it("tries the phone number, then the BSUID, and keeps Meta's reason when both fail", async () => {
+    const tried: any[] = [];
+    const meta = (ok: (b: any) => boolean) => (async (_i: RequestInfo | URL, init?: RequestInit) => {
+      const b = JSON.parse(String(init!.body));
+      tried.push(b.to ? `to:${b.to}` : `recipient:${b.recipient}`);
+      return ok(b)
+        ? new Response(JSON.stringify({ messages: [{ id: "wamid.ok" }] }))
+        : new Response(JSON.stringify({ error: { message: "(#131030) Recipient phone number not in allowed list", code: 131030, error_data: { details: "Recipient phone number not in allowed list" } } }), { status: 400 });
+    }) as typeof fetch;
+    const { sendWhatsapp } = await import("../src/worker/services/whatsapp");
+    expect(await sendWhatsapp(TEST_ENV as any, "P1", "SA.1", { type: "text", text: { body: "x" } }, "T", meta((b) => !!b.recipient), "967700000000")).toEqual({ ok: true, mid: "wamid.ok" });
+    expect(tried).toEqual(["to:967700000000", "recipient:SA.1"]);
+    tried.length = 0;
+    const r = await sendWhatsapp(TEST_ENV as any, "P1", "SA.1", { type: "text", text: { body: "x" } }, "T", meta(() => false), null);
+    expect(tried).toEqual(["recipient:SA.1"]);
+    expect(r).toEqual({ ok: false, error: "Recipient phone number not in allowed list (131030)" });
   });
 });
 
