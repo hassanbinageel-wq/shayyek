@@ -377,12 +377,13 @@ function ValueCard() {
   const small = [
     { icon: "💬", label: "ردود أرسلناها", value: n(data.replies) },
     { icon: "🔗", label: "ضغطوا الرابط", value: n(data.clicked) },
-    data.store ? { icon: "🛍️", label: "طلبات من أتمتتك", value: n(data.store.orders), hint: data.store.orders ? `بقيمة ${n(data.store.revenue)} ${cur}` : undefined } : { icon: "⏱️", label: "وقت وفّرناه", value: `≈ ${hours}` },
+    ...(data.store ? [{ icon: "🛍️", label: "طلبات من أتمتتك", value: n(data.store.orders), hint: data.store.orders ? `بقيمة ${n(data.store.revenue)} ${cur}` : undefined }] : []),
+    { icon: "⏱️", label: "كم وقت وفّرناه لك", value: `≈ ${hours}` },
   ];
   return (
     <Card
       className="bg-gradient-to-b from-violet-500/[0.04] to-transparent"
-      title={<span className="flex items-center gap-2">🎁 حصاد {AR_MONTHS[data.month.m - 1]}</span>}
+      title={<span className="flex items-center gap-2">🎁 كم جابت شيّك</span>}
       action={
         <div className="flex items-center gap-2">
           <div className="seg" role="group" aria-label="الشهر">
@@ -407,7 +408,7 @@ function ValueCard() {
           <br />ووفّرت عليك تقريبًا <span className="text-[var(--primary)]">{hours}</span>
         </p>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${small.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
         {small.map((t) => (
           <div key={t.label} className="surface-2 rounded-2xl p-3">
             <div className="muted text-xs">{t.icon} {t.label}</div>
