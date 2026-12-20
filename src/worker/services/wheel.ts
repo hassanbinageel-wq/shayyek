@@ -9,10 +9,15 @@ import { randomToken } from "../lib/crypto";
  */
 export interface Prize {
   label: string;
-  code: string; // empty = no prize
+  code: string; // a store code to show and copy (optional: a prize like free shipping may have none)
   weight: number; // relative chance, 0–100
   color: string;
+  lose?: boolean; // «حظ أوفر»: no prize
 }
+
+/** A slot with no prize. Wheels saved before `lose` existed: a slot with no code whose name says «حظ». */
+export const isLose = (p: Pick<Prize, "label" | "code" | "lose"> | undefined): boolean =>
+  !p || (p.lose !== undefined ? p.lose === true : !p.code && /حظ/.test(p.label));
 export interface WheelRow {
   id: number;
   tenant_id: number;
@@ -50,7 +55,8 @@ export function cleanPrizes(input: Array<Partial<Prize>>): Prize[] | string {
     const weight = Math.round(Number(p.weight ?? 0));
     if (!Number.isFinite(weight) || weight < 0 || weight > 100) return `نسبة «${label}» لازم تكون بين 0 و100`;
     const color = /^#[0-9a-f]{6}$/i.test(String(p.color ?? "")) ? String(p.color) : WHEEL_COLORS[i % WHEEL_COLORS.length];
-    out.push({ label, code, weight, color });
+    const lose = p.lose === true || (p.lose === undefined && !code && /حظ/.test(label));
+    out.push({ label, code: lose ? "" : code, weight, color, lose });
   }
   if (!out.some((p) => p.weight > 0)) return "لازم جائزة وحدة على الأقل نسبتها أكبر من صفر";
   return out;
@@ -131,20 +137,31 @@ export async function spinOnce(db: D1Database, v: SpinView, r = secureRandom(), 
 
 /** The DM after a win (null for «حظ أوفر»). */
 export function prizeMessage(p: Prize): string | null {
-  if (!p.code) return null;
+  if (isLose(p)) return null;
+  if (!p.code) return `🎉 مبروك! ربحت: ${p.label}\nاحتفظ بهذه الرسالة وأرسلها لنا عشان تستلم جائزتك 🛍️`;
   return `🎉 مبروك! ربحت: ${p.label}\nكودك: ${p.code}\nاستخدمه في متجرنا 🛍️`;
 }
 
 export async function wheelStats(db: D1Database, tenantId: number) {
-  return all<{ id: number; campaign_id: number; campaign_name: string; enabled: number; prizes: string; sent: number; opened: number; spun: number; won: number }>(
+  const rows = await all<{ id: number; campaign_id: number; campaign_name: string; enabled: number; prizes: string; sent: number; opened: number; spun: number }>(
     db,
     `SELECT w.id, w.campaign_id, c.name AS campaign_name, w.enabled, w.prizes,
             (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id) AS sent,
             (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.opened_at IS NOT NULL) AS opened,
-            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.spun_at IS NOT NULL) AS spun,
-            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.code IS NOT NULL) AS won
+            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.spun_at IS NOT NULL) AS spun
        FROM wheels w JOIN campaigns c ON c.id = w.campaign_id
       WHERE w.tenant_id = ? AND c.deleted_at IS NULL ORDER BY w.id DESC`,
     tenantId,
   );
+  // Winners: spins that landed on a prize slot (not «حظ أوفر»).
+  const byIndex = await all<{ wheel_id: number; prize_index: number; n: number }>(
+    db,
+    "SELECT wheel_id, prize_index, COUNT(*) AS n FROM wheel_spins WHERE tenant_id = ? AND spun_at IS NOT NULL AND prize_index IS NOT NULL GROUP BY wheel_id, prize_index",
+    tenantId,
+  );
+  return rows.map((r) => {
+    const prizes = parsePrizes(r.prizes);
+    const won = byIndex.filter((x) => x.wheel_id === r.id && !isLose(prizes[x.prize_index])).reduce((a, x) => a + x.n, 0);
+    return { ...r, won };
+  });
 }

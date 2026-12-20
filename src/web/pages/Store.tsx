@@ -36,8 +36,8 @@ export function StoreTabs({ active }: { active: "analytics" | "wheel" | "orders"
   return (
     <div className="surface-2 inline-flex max-w-full overflow-x-auto rounded-full p-1 text-sm">
       {tab("/store", "analytics", "📊 تحليل المتجر")}
-      {tab("/store/wheel", "wheel", "🎡 عجلة الحظ")}
       {!isStaff() && tab("/store/orders", "orders", "📦 تتبّع الطلبات")}
+      {tab("/store/wheel", "wheel", "🎡 عجلة الحظ")}
     </div>
   );
 }

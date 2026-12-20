@@ -8,14 +8,14 @@ import { StoreTabs } from "./Store";
  * «عجلة الحظ»: an Instagram automation can send each person a link to a prize wheel instead of its content link.
  * The account holder sets the prizes (a store discount code each, or «حظ أوفر») and their chances; the server draws.
  */
-type Prize = { label: string; code: string; weight: number; color: string };
+type Prize = { label: string; code: string; weight: number; color: string; lose?: boolean };
 type Form = { enabled: boolean; title: string; message: string; shop_url: string; prizes: Prize[] };
 const COLORS = ["#7c3aed", "#f97316", "#c026d3", "#64748b", "#2563eb", "#16a34a", "#e11d48", "#0891b2"];
 const STARTER: Prize[] = [
   { label: "خصم 10%", code: "", weight: 40, color: COLORS[0] },
   { label: "شحن مجاني", code: "", weight: 25, color: COLORS[1] },
   { label: "خصم 15%", code: "", weight: 15, color: COLORS[2] },
-  { label: "حظ أوفر", code: "", weight: 20, color: COLORS[3] },
+  { label: "حظ أوفر", code: "", weight: 20, color: COLORS[3], lose: true },
 ];
 
 /** A small preview of the wheel (same drawing as the page the person opens). */
@@ -25,19 +25,19 @@ function WheelPreview({ prizes, size = 180 }: { prizes: Prize[]; size?: number }
   return (
     <div className="relative mx-auto" style={{ width: size, height: size }}>
       <div className="absolute left-1/2 top-[-4px] z-10 h-0 w-0 -translate-x-1/2 border-x-[10px] border-t-[18px] border-x-transparent border-t-[var(--text)]" />
-      <svg viewBox="-1.02 -1.02 2.04 2.04" width={size} height={size} aria-hidden>
+      <svg viewBox="-102 -102 204 204" width={size} height={size} aria-hidden>
         {prizes.map((p, i) => {
           const a0 = i * seg - Math.PI / 2;
           const a1 = a0 + seg;
           const am = a0 + seg / 2;
-          const x = 0.62 * Math.cos(am);
-          const y = 0.62 * Math.sin(am);
+          const x = 62 * Math.cos(am);
+          const y = 62 * Math.sin(am);
           let deg = ((am * 180) / Math.PI + 90 + 360) % 360;
           if (deg > 90 && deg < 270) deg += 180;
           return (
             <g key={i}>
-              <path d={`M0 0 L${Math.cos(a0)} ${Math.sin(a0)} A1 1 0 ${seg > Math.PI ? 1 : 0} 1 ${Math.cos(a1)} ${Math.sin(a1)} Z`} fill={p.color} stroke="#fff" strokeWidth=".02" />
-              <text x={x} y={y} fill="#fff" fontSize={p.label.length > 10 ? 0.085 : 0.105} fontWeight={800} textAnchor="middle" dominantBaseline="middle" transform={`rotate(${deg} ${x} ${y})`}>{p.label}</text>
+              <path d={`M0 0 L${100 * Math.cos(a0)} ${100 * Math.sin(a0)} A100 100 0 ${seg > Math.PI ? 1 : 0} 1 ${100 * Math.cos(a1)} ${100 * Math.sin(a1)} Z`} fill={p.color} stroke="#fff" strokeWidth="2" />
+              <text x={x} y={y} fill="#fff" fontSize={p.label.length > 10 ? 8.5 : 10.5} fontWeight={800} textAnchor="middle" dominantBaseline="middle" transform={`rotate(${deg} ${x} ${y})`}>{p.label}</text>
             </g>
           );
         })}
@@ -94,10 +94,15 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
                   <div className="flex items-center gap-1.5">
                     <input type="color" aria-label="اللون" className="h-9 w-9 shrink-0 cursor-pointer rounded-lg border border-[var(--border)] bg-transparent p-0.5" value={p.color} onChange={(e) => setPrize(i, { color: e.target.value })} />
                     <input className="input !min-h-9 flex-1 !py-1 text-sm" placeholder="اسم الجائزة (مثل: خصم 10%)" maxLength={24} value={p.label} onChange={(e) => setPrize(i, { label: e.target.value })} />
+                    <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs" title="بدون جائزة"><input type="checkbox" checked={p.lose ?? (!p.code && /حظ/.test(p.label))} onChange={(e) => setPrize(i, { lose: e.target.checked, code: e.target.checked ? "" : p.code })} />🍀 حظ أوفر</label>
                     <button className="btn btn-ghost !min-h-9 shrink-0 px-2.5 text-red-600" disabled={f.prizes.length <= 2} aria-label="حذف الجائزة" onClick={() => set({ prizes: f.prizes.filter((_, j) => j !== i) })}>✕</button>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <input className="input !min-h-9 flex-1 !py-1 text-sm" dir="ltr" placeholder="كود سلة — فاضي = حظ أوفر" maxLength={40} value={p.code} onChange={(e) => setPrize(i, { code: e.target.value.replace(/\s/g, "").toUpperCase() })} />
+                    {p.lose ?? (!p.code && /حظ/.test(p.label)) ? (
+                      <span className="muted flex-1 text-xs">🍀 بدون جائزة — يطلع له «حظ أوفر المرة الجاية»</span>
+                    ) : (
+                      <input className="input !min-h-9 flex-1 !py-1 text-sm" dir="ltr" placeholder="كود الخصم (اختياري)" maxLength={40} value={p.code} onChange={(e) => setPrize(i, { code: e.target.value.replace(/\s/g, "").toUpperCase() })} />
+                    )}
                     <label className="flex shrink-0 items-center gap-1 text-xs"><span className="muted">النسبة</span><input className="input !min-h-9 !w-20 !py-1 text-center text-sm" type="number" min={0} max={100} aria-label="النسبة" value={p.weight} onChange={(e) => setPrize(i, { weight: Number(e.target.value) })} /><span className="muted">%</span></label>
                   </div>
                 </div>
@@ -167,7 +172,7 @@ export function WheelsPage() {
                 <div className="flex items-center gap-4">
                   <WheelPreview prizes={prizes} size={120} />
                   <div className="grid flex-1 grid-cols-2 gap-2 text-center">
-                    {[["وصلهم الرابط", w.sent], ["فتحوا العجلة", w.opened], ["لفّوا", w.spun], ["ربحوا كود", w.won]].map(([l, v]) => (
+                    {[["وصلهم الرابط", w.sent], ["فتحوا العجلة", w.opened], ["لفّوا", w.spun], ["ربحوا", w.won]].map(([l, v]) => (
                       <div key={l as string} className="surface-2 rounded-xl p-2"><div className="font-display text-lg font-extrabold tabular-nums">{v as number}</div><div className="muted text-[11px]">{l}</div></div>
                     ))}
                   </div>

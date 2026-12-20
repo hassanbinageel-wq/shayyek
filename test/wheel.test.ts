@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, MockMeta, commentPayload, deliver, drain, resetDb, seedAccount, seedCampaign, setCtxExtra } from "./helpers";
-import { cleanPrizes, pickPrize, type Prize } from "../src/worker/services/wheel";
+import { cleanPrizes, isLose, pickPrize, prizeMessage, type Prize } from "../src/worker/services/wheel";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -31,6 +31,17 @@ describe("prizes", () => {
     expect(pickPrize(p, 0.59)).toBe(0);
     expect(pickPrize(p, 0.61)).toBe(1);
     expect(pickPrize(p, 0.9999)).toBe(1); // a 0% prize is never drawn
+  });
+
+  it("a prize without a code is still a win; only «حظ أوفر» slots are not", () => {
+    const p = cleanPrizes([{ label: "شحن مجاني", code: "", weight: 50 }, { label: "حظ أوفر", code: "", weight: 50 }, { label: "هدية", code: "X1", weight: 0, lose: true }]) as Prize[];
+    expect(p.map(isLose)).toEqual([false, true, true]);
+    expect(p[2].code).toBe(""); // a «حظ أوفر» slot keeps no code
+    expect(prizeMessage(p[0])).toContain("مبروك! ربحت: شحن مجاني");
+    expect(prizeMessage(p[1])).toBeNull();
+    // saved before the switch existed: no code and «حظ» in the name
+    expect(isLose({ label: "حظ أوفر", code: "" })).toBe(true);
+    expect(isLose({ label: "شحن مجاني", code: "" })).toBe(false);
   });
 });
 
@@ -63,6 +74,7 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
     // Spin: a prize with a weight > 0; again: the same result.
     const r1 = (await call(`/w/${spin!.token}/spin`, {}, "POST", {})).body;
     expect(["SAVE10", "SHIPFREE"]).toContain(r1.code);
+    expect(r1.won).toBe(true);
     expect(r1.dm).toBe(false); // a comment alone does not open Meta's 24 hours: no DM, the page says to keep the code
     const r2 = (await call(`/w/${spin!.token}/spin`, {}, "POST", {})).body;
     expect(r2).toEqual(r1);

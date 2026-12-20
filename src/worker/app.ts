@@ -121,7 +121,7 @@ import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, ty
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
-import { cleanPrizes, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
+import { cleanPrizes, isLose, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
 import { AI_MODELS, AI_SETTING, aiModel, aiOpen, smartPublicReply, type AiSettings } from "./services/ai";
@@ -548,7 +548,7 @@ export function createApp() {
     const acc = await first<{ username: string | null }>(c.env.DB, "SELECT username FROM instagram_accounts WHERE tenant_id = ? ORDER BY id LIMIT 1", v.wheel.tenant_id);
     const nonce = randomToken(16);
     c.header("Content-Security-Policy", wheelCsp(nonce));
-    const done = v.spin.spun_at !== null && v.spin.prize_index !== null ? { index: v.spin.prize_index, label: v.prizes[v.spin.prize_index]?.label ?? "", code: v.spin.code ?? "" } : null;
+    const done = v.spin.spun_at !== null && v.spin.prize_index !== null ? { index: v.spin.prize_index, label: v.prizes[v.spin.prize_index]?.label ?? "", code: v.spin.code ?? "", won: !isLose(v.prizes[v.spin.prize_index]) } : null;
     return c.html(wheelPage({ nonce, token: c.req.param("token"), store: acc?.username ? `@${acc.username}` : "عجلة الحظ", title: v.wheel.title?.trim() || "لف وجرّب حظك!", prizes: v.prizes, done, shopUrl: v.wheel.shop_url }));
   });
   app.post("/w/:token/spin", async (c) => {
@@ -569,7 +569,7 @@ export function createApp() {
       }
       await audit(c.env.DB, v.wheel.tenant_id, "wheel", "wheel.spun", `wheel:${v.wheel.id}`, { prize: r.prize.label });
     }
-    return c.json({ index: r.index, label: r.prize.label, code: r.prize.code || "", dm });
+    return c.json({ index: r.index, label: r.prize.label, code: r.prize.code || "", won: !isLose(r.prize), dm });
   });
 
   // The signup page: opened from «الربط» with a one-time state; loads Meta's SDK under its own CSP.
@@ -3714,7 +3714,7 @@ export function createApp() {
       title: z.string().trim().max(60).nullable().optional(),
       message: z.string().trim().max(600).nullable().optional(),
       shop_url: z.string().trim().url("رابط المتجر غير صحيح").max(500).nullable().optional().or(z.literal("")),
-      prizes: z.array(z.object({ label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional() })).max(8),
+      prizes: z.array(z.object({ label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional(), lose: z.boolean().optional() })).max(8),
     }));
     if (!p.ok) return p.res;
     const prizes = cleanPrizes(p.data.prizes);

@@ -9,24 +9,31 @@ export function wheelCsp(nonce: string): string {
   return ["default-src 'none'", `script-src 'nonce-${nonce}'`, "connect-src 'self'", "img-src 'self' data:", "style-src 'unsafe-inline'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join("; ");
 }
 
-function wheelSvg(prizes: Prize[]): string {
+/**
+ * The wheel: slices in SVG, names as HTML text on top (Arabic in SVG text breaks apart in Android browsers once the
+ * wheel turns). Slices and names sit in one disc that turns together.
+ */
+function wheelDisc(prizes: Prize[]): string {
   const n = prizes.length;
   const seg = (2 * Math.PI) / n;
-  const parts = prizes.map((p, i) => {
+  const R = 100;
+  const paths: string[] = [];
+  const labels: string[] = [];
+  prizes.forEach((p, i) => {
     const a0 = i * seg - Math.PI / 2;
     const a1 = a0 + seg;
     const large = seg > Math.PI ? 1 : 0;
-    const path = `M0 0 L${Math.cos(a0).toFixed(4)} ${Math.sin(a0).toFixed(4)} A1 1 0 ${large} 1 ${Math.cos(a1).toFixed(4)} ${Math.sin(a1).toFixed(4)} Z`;
+    paths.push(`<path d="M0 0 L${(R * Math.cos(a0)).toFixed(2)} ${(R * Math.sin(a0)).toFixed(2)} A${R} ${R} 0 ${large} 1 ${(R * Math.cos(a1)).toFixed(2)} ${(R * Math.sin(a1)).toFixed(2)} Z" fill="${esc(p.color)}" stroke="#fff" stroke-width="2"/>`);
     const am = a0 + seg / 2;
-    const x = (0.62 * Math.cos(am)).toFixed(4);
-    const y = (0.62 * Math.sin(am)).toFixed(4);
-    // Text along the radius, never upside down.
-    let deg = ((am * 180) / Math.PI + 90 + 360) % 360;
-    if (deg > 90 && deg < 270) deg += 180;
-    const size = p.label.length > 10 ? 0.085 : 0.105;
-    return `<path d="${path}" fill="${esc(p.color)}" stroke="#fff" stroke-width=".02"/><text x="${x}" y="${y}" fill="#fff" font-size="${size}" font-weight="800" text-anchor="middle" dominant-baseline="middle" transform="rotate(${deg.toFixed(1)} ${x} ${y})">${esc(p.label)}</text>`;
+    // Across the slice. Before the spin every name reads upright on screen; once it spins, each turns to read
+    // upright when its slice is under the pointer, where the wheel stops with the prize.
+    const deg = ((am * 180) / Math.PI + 90 + 360) % 360;
+    const up = deg > 90 && deg < 270 ? deg - 180 : deg;
+    const left = (50 + 33 * Math.cos(am)).toFixed(2);
+    const top = (50 + 33 * Math.sin(am)).toFixed(2);
+    labels.push(`<span class="lbl${p.label.length > 10 ? " sm" : ""}" data-win="${deg.toFixed(1)}" style="left:${left}%;top:${top}%;transform:translate(-50%,-50%) rotate(${up.toFixed(1)}deg)">${esc(p.label)}</span>`);
   });
-  return `<svg id="wheel" viewBox="-1.02 -1.02 2.04 2.04" width="100%" height="100%" aria-hidden="true">${parts.join("")}</svg>`;
+  return `<div id="wheel"><svg viewBox="-102 -102 204 204" width="100%" height="100%" aria-hidden="true">${paths.join("")}</svg>${labels.join("")}</div>`;
 }
 
 export function wheelPage(o: {
@@ -35,7 +42,7 @@ export function wheelPage(o: {
   store: string;
   title: string;
   prizes: Prize[];
-  done: { index: number; label: string; code: string } | null;
+  done: { index: number; label: string; code: string; won: boolean } | null;
   shopUrl: string | null;
 }): string {
   const cfg = JSON.stringify({ token: o.token, n: o.prizes.length, done: o.done, shop: o.shopUrl }).replace(/</g, "\\u003c");
@@ -49,7 +56,10 @@ main{width:100%;max-width:420px;text-align:center}
 h1{font-size:1.5rem;margin:6px 0 14px}
 .wrap{position:relative;width:min(84vw,320px);aspect-ratio:1;margin:0 auto}
 .ptr{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-top:28px solid #17132b;z-index:2;filter:drop-shadow(0 2px 2px #0003)}
-#wheel{transition:transform 5s cubic-bezier(.12,.8,.12,1);filter:drop-shadow(0 8px 18px #3b1f6e33)}
+#wheel{position:absolute;inset:0;transition:transform 5s cubic-bezier(.12,.8,.12,1);filter:drop-shadow(0 8px 18px #3b1f6e33)}
+#wheel svg{display:block}
+.lbl{transition:transform .5s ease;position:absolute;color:#fff;font-weight:800;white-space:nowrap;font-size:calc(min(84vw,320px)*.052);line-height:1;pointer-events:none;text-shadow:0 1px 2px #0003}
+.lbl.sm{font-size:calc(min(84vw,320px)*.042)}
 .hub{position:absolute;inset:0;margin:auto;width:17%;aspect-ratio:1;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0003;display:grid;place-items:center;font-weight:800;font-size:.8rem;color:#7c3aed}
 .btn{display:block;width:100%;border:0;border-radius:16px;padding:15px;font-weight:800;font-size:1.1rem;color:#fff;background:linear-gradient(135deg,#7c3aed,#f97316);margin-top:18px;cursor:pointer;box-shadow:0 10px 22px #7c3aed44}
 .btn[disabled]{opacity:.6;cursor:wait}
@@ -61,11 +71,13 @@ h1{font-size:1.5rem;margin:6px 0 14px}
 .a{border-radius:12px;padding:10px 16px;font-weight:700;text-decoration:none;font-size:.95rem;border:0;cursor:pointer}
 .p{background:#7c3aed;color:#fff}.g{background:#fff;color:#7c3aed;border:1.5px solid #7c3aed}
 .err{color:#b91c1c;margin-top:10px}
+.snd{position:fixed;top:12px;left:12px;border:0;background:#fff9;border-radius:50%;width:40px;height:40px;font-size:1.1rem;cursor:pointer;box-shadow:0 2px 6px #0002}
 @media (prefers-color-scheme:dark){body{background:radial-gradient(circle at 50% 0,#3b2a0a 0,#17142a 45%,#0f0d18 80%);color:#f3f1fa}.store{color:#c4b5fd}#result{background:#17142a;border-color:#2b2740}.prize{color:#ddd6fe}.small{color:#b9b4cc}.ptr{border-top-color:#f3f1fa}.g{background:#17142a}}
 </style></head><body><main>
 <div class="store" dir="ltr">${esc(o.store)}</div>
 <h1>${esc(o.title)}</h1>
-<div class="wrap"><div class="ptr"></div>${wheelSvg(o.prizes)}<div class="hub">شيّك</div></div>
+<div class="wrap"><div class="ptr"></div>${wheelDisc(o.prizes)}<div class="hub">شيّك</div></div>
+<button class="snd" id="snd" type="button" aria-label="الصوت">🔊</button>
 <button class="btn" id="spin" type="button">🎡 لف الحين</button>
 <div class="small" id="note">لفة وحدة لكل شخص</div>
 <div class="err" id="err" role="alert"></div>
@@ -74,25 +86,40 @@ h1{font-size:1.5rem;margin:6px 0 14px}
 <script nonce="${o.nonce}">
 (function(){
 var cfg=${cfg};var w=document.getElementById("wheel"),b=document.getElementById("spin"),err=document.getElementById("err");
+// Sounds made in the page (Web Audio): a tick for each slot passing the pointer, and a short tune at the end.
+var ac=null,muted=false,sb=document.getElementById("snd");
+sb.onclick=function(){muted=!muted;sb.textContent=muted?"🔇":"🔊";};
+function audio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ac=null;}}if(ac&&ac.state==="suspended")ac.resume();return ac;}
+function tone(f,t0,d,type,vol){if(muted||!ac)return;var o=ac.createOscillator(),g=ac.createGain();o.type=type||"sine";o.frequency.value=f;g.gain.setValueAtTime(vol||.2,ac.currentTime+t0);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t0+d);o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+t0);o.stop(ac.currentTime+t0+d+.02);}
+function tick(){tone(1400,0,.04,"square",.06);}
+function winTune(){[523,659,784,1047].forEach(function(f,i){tone(f,i*.12,.25,"triangle",.22);});tone(1319,.5,.5,"triangle",.18);}
+function loseTune(){tone(392,0,.25,"sine",.18);tone(330,.22,.4,"sine",.16);}
+function angle(){var m=getComputedStyle(w).transform;if(!m||m==="none")return 0;if(m.indexOf("matrix(")!==0)return 0;var p=m.slice(7,m.indexOf(")")).split(",");return Math.atan2(+p[1],+p[0])*180/Math.PI;}
+function watchTicks(ms){var seg=360/cfg.n,last=null,acc=0,prev=angle(),end=Date.now()+ms;
+  (function f(){var a=angle(),d=a-prev;if(d<-180)d+=360;if(d>180)d-=360;acc+=d;prev=a;var k=Math.floor(acc/seg);if(last!==null&&k!==last)tick();last=k;if(Date.now()<end)requestAnimationFrame(f);})();}
+// Names upright on screen where the wheel stops (the turn is a whole number of rounds plus «rest»).
+function settleLabels(rest){var ls=w.querySelectorAll(".lbl");for(var i=0;i<ls.length;i++){var d=+ls[i].getAttribute("data-win"),s=((d+rest)%360+360)%360;if(s>90&&s<270)d-=180;ls[i].style.transform="translate(-50%,-50%) rotate("+d+"deg)";}}
 function show(r,animate){
-  var seg=360/cfg.n,center=(r.index+.5)*seg,target=360*6+(360-center);
-  if(animate){w.style.transform="rotate("+target+"deg)";}else{w.style.transition="none";w.style.transform="rotate("+(360-center)+"deg)";}
+  var seg=360/cfg.n,center=(r.index+.5)*seg,target=360*6+(360-center);settleLabels(360-center);
+  if(animate){w.style.transform="rotate("+target+"deg)";watchTicks(5000);}else{w.style.transition="none";w.style.transform="rotate("+(360-center)+"deg)";}
   setTimeout(function(){
     b.style.display="none";document.getElementById("note").style.display="none";
     var res=document.getElementById("result");res.style.display="block";
-    var won=!!r.code;document.getElementById("emoji").textContent=won?"🎉":"🍀";
-    document.getElementById("prize").textContent=won?("مبروك! ربحت: "+r.label):("حظ أوفر المرة الجاية 🌸");
+    var won=r.won!==undefined?!!r.won:!!r.code;document.getElementById("emoji").textContent=won?"🎉":"🍀";
+    if(animate){won?winTune():loseTune();}
+    document.getElementById("prize").textContent=won?("مبروك! ربحت "+r.label+" 🎁"):("حظ أوفر المرة الجاية 🌸");
     var box=document.getElementById("codebox"),act=document.getElementById("actions");box.textContent="";act.textContent="";
-    if(won){var c=document.createElement("div");c.className="code";c.textContent=r.code;box.appendChild(c);
+    if(won&&r.code){var c=document.createElement("div");c.className="code";c.textContent=r.code;box.appendChild(c);
       var cp=document.createElement("button");cp.className="a p";cp.type="button";cp.textContent="📋 انسخ الكود";
       cp.onclick=function(){(navigator.clipboard?navigator.clipboard.writeText(r.code):Promise.reject()).then(function(){cp.textContent="✅ تم النسخ";},function(){cp.textContent=r.code;});};act.appendChild(cp);
       var n=document.createElement("div");n.className="small";n.textContent=r.dm?"وصلك الكود كمان في الخاص ✅":"احفظ الكود — صوّر الشاشة أو انسخه 📸";box.appendChild(n);}
+    else if(won){var n2=document.createElement("div");n2.className="small";n2.textContent=r.dm?"وصلتك رسالة الجائزة في الخاص ✅":"📸 صوّر الشاشة وأرسلها لنا في الخاص عشان تستلم جائزتك";box.appendChild(n2);}
     if(cfg.shop){var s=document.createElement("a");s.className="a g";s.href=cfg.shop;s.rel="noopener";s.textContent="🛍️ تسوّق الحين";act.appendChild(s);}
   },animate?5200:0);
 }
 if(cfg.done){show(cfg.done,false);return;}
 b.onclick=function(){
-  b.disabled=true;err.textContent="";
+  audio();b.disabled=true;err.textContent="";
   fetch("/w/"+encodeURIComponent(cfg.token)+"/spin",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
    .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
    .then(function(x){if(!x.ok){throw new Error((x.j&&x.j.error&&x.j.error.message)||"تعذّر اللف");}show(x.j,true);})
