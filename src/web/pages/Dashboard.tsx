@@ -3,7 +3,7 @@ import { askConfirm } from "../components/Confirm";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { Link } from "../App";
-import { Alert, Badge, Card, PageHeader, Spinner, Stat, Toggle, toast, useAsync, fmtTime, currentTz } from "../components/ui";
+import { Alert, Badge, Card, InfoDot, PageHeader, Spinner, Toggle, toast, useAsync, fmtTime, currentTz } from "../components/ui";
 import { AccountAvatar, UserAvatar } from "../components/UserAvatar";
 import { UsageCard } from "../components/UsageCard";
 import { hasPerm, isStaff } from "../lib/me";
@@ -103,20 +103,26 @@ export function DashboardPage() {
       <EmailNudge />
       {!isStaff() && <GettingStarted connected={!!acc && acc.status === "active"} igName={acc?.username ?? null} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
 
-      {(!fresh || !!fbInfo?.page) && <ValueCard />}
-
-      {!fresh && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        {[
-          { label: "تفاعلات مستلمة", value: received, hint: "تعليقات وردود ومنشن ستوري", info: "كل تعليق أو رد على ستوري أو منشن في ستوري وصل للنظام خلال المدة المختارة، ومعها المكرر واللي ما طابق كلمات الأتمتة.", icon: "msg", accent: "violet", s: series?.comments, c: "#7c3aed" },
-          { label: "رسائل وصلت", value: sent, hint: "قبلتها Meta (≠ قُرئت)", info: "عدد الرسائل الخاصة اللي أرسلها النظام وقبلتها Meta. القبول يعني إنها انرسلت، مو بالضرورة إن الشخص قرأها.", icon: "send", accent: "pink", s: undefined, c: "#db2777" },
-          { label: "محتوى سُلِّم", value: delivered, hint: "وصل الرابط النهائي", info: "عدد الأشخاص اللي وصلتهم الرسالة الأخيرة فيها المحتوى أو الرابط، يعني أكملوا خطوات الأتمتة.", icon: "check", accent: "green", s: series?.delivered, c: "#10b981" },
-          { label: "متابعون جدد", value: newFollowers, hint: "تابعوا حسابك بعد تفاعلهم", info: "عدد الأشخاص اللي كانوا مو متابعين لحسابك وقت تفاعلهم، وتأكد النظام من Meta إنهم صاروا متابعين خلال المدة. اللي كانوا متابعين من قبل ما ينحسبون.", icon: "userplus", accent: "orange", s: undefined, c: "#f97316" },
-        ].map((k) => (
-          <div key={k.label} className="relative">
-            <Stat label={k.label} value={fmt(k.value)} hint={k.hint} info={k.info} icon={<Icon name={k.icon} size={19} />} accent={k.accent as any} />
-            <div className="pointer-events-none absolute bottom-4 left-4 hidden sm:block"><Sparkline values={spark(k.s)} color={k.c} /></div>
+      {(!fresh || !!fbInfo?.page) && <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+        <ValueCard />
+        {!fresh && <Card title={`📊 نشاط ${days === 1 ? "آخر 24 ساعة" : days === 7 ? "آخر 7 أيام" : `آخر ${days} يومًا`}`}>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { label: "📥 وصلتك تفاعلات", value: received, info: "كل تعليق أو رد على ستوري أو منشن في ستوري وصل للنظام خلال المدة المختارة، ومعها المكرر واللي ما طابق كلمات الأتمتة.", s: series?.comments, c: "#7c3aed" },
+              { label: "📤 رسائل أرسلناها", value: sent, info: "الرسائل الخاصة اللي أرسلها النظام وقبلتها Meta خلال المدة. القبول يعني إنها انرسلت، مو بالضرورة إن الشخص قرأها.", s: undefined, c: "#db2777" },
+              { label: "✅ وصلهم المحتوى", value: delivered, info: "الأشخاص اللي وصلتهم الرسالة الأخيرة فيها المحتوى أو الرابط، يعني أكملوا خطوات الأتمتة.", s: series?.delivered, c: "#10b981" },
+              { label: "➕ متابعون جدد", value: newFollowers, info: "الأشخاص اللي كانوا مو متابعين وقت تفاعلهم، وتأكد النظام من Meta إنهم صاروا متابعين خلال المدة.", s: undefined, c: "#f97316" },
+            ].map((k) => (
+              <div key={k.label} className="rounded-2xl border border-[var(--border)] p-3">
+                <div className="muted flex items-center gap-1 text-xs">{k.label}<InfoDot text={k.info} /></div>
+                <div className="flex items-end justify-between gap-2">
+                  <div className="font-display text-2xl font-extrabold tabular-nums">{fmt(k.value)}</div>
+                  {k.s && <div className="hidden sm:block"><Sparkline values={spark(k.s)} color={k.c} /></div>}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
+        </Card>}
       </div>}
 
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${fresh ? "" : "lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]"}`}>
@@ -368,16 +374,15 @@ function ValueCard() {
       toast("ما قدرنا ننسخ — انسخه يدويًا", "bad");
     }
   };
-  const tiles: Array<{ icon: string; label: string; value: string; hint?: string }> = [
-    { icon: "👥", label: "ردّينا على", value: `${n(data.people)} شخص` },
-    { icon: "💬", label: "ردود تلقائية", value: n(data.replies), hint: "رسائل خاصة وردود على التعليقات" },
+  const small = [
+    { icon: "💬", label: "ردود أرسلناها", value: n(data.replies) },
     { icon: "🔗", label: "ضغطوا الرابط", value: n(data.clicked) },
-    ...(data.store ? [{ icon: "🛍️", label: "طلبات من أتمتتك", value: `${n(data.store.orders)}`, hint: data.store.orders ? `بقيمة ${n(data.store.revenue)} ${cur}` : "بكود الخصم في الأتمتة" }] : []),
-    { icon: "⏱️", label: "وقت وفّرناه عليك", value: `≈ ${hours}`, hint: "تقدير: دقيقة لكل رد" },
+    data.store ? { icon: "🛍️", label: "طلبات من أتمتتك", value: n(data.store.orders), hint: data.store.orders ? `بقيمة ${n(data.store.revenue)} ${cur}` : undefined } : { icon: "⏱️", label: "وقت وفّرناه", value: `≈ ${hours}` },
   ];
   return (
     <Card
-      title={<span className="flex items-center gap-2">🎁 كم جابت لك شيّك</span>}
+      className="bg-gradient-to-b from-violet-500/[0.04] to-transparent"
+      title={<span className="flex items-center gap-2">🎁 حصاد {AR_MONTHS[data.month.m - 1]}</span>}
       action={
         <div className="flex items-center gap-2">
           <div className="seg" role="group" aria-label="الشهر">
@@ -388,20 +393,30 @@ function ValueCard() {
         </div>
       }
     >
-      <p className="font-display mb-4 text-lg font-extrabold leading-8 sm:text-xl">
-        في {month} ردّت شيّك على <span className="text-[var(--primary)]">{n(data.people)} شخص</span> بـ {n(data.replies)} رد تلقائي
-        {data.store && data.store.orders ? <>، وجابت لك <span className="text-emerald-600 dark:text-emerald-400">{n(data.store.orders)} طلب بقيمة {n(data.store.revenue)} {cur}</span></> : null}
-        ، ووفّرت عليك تقريبًا <span className="text-[var(--primary)]">{hours}</span>.
-      </p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {tiles.map((t) => (
+      <div className="mb-4 flex items-center gap-4">
+        <div className="relative grid size-28 shrink-0 place-items-center">
+          <svg viewBox="0 0 120 120" className="absolute inset-0" aria-hidden>
+            <defs><linearGradient id="vc-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7c3aed" /><stop offset="1" stopColor="#f97316" /></linearGradient></defs>
+            <circle cx="60" cy="60" r="52" fill="none" stroke="url(#vc-ring)" strokeWidth="9" />
+          </svg>
+          <div className="text-center"><div className="font-display text-2xl font-extrabold tabular-nums">{n(data.people)}</div><div className="muted text-[11px]">شخص</div></div>
+        </div>
+        <p className="font-display text-base font-extrabold leading-8 sm:text-lg">
+          في {month} ردّت شيّك على <span className="text-[var(--primary)]">{n(data.people)} شخص</span>
+          {data.store && data.store.orders ? <>، وجابت لك <span className="text-emerald-600 dark:text-emerald-400">{n(data.store.orders)} طلب</span></> : null}
+          <br />ووفّرت عليك تقريبًا <span className="text-[var(--primary)]">{hours}</span>
+        </p>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {small.map((t) => (
           <div key={t.label} className="surface-2 rounded-2xl p-3">
             <div className="muted text-xs">{t.icon} {t.label}</div>
             <div className="font-display mt-1 text-xl font-extrabold tabular-nums">{t.value}</div>
-            {t.hint && <div className="muted text-[11px]">{t.hint}</div>}
+            {"hint" in t && t.hint && <div className="muted text-[11px]">{t.hint}</div>}
           </div>
         ))}
       </div>
+      <p className="muted mt-2 text-[11px]">الوقت تقديري (دقيقة لكل رد) · الأرقام تجمع إنستقرام وفيسبوك وواتساب</p>
     </Card>
   );
 }
