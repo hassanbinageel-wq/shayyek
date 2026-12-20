@@ -2,7 +2,7 @@ import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, TEST_ENV, resetDb } from "./helpers";
 import { encryptSecret } from "../src/worker/lib/crypto";
-import { completeSignup, handleWaMessage, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
+import { completeSignup, createTemplate, handleWaMessage, listTemplates, manualConnect, templateVars, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -169,5 +169,69 @@ describe("Embedded Signup", () => {
     expect(page.headers.get("Content-Security-Policy")).toContain("https://connect.facebook.net");
     const bad = await call("/wa/signup/complete", {}, "POST", { state: "x".repeat(20), code: "c".repeat(20), waba_id: "1234", phone_number_id: "5678" });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("Manual connect and message templates", () => {
+  const meta = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input).split("/v26.0/")[1] ?? String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    sent.push({ url, body, method: init?.method ?? "GET" });
+    const auth = String((init?.headers as any)?.Authorization ?? "");
+    if (auth.includes("BAD")) return new Response(JSON.stringify({ error: { message: "Invalid OAuth access token" } }), { status: 401 });
+    if (url.includes("/phone_numbers")) return new Response(JSON.stringify({ data: [{ id: "141911789004565", display_phone_number: "+1 555-018-2064", verified_name: "Test Number" }] }));
+    if (url.includes("/message_templates?fields")) return new Response(JSON.stringify({ data: [{ id: "t1", name: "order_ready", status: "APPROVED", category: "UTILITY", language: "ar", components: [{ type: "BODY", text: "طلبك {{1}} جاهز" }], rejected_reason: "NONE" }] }));
+    if (url.endsWith("/message_templates")) return new Response(JSON.stringify({ id: "t2", status: "PENDING", category: "MARKETING" }));
+    return new Response(JSON.stringify({ success: true }));
+  }) as typeof fetch;
+  const env = () => ({ ...TEST_ENV, DB } as any);
+  const TOK = "EAAtest_token_0123456789abcdef";
+
+  it("checks the token against the WABA, subscribes the app, skips register, and stores the token encrypted", async () => {
+    const r = await manualConnect(env(), 1, { waba_id: "124536107417827", phone_number_id: "141911789004565", access_token: TOK }, meta);
+    expect(r).toMatchObject({ display_phone: "+1 555-018-2064", webhook_status: "subscribed" });
+    expect(sent.map((x) => `${x.method} ${x.url.split("?")[0]}`)).toEqual(["GET 124536107417827/phone_numbers", "POST 124536107417827/subscribed_apps"]);
+    const row = await DB.prepare("SELECT tenant_id, token_ciphertext FROM whatsapp_accounts WHERE phone_number_id = '141911789004565'").first<any>();
+    expect(row.tenant_id).toBe(1);
+    expect(row.token_ciphertext).not.toContain(TOK);
+    // a number outside the WABA, a refused token, or a number another customer holds are refused
+    await expect(manualConnect(env(), tA, { waba_id: "124536107417827", phone_number_id: "999999", access_token: TOK }, meta)).rejects.toMatchObject({ code: "number_not_in_waba" });
+    await expect(manualConnect(env(), tA, { waba_id: "1245", phone_number_id: "777777", access_token: "BAD_token_xxxxxxxxxxxxxx" }, meta)).rejects.toMatchObject({ code: "token" });
+    await expect(manualConnect(env(), tA, { waba_id: "124536107417827", phone_number_id: "141911789004565", access_token: TOK }, meta)).rejects.toMatchObject({ code: "owned_by_other_customer" });
+  });
+
+  it("manual connect is for the owner only", async () => {
+    const body = { waba_id: "124536107417827", phone_number_id: "141911789004565", access_token: TOK };
+    expect((await call("/api/whatsapp/manual", A, "POST", body)).status).toBe(403);
+    expect((await call("/api/whatsapp/manual", OWNER, "POST", { ...body, access_token: "short" })).status).toBe(422);
+  });
+
+  it("templates use the customer's own WABA and need an example per variable", async () => {
+    await connect(tA, "PA");
+    const list = await listTemplates(env(), tA, meta);
+    expect(sent[0].url.startsWith("WPA/message_templates")).toBe(true);
+    expect(list[0]).toMatchObject({ name: "order_ready", status: "APPROVED", body: "طلبك {{1}} جاهز", rejected_reason: null });
+    // B has no number: nothing reaches Meta, and A's WABA is never used for B
+    sent = [];
+    await expect(listTemplates(env(), tB, meta)).rejects.toMatchObject({ code: "not_connected" });
+    expect(sent).toEqual([]);
+
+    expect(templateVars("مرحبا {{1}} طلبك {{2}} و {{1}}")).toEqual([1, 2]);
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{2}}" }, meta)).rejects.toMatchObject({ code: "vars" });
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{1}}" }, meta)).rejects.toMatchObject({ code: "examples" });
+    sent = [];
+    const r = await createTemplate(env(), tA, { name: "spring_offer", category: "MARKETING", language: "ar", header: "عرض الربيع", body: "هلا {{1}}، خصم 20٪ لك", footer: "شيّك", examples: ["أحمد"] }, meta);
+    expect(r).toEqual({ id: "t2", status: "PENDING" });
+    expect(sent[0]).toMatchObject({ method: "POST", url: "WPA/message_templates" });
+    expect(sent[0].body).toEqual({
+      name: "spring_offer", category: "MARKETING", language: "ar",
+      components: [{ type: "HEADER", format: "TEXT", text: "عرض الربيع" }, { type: "BODY", text: "هلا {{1}}، خصم 20٪ لك", example: { body_text: [["أحمد"]] } }, { type: "FOOTER", text: "شيّك" }],
+    });
+  });
+
+  it("template routes are closed to a customer WhatsApp isn't opened for", async () => {
+    expect((await call("/api/whatsapp/templates", B)).status).toBe(403);
+    expect((await call("/api/whatsapp/templates", B, "POST", { name: "a", category: "UTILITY", body: "x" })).status).toBe(403);
+    expect((await call("/api/whatsapp/templates/send", B, "POST", { name: "a", language: "ar", to: "966500000000" })).status).toBe(403);
   });
 });

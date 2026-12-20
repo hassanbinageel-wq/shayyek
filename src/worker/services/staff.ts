@@ -22,6 +22,7 @@ const RULES: Rule[] = [
   { re: /^\/fb-inbox\/\d+(\/(label|send))?$/, perms: ["inbox"] },
   { re: /^\/wa-inbox\/\d+(\/(label|send))?$/, perms: ["inbox"] },
   { re: /^\/whatsapp\/(rules(\/\d+(\/status)?)?|simulate)$/, perms: ["campaigns"] },
+  { re: /^\/whatsapp\/templates(\/send|\/[a-z0-9_]+)?$/, perms: ["campaigns"] },
   { re: /^\/facebook\/compose(\/\d+(\/(image|send))?)?$/, perms: ["schedule"] },
   { re: /^\/facebook\/(analytics|insights)$/, perms: ["analytics"], read: true },
   { re: /^\/facebook\/draws$/, perms: ["draws"] },

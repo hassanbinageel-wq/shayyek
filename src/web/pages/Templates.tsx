@@ -3,6 +3,8 @@ import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { TEMPLATE_VARIABLES } from "../../shared/template";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, toast, useAsync } from "../components/ui";
+import { hasPlatform } from "../lib/me";
+import { TemplateTabs } from "./WaTemplates";
 
 const KINDS: Record<string, string> = {
   public: "رد عام",
@@ -17,6 +19,7 @@ const KINDS: Record<string, string> = {
 export function TemplatesPage() {
   const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/templates"), []);
   const [edit, setEdit] = useState<any | null>(null);
+  const wa = useAsync(() => (hasPlatform("whatsapp") ? api<any>("/api/whatsapp").catch(() => null) : Promise.resolve(null)), []);
 
   const save = async () => {
     try {
@@ -34,6 +37,7 @@ export function TemplatesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="القوالب" subtitle="نصوص جاهزة تُدرج في الأتمتة. تُرسل كنص عادي فقط." actions={<button className="btn btn-primary" onClick={() => setEdit({ kind: "public", name: "", body: "" })}>+ قالب</button>} />
+      <TemplateTabs active="texts" showWa={!!wa.data?.account} />
       <Alert tone="info">المتغيرات: {Object.entries(TEMPLATE_VARIABLES).map(([k, v]) => `{{${k}}} (${v})`).join(" · ")} — مع نص بديل: {"{{username|يا غالي}}"}</Alert>
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

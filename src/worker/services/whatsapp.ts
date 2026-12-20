@@ -134,6 +134,127 @@ export async function completeSignup(
   return { phone_number_id: input.phone_number_id, display_phone: num.display_phone_number ?? null, verified_name: num.verified_name ?? null, webhook_status: webhook };
 }
 
+/**
+ * Owner only: connect a number by hand with a token from Meta (App dashboard > WhatsApp > API Setup, or a system user
+ * token). Used for Meta's test number while Embedded Signup waits on app review. The token is checked against the
+ * number and the WABA, the app is subscribed to the WABA's webhooks, and the number is not registered again.
+ */
+export async function manualConnect(
+  env: Env,
+  tenantId: number,
+  input: { waba_id: string; phone_number_id: string; access_token: string },
+  f: Fetch = (i, init) => fetch(i, init),
+): Promise<{ phone_number_id: string; display_phone: string | null; verified_name: string | null; webhook_status: string }> {
+  const db = env.DB;
+  const other = await first<{ tenant_id: number }>(db, "SELECT tenant_id FROM whatsapp_accounts WHERE phone_number_id = ? AND status = 'active'", input.phone_number_id);
+  if (other && other.tenant_id !== tenantId) throw new WaConnectError("owned_by_other_customer", "هذا الرقم مربوط بحساب عميل آخر");
+  const mine = await first(db, "SELECT 1 FROM whatsapp_accounts WHERE tenant_id = ? AND status = 'active' AND phone_number_id != ?", tenantId, input.phone_number_id);
+  if (mine) throw new WaConnectError("locked", "مربوط رقم واتساب ثاني — افصله أول");
+  const base = graph(env);
+  const auth = { Authorization: `Bearer ${input.access_token}` };
+  let nums: any;
+  try {
+    nums = await getJson(f, `${base}/${encodeURIComponent(input.waba_id)}/phone_numbers?fields=id,display_phone_number,verified_name`, { headers: auth });
+  } catch (e) {
+    throw new WaConnectError("token", `Meta رفضت الرمز أو رقم الحساب: ${String((e as Error).message).slice(0, 120)}`);
+  }
+  const num = (Array.isArray(nums?.data) ? nums.data : []).find((n: any) => String(n?.id) === input.phone_number_id);
+  if (!num) throw new WaConnectError("number_not_in_waba", "معرّف الرقم مو تابع لحساب واتساب هذا");
+  let webhook = "subscribed";
+  try {
+    await getJson(f, `${base}/${encodeURIComponent(input.waba_id)}/subscribed_apps`, { method: "POST", headers: auth });
+  } catch {
+    webhook = "failed";
+  }
+  const sealed = await encryptSecret(input.access_token, env.TOKEN_ENC_KEY, tokenAad(input.phone_number_id));
+  const now = Date.now();
+  const display = num.display_phone_number ? String(num.display_phone_number) : null;
+  const name = num.verified_name ? String(num.verified_name) : null;
+  await run(
+    db,
+    `INSERT INTO whatsapp_accounts (tenant_id, waba_id, phone_number_id, business_id, display_phone, verified_name, token_ciphertext, token_iv, status, webhook_status, coexistence, connected_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 'active', ?, 0, ?, ?)
+     ON CONFLICT(phone_number_id) DO UPDATE SET tenant_id = excluded.tenant_id, waba_id = excluded.waba_id, display_phone = excluded.display_phone,
+       verified_name = excluded.verified_name, token_ciphertext = excluded.token_ciphertext, token_iv = excluded.token_iv, status = 'active', webhook_status = excluded.webhook_status,
+       connected_at = COALESCE(whatsapp_accounts.connected_at, excluded.connected_at), updated_at = excluded.updated_at`,
+    tenantId, input.waba_id, input.phone_number_id, display, name, sealed.ciphertext, sealed.iv, webhook, now, now,
+  );
+  return { phone_number_id: input.phone_number_id, display_phone: display, verified_name: name, webhook_status: webhook };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Message templates (business-initiated messages need an approved template)
+// ---------------------------------------------------------------------------------------------------------------
+
+export type WaTemplate = { id: string; name: string; status: string; category: string; language: string; body: string; header: string | null; footer: string | null; rejected_reason: string | null };
+export type WaTemplateInput = { name: string; category: "MARKETING" | "UTILITY"; language: string; header?: string | null; body: string; footer?: string | null; examples?: string[] };
+
+/** {{1}}, {{2}} … in the body, in order. Meta needs them numbered from 1 without gaps, with one example each. */
+export function templateVars(body: string): number[] {
+  return [...new Set([...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
+}
+
+async function waTemplateAuth(env: Env, tenantId: number): Promise<{ waba: string; auth: Record<string, string> }> {
+  const a = await tenantWhatsapp(env.DB, tenantId);
+  if (!a) throw new WaConnectError("not_connected", "اربط رقم واتساب أول");
+  const token = await waToken(env, a.phone_number_id);
+  if (!token) throw new WaConnectError("reconnect", "أعد ربط واتساب");
+  return { waba: a.waba_id, auth: { Authorization: `Bearer ${token}` } };
+}
+
+export async function listTemplates(env: Env, tenantId: number, f: Fetch = (i, init) => fetch(i, init)): Promise<WaTemplate[]> {
+  const { waba, auth } = await waTemplateAuth(env, tenantId);
+  const j = await getJson(f, `${graph(env)}/${encodeURIComponent(waba)}/message_templates?fields=id,name,status,category,language,components,rejected_reason&limit=100`, { headers: auth });
+  return (Array.isArray(j?.data) ? j.data : []).map((t: any) => {
+    const comp = (type: string) => (Array.isArray(t.components) ? t.components : []).find((x: any) => x?.type === type);
+    const header = comp("HEADER");
+    return {
+      id: String(t.id ?? ""),
+      name: String(t.name ?? ""),
+      status: String(t.status ?? ""),
+      category: String(t.category ?? ""),
+      language: String(t.language ?? ""),
+      body: String(comp("BODY")?.text ?? ""),
+      header: header?.format === "TEXT" && header.text ? String(header.text) : null,
+      footer: comp("FOOTER")?.text ? String(comp("FOOTER").text) : null,
+      rejected_reason: t.rejected_reason && t.rejected_reason !== "NONE" ? String(t.rejected_reason) : null,
+    };
+  });
+}
+
+export async function createTemplate(env: Env, tenantId: number, t: WaTemplateInput, f: Fetch = (i, init) => fetch(i, init)): Promise<{ id: string; status: string }> {
+  const vars = templateVars(t.body);
+  if (vars.some((v, i) => v !== i + 1)) throw new WaConnectError("vars", "المتغيرات لازم تكون {{1}} ثم {{2}} بالترتيب");
+  const examples = (t.examples ?? []).map((x) => x.trim()).filter(Boolean);
+  if (examples.length < vars.length) throw new WaConnectError("examples", "اكتب مثال لكل متغير");
+  const body: Record<string, unknown> = { type: "BODY", text: t.body };
+  if (vars.length) body.example = { body_text: [examples.slice(0, vars.length)] };
+  const components: Record<string, unknown>[] = [];
+  if (t.header) components.push({ type: "HEADER", format: "TEXT", text: t.header });
+  components.push(body);
+  if (t.footer) components.push({ type: "FOOTER", text: t.footer });
+  const { waba, auth } = await waTemplateAuth(env, tenantId);
+  try {
+    const j = await getJson(f, `${graph(env)}/${encodeURIComponent(waba)}/message_templates`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: t.name, category: t.category, language: t.language, components }),
+    });
+    return { id: String(j.id ?? ""), status: String(j.status ?? "PENDING") };
+  } catch (e) {
+    throw new WaConnectError("meta", `رفضت Meta القالب: ${String((e as Error).message).slice(0, 160)}`);
+  }
+}
+
+export async function deleteTemplate(env: Env, tenantId: number, name: string, f: Fetch = (i, init) => fetch(i, init)): Promise<void> {
+  const { waba, auth } = await waTemplateAuth(env, tenantId);
+  try {
+    await getJson(f, `${graph(env)}/${encodeURIComponent(waba)}/message_templates?name=${encodeURIComponent(name)}`, { method: "DELETE", headers: auth });
+  } catch (e) {
+    throw new WaConnectError("meta", `تعذّر الحذف: ${String((e as Error).message).slice(0, 160)}`);
+  }
+}
+
 export async function disconnectWhatsapp(env: Env, tenantId: number, f: Fetch = (i, init) => fetch(i, init)): Promise<boolean> {
   const a = await tenantWhatsapp(env.DB, tenantId);
   if (!a) return false;

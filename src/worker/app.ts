@@ -2,7 +2,7 @@ import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
 import { fbDrawPost, fbDrawsHolder, fetchFbBatch } from "./services/fbdraws";
 import { deleteFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
-import { completeSignup, disconnectWhatsapp, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
+import { completeSignup, createTemplate as createWaTemplate, deleteTemplate as deleteWaTemplate, disconnectWhatsapp, listTemplates as listWaTemplates, manualConnect as waManualConnect, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
@@ -112,7 +112,7 @@ import { parseFaqText } from "../shared/support";
 import { emptyMenu, extrasProblem, findNode, keywordsProblem, menuParts, menuProblem, parseMenuRoot, type DmMenu, type MenuNode } from "../shared/menu";
 import { syncMenuProfile } from "./services/menuProfile";
 import { ATTACH, attachKey, attachLimit, attachTooBig, cleanFileName, CATEGORIES, DEFAULT_RESPONSE_TIME, cardFontKey, deleteTenantCardFonts, deleteTenantSupportFiles, notifyState, ownMessage, setState, stateAfterCustomer, STATES, supportCenter, ticketNo, type Incident } from "./services/support";
-import { CYCLE_MS, usageCycle, codeHash, deleteTenantData, drawsThisMonth, extendPlan, getEntitlement, listPlans, monthlyMessages, newCode, parseLimits, PERIOD_DAYS, redeemCode, RedeemError } from "./services/plans";
+import { CYCLE_MS, countMessage, usageCycle, codeHash, deleteTenantData, drawsThisMonth, extendPlan, getEntitlement, listPlans, monthlyMessages, newCode, parseLimits, PERIOD_DAYS, redeemCode, RedeemError } from "./services/plans";
 import { cardEnabled, cardPriceHalalas, createInvoice, isTestKey, payablePlan, PayError, startCardPayment, syncInvoice } from "./services/moyasar";
 import { planChangeBlock, quoteUpgrade } from "./services/upgrades";
 import { allPacks, applyTopup, startTopup, topupHistory, topupSettings, topupState } from "./services/topups";
@@ -3306,6 +3306,85 @@ export function createApp() {
     const ok = await disconnectWhatsapp(c.env, T(c));
     if (ok) await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.disconnected");
     return c.json({ ok });
+  });
+  // Owner only: connect Meta's test number (or any number) by hand with a token, while Embedded Signup waits on review.
+  api.post("/whatsapp/manual", async (c) => {
+    const s = c.get("session");
+    if (!s.is_owner || s.role === "staff") return apiError(c, 403, "forbidden", "للمالك فقط");
+    const p = await parseBody(c, z.object({ waba_id: z.string().trim().regex(/^\d{5,30}$/, "أرقام فقط"), phone_number_id: z.string().trim().regex(/^\d{5,30}$/, "أرقام فقط"), access_token: z.string().trim().min(20).max(1000).regex(/^[A-Za-z0-9_\-.|]+$/, "الرمز غير صحيح") }));
+    if (!p.ok) return p.res;
+    try {
+      const r = await waManualConnect(c.env, T(c), p.data);
+      await audit(c.env.DB, T(c), s.username, "whatsapp.connected_manual", r.phone_number_id);
+      return c.json({ ok: true, ...r });
+    } catch (e) {
+      if (e instanceof WaConnectError) return apiError(c, 409, e.code, e.message);
+      throw e;
+    }
+  });
+  const waTplError = (c: C, e: unknown) => {
+    if (e instanceof WaConnectError) return apiError(c, e.code === "not_connected" || e.code === "reconnect" ? 409 : 422, e.code, e.message);
+    throw e;
+  };
+  api.get("/whatsapp/templates", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    try {
+      return c.json({ templates: await listWaTemplates(c.env, T(c)) });
+    } catch (e) {
+      if (e instanceof WaConnectError) return waTplError(c, e);
+      return apiError(c, 422, "meta", `تعذّر جلب القوالب: ${sanitize(String((e as Error).message)).slice(0, 160)}`);
+    }
+  });
+  api.post("/whatsapp/templates", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({
+      name: z.string().trim().regex(/^[a-z0-9_]{1,512}$/, "الاسم بالإنجليزي الصغير وأرقام و _ فقط"),
+      category: z.enum(["MARKETING", "UTILITY"]),
+      language: z.enum(["ar", "en", "en_US"]).default("ar"),
+      header: z.string().trim().max(60).nullable().optional(),
+      body: z.string().trim().min(1).max(1024),
+      footer: z.string().trim().max(60).nullable().optional(),
+      examples: z.array(z.string().trim().max(200)).max(10).optional(),
+    }));
+    if (!p.ok) return p.res;
+    try {
+      const r = await createWaTemplate(c.env, T(c), p.data);
+      await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.template_created", p.data.name);
+      return c.json({ ok: true, ...r });
+    } catch (e) {
+      return waTplError(c, e);
+    }
+  });
+  api.post("/whatsapp/templates/send", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const p = await parseBody(c, z.object({ name: z.string().trim().regex(/^[a-z0-9_]{1,512}$/), language: z.string().trim().regex(/^[a-z]{2}(_[A-Z]{2})?$/), to: z.string().trim().regex(/^\+?\d{8,15}$/, "رقم جوال دولي مثل 9665xxxxxxxx"), params: z.array(z.string().trim().min(1).max(200)).max(10).default([]) }));
+    if (!p.ok) return p.res;
+    const a = await tenantWhatsapp(c.env.DB, T(c));
+    const token = a && (await waToken(c.env, a.phone_number_id));
+    if (!a || !token) return apiError(c, 409, "not_connected", "اربط رقم واتساب أول");
+    const template: Record<string, unknown> = { name: p.data.name, language: { code: p.data.language } };
+    if (p.data.params.length) template.components = [{ type: "body", parameters: p.data.params.map((t) => ({ type: "text", text: t })) }];
+    const r = await sendWhatsapp(c.env, a.phone_number_id, `wa:${p.data.to.replace(/^\+/, "")}`, { type: "template", template }, token, (i, init) => fetch(i, init));
+    if (!r.ok) return apiError(c, 422, "meta", `رفضت Meta الإرسال: ${sanitize(r.error).slice(0, 160)}`);
+    await countMessage(c.env.DB, T(c));
+    await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.template_sent", p.data.name);
+    return c.json({ ok: true, mid: r.mid });
+  });
+  api.delete("/whatsapp/templates/:name", async (c) => {
+    const blocked = await waGate(c);
+    if (blocked) return blocked;
+    const name = c.req.param("name");
+    if (!/^[a-z0-9_]{1,512}$/.test(name)) return apiError(c, 400, "bad_name", "اسم غير صحيح");
+    try {
+      await deleteWaTemplate(c.env, T(c), name);
+      await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.template_deleted", name);
+      return c.json({ ok: true });
+    } catch (e) {
+      return waTplError(c, e);
+    }
   });
   const waRuleSchema = z
     .object({

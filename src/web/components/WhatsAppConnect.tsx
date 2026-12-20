@@ -9,6 +9,7 @@ import { Alert, fmtTime, toast, useAsync } from "./ui";
 export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
   const { data, reload } = useAsync(() => api<any>("/api/whatsapp"), []);
   const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState<{ waba_id: string; phone_number_id: string; access_token: string } | null>(null);
   if (!data) return null;
   // Hidden from customers until the owner opens it for them.
   if (!isOwner && (!data.open || !data.configured)) return null;
@@ -30,6 +31,37 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
       await openOAuth(r.url);
     });
   const ok = a?.webhook_status === "subscribed";
+  const manualForm = isOwner && !a ? (
+    manual ? (
+      <div className="mt-3 space-y-2 rounded-xl border border-dashed border-[var(--border)] p-3">
+        <div className="text-sm font-semibold">ربط يدوي (للمالك)</div>
+        <p className="muted text-[11px] leading-relaxed">من Meta: التطبيق ← WhatsApp ← API Setup. انسخ «WhatsApp Business Account ID» و«Phone number ID» ورمز الوصول. يُحفظ الرمز مشفّرًا.</p>
+        <input className="input" dir="ltr" inputMode="numeric" placeholder="WhatsApp Business Account ID" value={manual.waba_id} onChange={(e) => setManual({ ...manual, waba_id: e.target.value.replace(/\D/g, "") })} />
+        <input className="input" dir="ltr" inputMode="numeric" placeholder="Phone number ID" value={manual.phone_number_id} onChange={(e) => setManual({ ...manual, phone_number_id: e.target.value.replace(/\D/g, "") })} />
+        <input className="input" dir="ltr" type="password" autoComplete="off" placeholder="Access token" value={manual.access_token} onChange={(e) => setManual({ ...manual, access_token: e.target.value.trim() })} />
+        <div className="flex gap-2">
+          <button
+            className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#25D366] !bg-none"
+            disabled={busy || manual.waba_id.length < 5 || manual.phone_number_id.length < 5 || manual.access_token.length < 20}
+            onClick={() =>
+              run(async () => {
+                const r = await api<any>("/api/whatsapp/manual", { body: manual });
+                toast(r.webhook_status === "subscribed" ? "تم الربط ✓" : "تم الربط — لكن الاشتراك في الرسائل ما نجح", r.webhook_status === "subscribed" ? "good" : "bad");
+                setManual(null);
+                reload();
+              })
+            }
+          >
+            اربط
+          </button>
+          <button className="btn btn-ghost min-h-10 text-sm" disabled={busy} onClick={() => setManual(null)}>إلغاء</button>
+        </div>
+      </div>
+    ) : (
+      <button className="muted mt-2 w-full text-center text-xs underline" onClick={() => setManual({ waba_id: "", phone_number_id: "", access_token: "" })}>ربط يدوي برمز من Meta (للمالك)</button>
+    )
+  ) : null;
+
   return (
     <section className={`rounded-2xl border p-4 ${a ? (ok ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]"}`} aria-label="واتساب">
       <header className="flex items-center gap-3">
@@ -60,7 +92,10 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
               <div className="muted truncate text-[11px]"><span dir="ltr">{a.display_phone ?? ""}</span> · {ok ? "استقبال الرسائل مفعّل ✓" : "الاستقبال غير مفعّل — أعد الربط"} · آخر حدث {fmtTime(a.last_webhook_at)}</div>
             </div>
           </div>
-          <a className="btn btn-ghost w-full min-h-10 text-sm" href="#/campaigns">إعداد الردود التلقائية على واتساب ←</a>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <a className="btn btn-ghost min-h-10 text-sm" href="#/campaigns">الردود التلقائية ←</a>
+            <a className="btn btn-ghost min-h-10 text-sm" href="#/templates/whatsapp">قوالب الرسائل ←</a>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-ghost min-h-10 text-sm" disabled={busy} onClick={connect}>إعادة الربط</button>
             <button
@@ -86,6 +121,7 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
           <button className="btn btn-primary w-full !bg-[#25D366] !bg-none" disabled={busy} onClick={connect}>ربط واتساب</button>
         </div>
       )}
+      {manualForm}
     </section>
   );
 }
