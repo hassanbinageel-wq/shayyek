@@ -1,0 +1,24 @@
+/** WhatsApp message templates: Meta's text rules, and ready templates to start from. Shared by the app and the server. */
+
+/** Meta's rules for a template's text, checked before sending so the account holder sees the reason in Arabic. */
+export function templateProblem(t: { header?: string | null; body: string; footer?: string | null }): string | null {
+  const emoji = /\p{Extended_Pictographic}/u;
+  if (t.header && (emoji.test(t.header) || /[\n*_~]/.test(t.header))) return "العنوان بدون إيموجي أو أسطر أو تنسيق (Meta ما تقبلها في العنوان)";
+  if (t.header && /\{\{/.test(t.header)) return "العنوان بدون متغيرات";
+  if (/^\s*\{\{\s*\d+\s*\}\}/.test(t.body) || /\{\{\s*\d+\s*\}\}\s*$/.test(t.body)) return "لا تبدأ النص أو تنهيه بمتغير مثل {{1}} — حط كلام قبله وبعده";
+  if (/\n\s*\n\s*\n/.test(t.body)) return "لا تترك أكثر من سطر فاضي واحد في النص";
+  if (t.footer && /\{\{/.test(t.footer)) return "التذييل بدون متغيرات";
+  return null;
+}
+
+
+export type WaStarter = { key: string; title: string; name: string; category: "UTILITY" | "MARKETING"; header: string; body: string; footer: string; examples: string[] };
+
+/** Ready templates the account holder starts from and edits (names must be unique in their WhatsApp account). */
+export const WA_STARTERS: WaStarter[] = [
+  { key: "ready", title: "📦 طلبك جاهز", name: "order_ready", category: "UTILITY", header: "تحديث طلبك", body: "هلا {{1}} 👋\nطلبك رقم {{2}} جاهز وبيوصلك قريب. شكرًا لثقتك فينا 🌸", footer: "", examples: ["أحمد", "12345678"] },
+  { key: "shipped", title: "🚚 تم الشحن", name: "order_shipped", category: "UTILITY", header: "تم شحن طلبك", body: "هلا {{1}}، طلبك رقم {{2}} طلع مع شركة الشحن 🚚\nرقم التتبع: {{3}} — تقدر تتابع الشحنة من موقع الشركة.", footer: "", examples: ["أحمد", "12345678", "SA123456789"] },
+  { key: "delivered", title: "✅ وصل طلبك", name: "order_delivered", category: "UTILITY", header: "وصل طلبك", body: "هلا {{1}}، تم توصيل طلبك رقم {{2}} ✅\nإذا عندك أي ملاحظة على الطلب رد علينا هنا ونخدمك.", footer: "", examples: ["أحمد", "12345678"] },
+  { key: "offer", title: "🎁 عرض بكود خصم", name: "weekend_offer", category: "MARKETING", header: "عرض خاص لك", body: "هلا {{1}} 🎁\nعندنا لك خصم {{2}} على كل المنتجات بالكود {{3}} — العرض لفترة محدودة.", footer: "للإلغاء رد بكلمة إيقاف", examples: ["أحمد", "20%", "SAVE20"] },
+  { key: "stock", title: "🔔 رجع متوفر", name: "back_in_stock", category: "MARKETING", header: "رجع متوفر", body: "هلا {{1}} 🔔\nالمنتج اللي كنت تنتظره «{{2}}» رجع متوفر — الكمية محدودة، الحق عليه.", footer: "للإلغاء رد بكلمة إيقاف", examples: ["أحمد", "فنجان القهوة"] },
+];

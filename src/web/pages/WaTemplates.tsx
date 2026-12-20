@@ -4,6 +4,7 @@ import { Link } from "../App";
 import { WhatsAppLogo } from "../components/BrandLogos";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, toast, useAsync } from "../components/ui";
+import { templateProblem, WA_STARTERS } from "../../shared/watemplate";
 
 export function TemplateTabs({ active, showWa }: { active: "texts" | "whatsapp"; showWa: boolean }) {
   if (!showWa) return null;
@@ -41,6 +42,36 @@ function Bubble({ header, body, footer }: { header?: string | null; body: string
   );
 }
 
+/** What a template is for, next to the automations (people mix the two up). */
+function DiffBox() {
+  const rows: Array<[string, string, string]> = [
+    ["مين يبدأ؟", "العميل يراسلك أول وشيّك يرد", "أنت تبدأ المحادثة"],
+    ["متى؟", "خلال 24 ساعة من آخر رسالة له", "أي وقت"],
+    ["موافقة Meta؟", "لا — تكتب اللي تبغاه", "نعم — كل قالب يتراجع"],
+    ["مثال", "«كم السعر؟» ← رد بالسعر", "«طلبك جاهز 📦»"],
+  ];
+  return (
+    <Card title="🤔 الأتمتة ولا القالب؟">
+      <div className="overflow-hidden rounded-xl border border-[var(--border)] text-xs">
+        <div className="surface-2 grid grid-cols-[72px_1fr_1fr] font-bold">
+          <div className="p-2" />
+          <div className="p-2">الأتمتة</div>
+          <div className="p-2">القالب</div>
+        </div>
+        {rows.map(([k, a, b]) => (
+          <div key={k} className="grid grid-cols-[72px_1fr_1fr] border-t border-[var(--border)]">
+            <div className="muted p-2 font-semibold">{k}</div>
+            <div className="p-2">{a}</div>
+            <div className="p-2">{b}</div>
+          </div>
+        ))}
+      </div>
+      <p className="muted mt-3 text-xs leading-relaxed">باختصار: الأتمتة ترد على اللي يكلمك، والقالب لما تبغى أنت تكلم العميل أول — واتساب ما يسمح تبدأ رسالة إلا بقالب معتمد.</p>
+      <Link to="/campaigns" className="btn btn-ghost mt-3 w-full min-h-9 text-sm">الردود التلقائية ←</Link>
+    </Card>
+  );
+}
+
 /** WhatsApp message templates on the customer's own WhatsApp Business account: list, create, test send, delete. */
 export function WaTemplatesPage() {
   const wa = useAsync(() => api<any>("/api/whatsapp"), []);
@@ -75,6 +106,8 @@ export function WaTemplatesPage() {
     <div className="space-y-4">
       {header}
       <TemplateTabs active="whatsapp" showWa />
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="min-w-0">
       {!connected ? (
         <Alert tone="warn">اربط رقم واتساب أول من <Link to="/connection" className="font-semibold underline">الربط</Link>.</Alert>
       ) : list.loading && !list.data ? (
@@ -84,7 +117,7 @@ export function WaTemplatesPage() {
       ) : !list.data?.templates.length ? (
         <Card><p className="muted py-6 text-center text-sm">ما عندك قوالب بعد. اضغط «+ قالب جديد».</p></Card>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {list.data.templates.map((t) => {
             const [label, cls] = STATUS[t.status] ?? [t.status, "surface-2 muted"];
             return (
@@ -116,10 +149,21 @@ export function WaTemplatesPage() {
           })}
         </div>
       )}
+      </div>
+      <DiffBox />
+      </div>
 
       <Modal open={!!edit} onClose={() => setEdit(null)} title="قالب واتساب جديد">
         {edit && (
           <div className="space-y-3">
+            <div>
+              <div className="mb-1.5 text-sm font-semibold">ابدأ من قالب جاهز <span className="muted text-xs font-normal">— وعدّل عليه براحتك</span></div>
+              <div className="flex flex-wrap gap-1.5">
+                {WA_STARTERS.map((t) => (
+                  <button key={t.key} type="button" className="chip surface-2 hover:bg-violet-100 dark:hover:bg-violet-900/40" onClick={() => setEdit({ name: t.name, category: t.category, header: t.header, body: t.body, footer: t.footer, examples: [...t.examples] })}>{t.title}</button>
+                ))}
+              </div>
+            </div>
             <Field label="اسم القالب" hint="بالإنجليزي الصغير وأرقام و _ — مثل order_ready" error={edit.name && !nameOk ? "حروف إنجليزية صغيرة وأرقام و _ فقط" : undefined}>
               <input className="input font-mono" dir="ltr" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/\s+/g, "_") })} placeholder="order_ready" />
             </Field>
@@ -132,7 +176,7 @@ export function WaTemplatesPage() {
                 ))}
               </div>
             </Field>
-            <Field label="العنوان (اختياري)"><input className="input" maxLength={60} value={edit.header} onChange={(e) => setEdit({ ...edit, header: e.target.value })} /></Field>
+            <Field label="العنوان (اختياري)" hint="بدون إيموجي — Meta ما تقبلها في العنوان"><input className="input" maxLength={60} value={edit.header} onChange={(e) => setEdit({ ...edit, header: e.target.value })} /></Field>
             <Field label="نص الرسالة" hint="للمتغيرات اكتب {{1}} ثم {{2}} — مثل: هلا {{1}}، طلبك جاهز">
               <textarea className="input min-h-28" maxLength={1024} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
             </Field>
@@ -146,9 +190,10 @@ export function WaTemplatesPage() {
               <div className="muted mb-2 text-xs">المعاينة</div>
               <div className="max-w-[85%]"><Bubble header={edit.header} body={fill(edit.body, edit.examples)} footer={edit.footer} /></div>
             </div>
+            {edit.body.trim() && templateProblem(edit) && <Alert tone="warn">{templateProblem(edit)}</Alert>}
             <button
               className="btn btn-primary w-full"
-              disabled={busy || !nameOk || !edit.body.trim()}
+              disabled={busy || !nameOk || !edit.body.trim() || !!templateProblem(edit)}
               onClick={() =>
                 run(async () => {
                   await api("/api/whatsapp/templates", { body: { name: edit.name, category: edit.category, language: "ar", header: edit.header || null, body: edit.body, footer: edit.footer || null, examples: edit.examples.slice(0, editVars.length) } });

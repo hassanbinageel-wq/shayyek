@@ -2,7 +2,8 @@ import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, TEST_ENV, resetDb } from "./helpers";
 import { encryptSecret } from "../src/worker/lib/crypto";
-import { completeSignup, createTemplate, handleWaMessage, listTemplates, manualConnect, templateVars, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
+import { WA_STARTERS } from "../src/shared/watemplate";
+import { completeSignup, createTemplate, templateProblem, handleWaMessage, listTemplates, manualConnect, templateVars, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -217,8 +218,8 @@ describe("Manual connect and message templates", () => {
     expect(sent).toEqual([]);
 
     expect(templateVars("مرحبا {{1}} طلبك {{2}} و {{1}}")).toEqual([1, 2]);
-    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{2}}" }, meta)).rejects.toMatchObject({ code: "vars" });
-    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{1}}" }, meta)).rejects.toMatchObject({ code: "examples" });
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{2}} جاهز" }, meta)).rejects.toMatchObject({ code: "vars" });
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "طلبك {{1}} جاهز" }, meta)).rejects.toMatchObject({ code: "examples" });
     sent = [];
     const r = await createTemplate(env(), tA, { name: "spring_offer", category: "MARKETING", language: "ar", header: "عرض الربيع", body: "هلا {{1}}، خصم 20٪ لك", footer: "شيّك", examples: ["أحمد"] }, meta);
     expect(r).toEqual({ id: "t2", status: "PENDING" });
@@ -227,6 +228,25 @@ describe("Manual connect and message templates", () => {
       name: "spring_offer", category: "MARKETING", language: "ar",
       components: [{ type: "HEADER", format: "TEXT", text: "عرض الربيع" }, { type: "BODY", text: "هلا {{1}}، خصم 20٪ لك", example: { body_text: [["أحمد"]] } }, { type: "FOOTER", text: "شيّك" }],
     });
+  });
+
+  it("checks Meta's text rules before sending, and every ready template passes them", async () => {
+    expect(templateProblem({ header: "تحديث طلبك 📦", body: "هلا {{1}} طلبك جاهز" })).toContain("إيموجي");
+    expect(templateProblem({ body: "{{1}} طلبك جاهز" })).toContain("لا تبدأ");
+    expect(templateProblem({ body: "طلبك رقم {{1}}" })).toContain("لا تبدأ");
+    expect(templateProblem({ header: "تحديث طلبك", body: "هلا {{1}} 👋 طلبك جاهز 🌸", footer: "دن ستور" })).toBeNull();
+    for (const t of WA_STARTERS) {
+      expect(templateProblem(t), t.key).toBeNull();
+      expect(templateVars(t.body).length, t.key).toBe(t.examples.length);
+      expect(t.name).toMatch(/^[a-z0-9_]+$/);
+    }
+    await connect(tA, "PA");
+    sent = [];
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", header: "طلبك 📦", body: "هلا" }, meta)).rejects.toMatchObject({ code: "rules" });
+    expect(sent).toEqual([]); // nothing reaches Meta
+    // Meta's own explanation is shown, not «Invalid parameter»
+    const refuse = (async () => new Response(JSON.stringify({ error: { message: "Invalid parameter", error_user_msg: "Header can't have emojis" } }), { status: 400 })) as typeof fetch;
+    await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", body: "هلا يا عميل" }, refuse)).rejects.toThrow("Header can't have emojis");
   });
 
   it("template routes are closed to a customer WhatsApp isn't opened for", async () => {

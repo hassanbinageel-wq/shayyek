@@ -5,6 +5,8 @@ import { evaluateMatch } from "../../shared/match";
 import { countMessage, getEntitlement, monthlyMessages } from "./plans";
 import { suggestLabel } from "./inbox";
 import { orderStatusReply } from "./orderstatus";
+import { templateProblem } from "../../shared/watemplate";
+export { templateProblem };
 
 /**
  * WhatsApp Business (Cloud API), connected with Meta's Embedded Signup on the same Meta app as Instagram and Facebook.
@@ -31,7 +33,8 @@ export class WaConnectError extends Error {
 async function getJson(f: Fetch, url: string, init?: RequestInit): Promise<any> {
   const r = await f(url, init);
   const j: any = await r.json().catch(() => ({}));
-  if (!r.ok || j?.error) throw new Error(String(j?.error?.message ?? `HTTP ${r.status}`).slice(0, 200));
+  // Meta's own explanation (error_user_msg) is clearer than the generic message («Invalid parameter»).
+  if (!r.ok || j?.error) throw new Error(String(j?.error?.error_user_msg || j?.error?.error_user_title || j?.error?.message || `HTTP ${r.status}`).slice(0, 300));
   return j;
 }
 
@@ -223,6 +226,8 @@ export async function listTemplates(env: Env, tenantId: number, f: Fetch = (i, i
 }
 
 export async function createTemplate(env: Env, tenantId: number, t: WaTemplateInput, f: Fetch = (i, init) => fetch(i, init)): Promise<{ id: string; status: string }> {
+  const problem = templateProblem(t);
+  if (problem) throw new WaConnectError("rules", problem);
   const vars = templateVars(t.body);
   if (vars.some((v, i) => v !== i + 1)) throw new WaConnectError("vars", "المتغيرات لازم تكون {{1}} ثم {{2}} بالترتيب");
   const examples = (t.examples ?? []).map((x) => x.trim()).filter(Boolean);
