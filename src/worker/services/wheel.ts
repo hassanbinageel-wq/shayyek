@@ -9,7 +9,7 @@ import { randomToken } from "../lib/crypto";
  */
 export interface Prize {
   label: string;
-  code: string; // a store code to show and copy (optional: a prize like free shipping may have none)
+  code: string; // the store code the person copies and uses at checkout (required for a prize)
   weight: number; // relative chance, 0–100
   color: string;
   lose?: boolean; // «حظ أوفر»: no prize
@@ -56,6 +56,7 @@ export function cleanPrizes(input: Array<Partial<Prize>>): Prize[] | string {
     if (!Number.isFinite(weight) || weight < 0 || weight > 100) return `نسبة «${label}» لازم تكون بين 0 و100`;
     const color = /^#[0-9a-f]{6}$/i.test(String(p.color ?? "")) ? String(p.color) : WHEEL_COLORS[i % WHEEL_COLORS.length];
     const lose = p.lose === true || (p.lose === undefined && !code && /حظ/.test(label));
+    if (!lose && !code) return `اكتب كود «${label}» من متجرك — أو حدّدها «حظ أوفر»`;
     out.push({ label, code: lose ? "" : code, weight, color, lose });
   }
   if (!out.some((p) => p.weight > 0)) return "لازم جائزة وحدة على الأقل نسبتها أكبر من صفر";
@@ -138,7 +139,7 @@ export async function spinOnce(db: D1Database, v: SpinView, r = secureRandom(), 
 /** The DM after a win (null for «حظ أوفر»). */
 export function prizeMessage(p: Prize): string | null {
   if (isLose(p)) return null;
-  if (!p.code) return `🎉 مبروك! ربحت: ${p.label}\nاحتفظ بهذه الرسالة وأرسلها لنا عشان تستلم جائزتك 🛍️`;
+  if (!p.code) return null;
   return `🎉 مبروك! ربحت: ${p.label}\nكودك: ${p.code}\nاستخدمه في متجرنا 🛍️`;
 }
 

@@ -112,8 +112,7 @@ function show(r,animate){
     if(won&&r.code){var c=document.createElement("div");c.className="code";c.textContent=r.code;box.appendChild(c);
       var cp=document.createElement("button");cp.className="a p";cp.type="button";cp.textContent="📋 انسخ الكود";
       cp.onclick=function(){(navigator.clipboard?navigator.clipboard.writeText(r.code):Promise.reject()).then(function(){cp.textContent="✅ تم النسخ";},function(){cp.textContent=r.code;});};act.appendChild(cp);
-      var n=document.createElement("div");n.className="small";n.textContent=r.dm?"وصلك الكود كمان في الخاص ✅":"احفظ الكود — صوّر الشاشة أو انسخه 📸";box.appendChild(n);}
-    else if(won){var n2=document.createElement("div");n2.className="small";n2.textContent=r.dm?"وصلتك رسالة الجائزة في الخاص ✅":"📸 صوّر الشاشة وأرسلها لنا في الخاص عشان تستلم جائزتك";box.appendChild(n2);}
+      var n=document.createElement("div");n.className="small";n.textContent=r.dm?"انسخ الكود واستخدمه في المتجر عند الدفع — ووصلك كمان في الخاص ✅":"انسخ الكود واستخدمه في المتجر عند الدفع 🛒";box.appendChild(n);}
     if(cfg.shop){var s=document.createElement("a");s.className="a g";s.href=cfg.shop;s.rel="noopener";s.textContent="🛍️ تسوّق الحين";act.appendChild(s);}
   },animate?5200:0);
 }

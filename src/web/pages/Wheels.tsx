@@ -101,7 +101,7 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
                     {p.lose ?? (!p.code && /حظ/.test(p.label)) ? (
                       <span className="muted flex-1 text-xs">🍀 بدون جائزة — يطلع له «حظ أوفر المرة الجاية»</span>
                     ) : (
-                      <input className="input !min-h-9 flex-1 !py-1 text-sm" dir="ltr" placeholder="كود الخصم (اختياري)" maxLength={40} value={p.code} onChange={(e) => setPrize(i, { code: e.target.value.replace(/\s/g, "").toUpperCase() })} />
+                      <input className="input !min-h-9 flex-1 !py-1 text-sm" dir="ltr" placeholder="كود الخصم من متجرك (مطلوب)" maxLength={40} value={p.code} onChange={(e) => setPrize(i, { code: e.target.value.replace(/\s/g, "").toUpperCase() })} />
                     )}
                     <label className="flex shrink-0 items-center gap-1 text-xs"><span className="muted">النسبة</span><input className="input !min-h-9 !w-20 !py-1 text-center text-sm" type="number" min={0} max={100} aria-label="النسبة" value={p.weight} onChange={(e) => setPrize(i, { weight: Number(e.target.value) })} /><span className="muted">%</span></label>
                   </div>

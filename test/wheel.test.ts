@@ -23,8 +23,8 @@ const PRIZES = [
 describe("prizes", () => {
   it("are checked and drawn by weight", () => {
     expect(cleanPrizes([{ label: "a", code: "A", weight: 10 }])).toContain("من 2 إلى 8");
-    expect(cleanPrizes([{ label: "a", code: "A B", weight: 10 }, { label: "b", weight: 1 }])).toContain("رموز");
-    expect(cleanPrizes([{ label: "a", weight: 0 }, { label: "b", weight: 0 }])).toContain("أكبر من صفر");
+    expect(cleanPrizes([{ label: "a", code: "A B", weight: 10 }, { label: "b", code: "B", weight: 1 }])).toContain("رموز");
+    expect(cleanPrizes([{ label: "a", code: "A", weight: 0 }, { label: "b", code: "B", weight: 0 }])).toContain("أكبر من صفر");
     const p = cleanPrizes(PRIZES) as Prize[];
     expect(p).toHaveLength(3);
     expect(pickPrize(p, 0)).toBe(0);
@@ -33,11 +33,12 @@ describe("prizes", () => {
     expect(pickPrize(p, 0.9999)).toBe(1); // a 0% prize is never drawn
   });
 
-  it("a prize without a code is still a win; only «حظ أوفر» slots are not", () => {
-    const p = cleanPrizes([{ label: "شحن مجاني", code: "", weight: 50 }, { label: "حظ أوفر", code: "", weight: 50 }, { label: "هدية", code: "X1", weight: 0, lose: true }]) as Prize[];
+  it("every prize needs a code; only «حظ أوفر» slots have none", () => {
+    expect(cleanPrizes([{ label: "شحن مجاني", code: "", weight: 50 }, { label: "حظ أوفر", code: "", weight: 50 }])).toContain("اكتب كود «شحن مجاني»");
+    const p = cleanPrizes([{ label: "شحن مجاني", code: "SHIP", weight: 50 }, { label: "حظ أوفر", code: "", weight: 50 }, { label: "هدية", code: "X1", weight: 0, lose: true }]) as Prize[];
     expect(p.map(isLose)).toEqual([false, true, true]);
     expect(p[2].code).toBe(""); // a «حظ أوفر» slot keeps no code
-    expect(prizeMessage(p[0])).toContain("مبروك! ربحت: شحن مجاني");
+    expect(prizeMessage(p[0])).toContain("كودك: SHIP");
     expect(prizeMessage(p[1])).toBeNull();
     // saved before the switch existed: no code and «حظ» in the name
     expect(isLose({ label: "حظ أوفر", code: "" })).toBe(true);
