@@ -18,6 +18,7 @@ import { DrawsTabs } from "./CardDesigns";
 import { DEFAULT_CARD, cardDesignSchema, fillCard, type CardDesign } from "../../shared/card";
 import { canvasToJpegDataUrl, renderCard } from "../lib/card";
 import { MetaThumb } from "../components/MetaThumb";
+import { hasPlatform } from "../lib/me";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Settings form (create + edit while draft)
@@ -292,7 +293,7 @@ export function DrawsHomePage() {
       toast(e.message, "bad");
     }
   };
-  const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
+  const { data: campaigns } = useAsync(() => (hasPlatform("instagram") ? api<any[]>("/api/campaigns") : Promise.resolve([] as any[])), []);
   const [creating, setCreating] = useState(false);
   const fbx = useFacebookExtras();
   const fbAvail = fbx.avail;

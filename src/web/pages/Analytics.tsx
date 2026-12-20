@@ -11,6 +11,7 @@ import { askConfirm } from "../components/Confirm";
 import { toCsv } from "../../shared/csv";
 import { saveFile } from "../lib/save";
 import { MetaThumb } from "../components/MetaThumb";
+import { hasPlatform } from "../lib/me";
 
 const DAY = 86_400_000;
 type Period = "today" | "7" | "30" | "custom";
@@ -37,7 +38,8 @@ export function AnalyticsPage() {
   const [heat, setHeat] = useState<"comments" | "messages" | "clicks">("comments");
   const fbAvail = useFacebookAvail();
   const [pf, setPf] = useState<Platform>("");
-  const showIg = !fbAvail || pf !== "facebook";
+  const igOk = hasPlatform("instagram");
+  const showIg = igOk && (!fbAvail || pf !== "facebook");
   const showFb = fbAvail && pf !== "instagram";
   // The server sends the customer's time-zone offset back; until the first answer, assume Riyadh / Aden (+3).
   const [off, setOff] = useState(180);
@@ -55,7 +57,7 @@ export function AnalyticsPage() {
   const qs = new URLSearchParams({ from: String(range.from), to: String(range.to), heat, ...(campaign ? { campaign_id: campaign } : {}), ...(media ? { media_id: media } : {}), ...(type ? { type } : {}) });
   const { data, loading, error, reload } = useAsync(
     () =>
-      api<any>(`/api/analytics?${qs}`).then((d) => {
+      (igOk ? api<any>(`/api/analytics?${qs}`) : Promise.resolve(null as any)).then((d) => {
         if (d?.filter?.tz_offset_min !== undefined && d.filter.tz_offset_min !== off) setOff(d.filter.tz_offset_min);
         return d;
       }),

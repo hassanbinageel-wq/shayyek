@@ -1,4 +1,5 @@
-import { parsePerms, staffAllowed } from "./staff";
+import { parsePerms, parsePlatforms, staffAllowed, staffPlatformAllowed } from "./staff";
+import type { StaffPlatform } from "../../shared/staff";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import type { Env } from "../env";
@@ -30,6 +31,8 @@ export interface SessionInfo {
   /** owner = the account holder; staff = a login the holder added, limited to `perms` (src/shared/staff.ts). */
   role: "owner" | "staff";
   perms: string[];
+  /** Staff limited to some platforms; null = every platform (and always null for the account holder). */
+  platforms: StaffPlatform[] | null;
   display_name: string | null;
 }
 
@@ -67,9 +70,9 @@ export const clientOf = (kind: string, ua: string) => (kind === "device" ? "app"
 async function lookup(db: D1Database, token: string, kind: "web" | "device", ua = ""): Promise<SessionInfo | null> {
   if (!token || token.length > 128) return null;
   const now = Date.now();
-  const s = await first<Omit<SessionInfo, "is_owner" | "perms"> & { expires_at: number; last_seen_at: number; is_owner: number; perms: string }>(
+  const s = await first<Omit<SessionInfo, "is_owner" | "perms" | "platforms"> & { expires_at: number; last_seen_at: number; is_owner: number; perms: string; platforms: string | null }>(
     db,
-    `SELECT s.id, s.user_id, s.kind, s.csrf_token, s.expires_at, s.last_seen_at, u.username, u.tenant_id, u.role, u.perms, u.display_name, t.is_owner
+    `SELECT s.id, s.user_id, s.kind, s.csrf_token, s.expires_at, s.last_seen_at, u.username, u.tenant_id, u.role, u.perms, u.platforms, u.display_name, t.is_owner
        FROM sessions s JOIN admin_users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
       WHERE s.id = ? AND s.kind = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND t.status = 'active' AND u.disabled_at IS NULL`,
     await sha256Hex(token),
@@ -93,6 +96,7 @@ async function lookup(db: D1Database, token: string, kind: "web" | "device", ua 
     is_owner: s.is_owner === 1,
     role: s.role === "staff" ? "staff" : "owner",
     perms: s.role === "staff" ? parsePerms(s.perms) : [],
+    platforms: s.role === "staff" ? parsePlatforms(s.platforms) : null,
     display_name: s.display_name ?? null,
   };
 }
@@ -137,6 +141,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     const path = new URL(c.req.url).pathname.replace(/^\/api/, "");
     if (!staffAllowed(c.req.method, path, session.perms))
       return c.json({ error: { code: "staff_forbidden", message: "ما عندك صلاحية لهذا القسم — اطلبها من صاحب الحساب" } }, 403);
+    if (!staffPlatformAllowed(path, session.platforms))
+      return c.json({ error: { code: "staff_platform", message: "هذي المنصة غير مفتوحة لك — اطلبها من صاحب الحساب" } }, 403);
   }
   c.set("session", session);
   await next();

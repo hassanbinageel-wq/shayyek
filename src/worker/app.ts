@@ -98,8 +98,8 @@ import { cardByToken, planFor, publicReplyToWinner, sendCard, storeCard } from "
 import { toCsv } from "../shared/csv";
 import { DEFAULT_RATES, EVENT_LABELS, FEATURE_LABELS, formatPrice, MESSAGE_LINKS, normalizeCode, orderFeatures, type ExchangeRates, type PlanLimits } from "../shared/plans";
 import { diagnoseTenant } from "./services/diagnose";
-import { parsePerms } from "./services/staff";
-import { permsFor } from "../shared/staff";
+import { parsePerms, parsePlatforms } from "./services/staff";
+import { STAFF_PLATFORMS, permsFor, type StaffPlatform } from "../shared/staff";
 
 const MAX_STAFF = 10;
 import { confirmEmailCode, confirmPasswordChange, requestPasswordReset, resetPassword, sendEmailCode, sendSignupCode, startPasswordChange, useSignupCode } from "./services/recovery";
@@ -1131,6 +1131,28 @@ export function createApp() {
     await next();
   }
 
+  // Staff limited to some platforms: a draw of another platform is out of reach (draws list Instagram and Facebook together).
+  const canPlatform = (c: C, p: StaffPlatform) => {
+    const pl = c.get("session").platforms;
+    return !pl || pl.includes(p);
+  };
+  const drawPlatformSql = (c: C) => {
+    const pl = c.get("session").platforms;
+    if (!pl) return "";
+    const ok = (["instagram", "facebook"] as const).filter((p) => pl.includes(p));
+    return ok.length ? ` AND COALESCE(d.platform, 'instagram') IN (${ok.map((p) => `'${p}'`).join(",")})` : " AND 0";
+  };
+  async function drawPlatformGuard(c: C, next: () => Promise<void>) {
+    const raw = c.req.param("id") ?? "";
+    if (c.get("session").platforms && /^\d+$/.test(raw)) {
+      const d = await first<{ platform: string | null }>(c.env.DB, "SELECT platform FROM draws WHERE id = ? AND tenant_id = ?", Number(raw), T(c));
+      if (d && !canPlatform(c, (d.platform ?? "instagram") as StaffPlatform)) return apiError(c, 403, "staff_platform", "هذي المنصة غير مفتوحة لك — اطلبها من صاحب الحساب");
+    }
+    await next();
+  }
+  api.use("/draws/:id/*", drawPlatformGuard);
+  api.use("/draws/:id", drawPlatformGuard);
+
   // Presence: the open app/site says it is in front of the customer (about once a minute while visible), or that it
   // was closed / sent to the background. At most one write a minute per session.
   api.post("/presence", async (c) => {
@@ -1147,7 +1169,7 @@ export function createApp() {
   });
   api.get("/auth/me", (c) => {
     const s = c.get("session");
-    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined });
+    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined });
   });
 
   api.post("/auth/logout", async (c) => {
@@ -1165,6 +1187,7 @@ export function createApp() {
   const staffSchema = z.object({
     display_name: z.string().trim().min(2, "اكتب اسم الموظف").max(60),
     perms: z.array(z.string().max(30)).max(20),
+    platforms: z.array(z.enum(["instagram", "facebook", "whatsapp"])).max(3).nullable().optional(),
   });
   /** How many staff the account may have: its plan's limit (the owner's account: the service maximum). */
   const staffLimit = async (c: C) => {
@@ -1173,6 +1196,11 @@ export function createApp() {
     if (!ent.active) return 0;
     const l = ent.limits.staff ?? 0;
     return l === null ? MAX_STAFF : Math.min(l, MAX_STAFF);
+  };
+  // All three chosen (or none sent) = every platform (null), so a platform added later is open to them too.
+  const cleanPlatforms = (v: StaffPlatform[] | null | undefined) => {
+    const set = [...new Set(v ?? [])].filter((x) => STAFF_PLATFORMS.some((p) => p.key === x));
+    return !v || set.length === 0 || set.length === STAFF_PLATFORMS.length ? null : JSON.stringify(set);
   };
   const cleanPerms = (c: C, perms: string[]) => {
     const allowed = new Set(permsFor(c.get("session").is_owner).map((p) => p.key as string));
@@ -1183,12 +1211,12 @@ export function createApp() {
     if (bad) return bad;
     const rows = await all<any>(
       c.env.DB,
-      `SELECT u.id, u.username, u.display_name, u.perms, u.disabled_at, u.created_at, u.totp_enabled_at IS NOT NULL AS totp,
+      `SELECT u.id, u.username, u.display_name, u.perms, u.platforms, u.disabled_at, u.created_at, u.totp_enabled_at IS NOT NULL AS totp,
               (SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen
          FROM admin_users u WHERE u.tenant_id = ? AND u.role = 'staff' ORDER BY u.id`,
       T(c),
     );
-    return c.json({ staff: rows.map((r) => ({ ...r, perms: parsePerms(r.perms) })), available: permsFor(c.get("session").is_owner), max: await staffLimit(c) });
+    return c.json({ staff: rows.map((r) => ({ ...r, perms: parsePerms(r.perms), platforms: parsePlatforms(r.platforms) })), available: permsFor(c.get("session").is_owner), max: await staffLimit(c) });
   });
   api.post("/staff", async (c) => {
     const bad = holderOnly(c);
@@ -1206,8 +1234,8 @@ export function createApp() {
     const hash = await hashPassword(p.data.password, c.env.PASSWORD_PEPPER, Number(c.env.PBKDF2_ITERATIONS || 100_000));
     await run(
       c.env.DB,
-      "INSERT INTO admin_users (username, password_hash, tenant_id, role, perms, display_name, created_by, created_at, updated_at) VALUES (?, ?, ?, 'staff', ?, ?, ?, ?, ?)",
-      p.data.username, hash, T(c), JSON.stringify(perms), p.data.display_name, c.get("session").user_id, now, now,
+      "INSERT INTO admin_users (username, password_hash, tenant_id, role, perms, platforms, display_name, created_by, created_at, updated_at) VALUES (?, ?, ?, 'staff', ?, ?, ?, ?, ?, ?)",
+      p.data.username, hash, T(c), JSON.stringify(perms), cleanPlatforms(p.data.platforms), p.data.display_name, c.get("session").user_id, now, now,
     );
     await audit(c.env.DB, T(c), c.get("session").username, "staff.created", p.data.username, { perms });
     return c.json({ ok: true });
@@ -1225,6 +1253,10 @@ export function createApp() {
       const perms = cleanPerms(c, p.data.perms);
       if (!perms.length) return apiError(c, 422, "no_perms", "اختر قسم واحد على الأقل");
       await run(c.env.DB, "UPDATE admin_users SET perms = ?, updated_at = ? WHERE id = ?", JSON.stringify(perms), now, u.id);
+    }
+    if (p.data.platforms !== undefined) {
+      if (p.data.platforms && !p.data.platforms.length) return apiError(c, 422, "no_platforms", "اختر منصة واحدة على الأقل");
+      await run(c.env.DB, "UPDATE admin_users SET platforms = ?, updated_at = ? WHERE id = ?", cleanPlatforms(p.data.platforms), now, u.id);
     }
     if (p.data.display_name) await run(c.env.DB, "UPDATE admin_users SET display_name = ?, updated_at = ? WHERE id = ?", p.data.display_name, now, u.id);
     if (p.data.disabled !== undefined) {
@@ -4648,7 +4680,7 @@ export function createApp() {
       `SELECT d.id, d.name, d.campaign_id, CASE WHEN d.platform = 'facebook' THEN NULL ELSE c.name END AS campaign_name, d.platform, d.source_type, d.media_thumb, d.media_caption, d.winners_count, d.status, d.fetch_status,
               d.fetched_count, d.drawn_at, d.created_at,
               (SELECT COUNT(*) FROM draw_winners w WHERE w.draw_id = d.id AND w.status = 'active') AS active_winners
-         FROM draws d LEFT JOIN campaigns c ON c.id = d.campaign_id WHERE d.tenant_id = ? ORDER BY d.id DESC LIMIT 300`,
+         FROM draws d LEFT JOIN campaigns c ON c.id = d.campaign_id WHERE d.tenant_id = ?${drawPlatformSql(c)} ORDER BY d.id DESC LIMIT 300`,
       T(c),
     );
     return c.json(rows);
@@ -4826,7 +4858,7 @@ export function createApp() {
   api.post("/draws/clear", async (c) => {
     const p = await parseBody(c, z.object({ confirm: z.literal("مسح") }));
     if (!p.ok) return p.res;
-    const ids = (await all<{ id: number }>(c.env.DB, "SELECT id FROM draws WHERE tenant_id = ?", T(c))).map((r) => r.id);
+    const ids = (await all<{ id: number }>(c.env.DB, `SELECT d.id FROM draws d WHERE d.tenant_id = ?${drawPlatformSql(c)}`, T(c))).map((r) => r.id);
     const snap = await drawSnapshots(c.env.DB, ids);
     await deleteDraws(c.env.DB, ids);
     if (ids.length) await recordUndo(c.env.DB, T(c), c.get("session").username, "draw.clear", "draws:all", `مسح سجل السحوبات (${ids.length})`, { draws: snap });
@@ -5063,7 +5095,7 @@ export function createApp() {
     }
     // One indexed query per account (account_id, last_message_at): reads the newest conversations only, never
     // every person the account ever talked to. Unread is counted only where the person wrote after the last read.
-    const accounts = platform === "facebook" || platform === "whatsapp" ? [] : await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
+    const accounts = platform === "facebook" || platform === "whatsapp" || !canPlatform(c, "instagram") ? [] : await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
     const lists = await Promise.all(
       accounts.map((a) =>
         all<any>(
@@ -5083,7 +5115,7 @@ export function createApp() {
     // Messenger conversations of the customer's Facebook page (same shape, platform "facebook").
     let fbRows: any[] = [];
     let waRows: any[] = [];
-    if (platform === "" || platform === "whatsapp") {
+    if ((platform === "" || platform === "whatsapp") && canPlatform(c, "whatsapp")) {
       let ww = "p.tenant_id = ? AND p.last_message_at IS NOT NULL";
       const wx: unknown[] = [];
       if (q) {
@@ -5109,7 +5141,7 @@ export function createApp() {
         ...wx,
       );
     }
-    if (platform === "" || platform === "facebook") {
+    if ((platform === "" || platform === "facebook") && canPlatform(c, "facebook")) {
       let fw = "p.tenant_id = ? AND p.last_message_at IS NOT NULL";
       const fx: unknown[] = [];
       if (q) {
@@ -5230,7 +5262,7 @@ export function createApp() {
   // Cheap on purpose: the app asks every minute.
   api.get("/inbox-unread", async (c) => {
     const since = Date.now() - 30 * 86_400_000;
-    const accounts = await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c));
+    const accounts = canPlatform(c, "instagram") ? await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ?", T(c)) : [];
     let unread = 0;
     for (const a of accounts) {
       const r = await first<{ n: number }>(
@@ -5241,10 +5273,14 @@ export function createApp() {
       );
       unread += r?.n ?? 0;
     }
-    const fb = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
-    unread += fb?.n ?? 0;
-    const wa = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
-    unread += wa?.n ?? 0;
+    if (canPlatform(c, "facebook")) {
+      const fb = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
+      unread += fb?.n ?? 0;
+    }
+    if (canPlatform(c, "whatsapp")) {
+      const wa = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_user_message_at > COALESCE(inbox_read_at, 0) AND last_user_message_at > ?", T(c), since);
+      unread += wa?.n ?? 0;
+    }
     return c.json({ unread });
   });
   // Fills missing / expired profile pictures (bounded batch; the client calls it when the inbox opens).
@@ -5284,13 +5320,14 @@ export function createApp() {
   });
   // Counts per label, for the inbox filter.
   api.get("/inbox-labels", async (c) => {
-    const rows = await all<{ label: string | null; n: number }>(
-      c.env.DB,
-      `SELECT inbox_label AS label, COUNT(*) AS n FROM participants WHERE account_id IN ${TENANT_ACCOUNTS} AND is_demo = 0 AND last_message_at IS NOT NULL GROUP BY inbox_label`,
-      T(c),
-    );
-    const fb = await all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c));
-    const wa = await all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c));
+    const none = Promise.resolve([] as Array<{ label: string | null; n: number }>);
+    const [rows, fb, wa] = await Promise.all([
+      canPlatform(c, "instagram")
+        ? all<{ label: string | null; n: number }>(c.env.DB, `SELECT inbox_label AS label, COUNT(*) AS n FROM participants WHERE account_id IN ${TENANT_ACCOUNTS} AND is_demo = 0 AND last_message_at IS NOT NULL GROUP BY inbox_label`, T(c))
+        : none,
+      canPlatform(c, "facebook") ? all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM fb_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c)) : none,
+      canPlatform(c, "whatsapp") ? all<{ label: string | null; n: number }>(c.env.DB, "SELECT inbox_label AS label, COUNT(*) AS n FROM wa_participants WHERE tenant_id = ? AND last_message_at IS NOT NULL GROUP BY inbox_label", T(c)) : none,
+    ]);
     const merged = new Map<string | null, number>();
     for (const r of [...rows, ...fb, ...wa]) merged.set(r.label, (merged.get(r.label) ?? 0) + r.n);
     return c.json([...merged].map(([label, n]) => ({ label, n })));

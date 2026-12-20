@@ -9,6 +9,7 @@ import { Alert, Badge, Modal, Spinner, toast, useAsync } from "../components/ui"
 import { Icon } from "../components/Icon";
 import { FbCard, FbRepliesLog, type FbRulesData } from "../components/FacebookRules";
 import { MetaThumb } from "../components/MetaThumb";
+import { hasPlatform } from "../lib/me";
 
 const TYPE_ICON: Record<string, string> = { comment: "msg", story_reply: "play", story_mention: "sparkle" };
 const TYPE_GRAD: Record<string, string> = {
@@ -175,7 +176,7 @@ export function CampaignsPage() {
   }, []);
   const compact = phone || size < 250;
   const { data, loading, error, reload } = useAsync(
-    () => api<any[]>(`/api/campaigns?q=${encodeURIComponent(q)}&status=${status}&type=${type}`),
+    () => (hasPlatform("instagram") ? api<any[]>(`/api/campaigns?q=${encodeURIComponent(q)}&status=${status}&type=${type}`) : Promise.resolve([] as any[])),
     [q, status, type],
   );
 
@@ -245,7 +246,7 @@ export function CampaignsPage() {
         </div>
         {multi && (
           <div className="seg max-w-full overflow-x-auto" role="group" aria-label="تصفية حسب المنصة">
-            {([["", "كل المنصات"], ["instagram", "إنستقرام"], ...(fbAvail ? [["facebook", "فيسبوك"]] : []), ...(waAvail ? [["whatsapp", "واتساب"]] : [])] as Array<[string, string]>).map(([v, l]) => (
+            {([["", "كل المنصات"], ...(hasPlatform("instagram") ? [["instagram", "إنستقرام"]] : []), ...(fbAvail ? [["facebook", "فيسبوك"]] : []), ...(waAvail ? [["whatsapp", "واتساب"]] : [])] as Array<[string, string]>).map(([v, l]) => (
               <button key={v} type="button" aria-pressed={platformF === v} aria-label={l} title={l} className={platformF === v ? "on" : ""} onClick={() => setPlatformF(v)}>
                 {v === "instagram" ? <InstagramLogo size={22} /> : v === "facebook" ? <FacebookLogo size={22} /> : v === "whatsapp" ? <WhatsAppLogo size={22} /> : l}
               </button>

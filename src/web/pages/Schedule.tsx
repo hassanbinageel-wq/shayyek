@@ -8,6 +8,7 @@ import { PlatformChooser, PlatformFilter, PlatformMark, type Platform } from "..
 import { FbPostComposer, FbPostsCard, ReconnectForScope, useFacebookExtras } from "../components/FacebookExtras";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
+import { hasPlatform } from "../lib/me";
 
 /**
  * Scheduled publishing through Meta's official Content Publishing API. The server keeps the time and publishes;
@@ -47,7 +48,8 @@ function StatusChip({ s }: { s: string }) {
 }
 
 export function SchedulePage() {
-  const { data: meta, reload: reloadMeta } = useAsync(() => api<any>("/api/schedule/meta"), []);
+  const igOk = hasPlatform("instagram");
+  const { data: meta, reload: reloadMeta } = useAsync(() => (igOk ? api<any>("/api/schedule/meta") : Promise.resolve({ connected: false })), []);
   const ready = meta && meta.plan && meta.granted && meta.storage;
   const fbx = useFacebookExtras();
   const fbAvail = fbx.avail;
@@ -55,7 +57,7 @@ export function SchedulePage() {
   const [composer, setComposer] = useState(false);
   const [fbKey, setFbKey] = useState(0);
   // Facebook-only customers (no Instagram linked) see the Facebook side under «كل المنصات» too.
-  const fbView = pf === "facebook" || (pf === "" && fbAvail && !!meta && !meta.connected);
+  const fbView = pf === "facebook" || (pf === "" && fbAvail && !!meta && (!igOk || !meta.connected));
   return (
     <div className="space-y-5">
       <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />

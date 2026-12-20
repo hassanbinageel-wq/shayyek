@@ -1,15 +1,24 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { askConfirm, showCopy } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { Alert, Card, Empty, Field, Modal, PageHeader, Spinner, Toggle, fmtTime, toast, useAsync } from "../components/ui";
+import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
+import { STAFF_PLATFORMS, type StaffPlatform } from "../../shared/staff";
+
+const PLATFORM_LOGO: Record<StaffPlatform, (size: number) => ReactNode> = {
+  instagram: (n) => <InstagramLogo size={n} />,
+  facebook: (n) => <FacebookLogo size={n} />,
+  whatsapp: (n) => <WhatsAppLogo size={n} />,
+};
+const ALL_PLATFORMS = STAFF_PLATFORMS.map((p) => p.key);
 
 /**
  * The account holder's staff: logins limited to the sections they choose (the server enforces it on every
  * request). Each staff member signs in with their own name and password; their actions show in the audit log.
  */
 type Perm = { key: string; label: string; hint: string; ownerOnly?: boolean };
-type StaffRow = { id: number; username: string; display_name: string | null; perms: string[]; disabled_at: number | null; created_at: number; last_seen: number | null; totp: number };
+type StaffRow = { id: number; username: string; display_name: string | null; perms: string[]; platforms: StaffPlatform[] | null; disabled_at: number | null; created_at: number; last_seen: number | null; totp: number };
 
 function genPassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
@@ -48,6 +57,16 @@ export function StaffPage() {
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {s.perms.map((p) => <span key={p} className="chip bg-violet-500/10 text-[11px] text-violet-700 dark:text-violet-300">{label(p)}</span>)}
               </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="muted">المنصات:</span>
+                {s.platforms ? (
+                  STAFF_PLATFORMS.filter((p) => s.platforms!.includes(p.key)).map((p) => (
+                    <span key={p.key} className="chip surface-2 inline-flex items-center gap-1 !py-0.5 text-[11px]">{PLATFORM_LOGO[p.key](14)}{p.label}</span>
+                  ))
+                ) : (
+                  <span className="chip surface-2 !py-0.5 text-[11px]">كل المنصات</span>
+                )}
+              </div>
             </Card>
           ))}
         </div>
@@ -62,18 +81,20 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
   const [name, setName] = useState(row?.display_name ?? "");
   const [username, setUsername] = useState("");
   const [perms, setPerms] = useState<string[]>(row?.perms ?? []);
+  const [platforms, setPlatforms] = useState<StaffPlatform[]>(row?.platforms ?? ALL_PLATFORMS);
+  const togglePlatform = (k: StaffPlatform) => setPlatforms(platforms.includes(k) ? platforms.filter((x) => x !== k) : [...platforms, k]);
   const [busy, setBusy] = useState(false);
   const toggle = (k: string) => setPerms(perms.includes(k) ? perms.filter((x) => x !== k) : [...perms, k]);
   const save = async () => {
     setBusy(true);
     try {
       if (row) {
-        await api(`/api/staff/${row.id}`, { method: "PUT", body: { display_name: name, perms } });
+        await api(`/api/staff/${row.id}`, { method: "PUT", body: { display_name: name, perms, platforms } });
         toast("تم الحفظ — الصلاحيات تتطبق فورًا");
         onDone();
       } else {
         const password = genPassword();
-        await api("/api/staff", { body: { username, display_name: name, password, perms } });
+        await api("/api/staff", { body: { username, display_name: name, password, perms, platforms } });
         await showCopy({ title: "تم إضافة الموظف ✅", message: `أرسل له بيانات الدخول. كلمة المرور ما راح تظهر مرة ثانية، ويقدر يغيّرها بعدين من «نسيت كلمة المرور» بعد ما يضيف إيميله.`, text: `اسم الدخول: ${username}\nكلمة المرور: ${password}\nالرابط: ${location.origin}` });
         onDone();
       }
@@ -110,6 +131,22 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
           </Field>
         )}
         <div>
+          <div className="mb-1 text-sm font-bold">المنصات</div>
+          <div className="muted mb-2 text-xs">الموظف يشوف ويشتغل على المنصات المختارة بس — الباقي ما يظهر له.</div>
+          <div className="grid grid-cols-3 gap-2">
+            {STAFF_PLATFORMS.map((p) => {
+              const on = platforms.includes(p.key);
+              return (
+                <label key={p.key} className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-3 py-3 text-sm ${on ? "border-violet-400 bg-violet-500/10" : "border-[var(--border)]"}`}>
+                  {PLATFORM_LOGO[p.key](28)}
+                  <b>{p.label}</b>
+                  <input type="checkbox" checked={on} onChange={() => togglePlatform(p.key)} aria-label={p.label} />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <div>
           <div className="mb-1.5 text-sm font-bold">الأقسام المسموحة</div>
           <div className="grid gap-2 sm:grid-cols-2">{appPerms.map(box)}</div>
           {ownerPerms.length > 0 && (
@@ -139,7 +176,7 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
       </div>
       <div className="mt-3 flex justify-end gap-2">
         <button className="btn btn-ghost" onClick={onClose}>إلغاء</button>
-        <button className="btn btn-primary" disabled={busy || name.trim().length < 2 || !perms.length || (!row && username.length < 3)} onClick={save}>{busy ? "…" : row ? "حفظ" : "إضافة"}</button>
+        <button className="btn btn-primary" disabled={busy || name.trim().length < 2 || !perms.length || !platforms.length || (!row && username.length < 3)} onClick={save}>{busy ? "…" : row ? "حفظ" : "إضافة"}</button>
       </div>
     </Modal>
   );

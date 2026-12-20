@@ -21,6 +21,14 @@ export const STAFF_PERMS: Array<{ key: StaffPerm; label: string; hint: string; o
   { key: "owner_branding", label: "صفحة الدخول والهوية", hint: "بنر صفحة الدخول ورابط التطبيق", ownerOnly: true },
 ];
 
+/** The platforms a staff login can be limited to. None chosen (null) = all of them. */
+export type StaffPlatform = "instagram" | "facebook" | "whatsapp";
+export const STAFF_PLATFORMS: Array<{ key: StaffPlatform; label: string }> = [
+  { key: "instagram", label: "إنستقرام" },
+  { key: "facebook", label: "فيسبوك" },
+  { key: "whatsapp", label: "واتساب" },
+];
+
 export const permsFor = (isOwnerTenant: boolean) => STAFF_PERMS.filter((p) => isOwnerTenant || !p.ownerOnly);
 
 /** App pages and the permissions that open them (any one is enough). Pages not listed are for the account holder. */

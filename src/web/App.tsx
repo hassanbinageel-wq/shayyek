@@ -202,13 +202,13 @@ export function App() {
   const checkAuth = useCallback(async () => {
     try {
       if (isNative && !(await deviceToken.get())) return setAuth("out");
-      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; display_name?: string | null }>("/api/auth/me");
+      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null }>("/api/auth/me");
       setCsrf(me.csrf_token);
       setUsername(me.role === "staff" && me.display_name ? me.display_name : me.username);
       setIsOwner(!!me.is_owner);
       setRole(me.role ?? "owner");
       setPerms(me.perms ?? []);
-      setMe({ role: me.role ?? "owner", perms: me.perms ?? [], display_name: me.display_name ?? null, is_owner: !!me.is_owner });
+      setMe({ role: me.role ?? "owner", perms: me.perms ?? [], platforms: me.platforms ?? null, display_name: me.display_name ?? null, is_owner: !!me.is_owner });
       if (me.role === "staff") {
         setSub(null);
         setLimits(null);
