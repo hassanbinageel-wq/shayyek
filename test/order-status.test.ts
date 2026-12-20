@@ -43,19 +43,27 @@ describe("«وين طلبي؟» replies", () => {
     const asked: string[] = [];
     // The status changed in Salla but its webhook did not arrive: the live read wins and is stored.
     const live = async (_store: number, orderId: string) => (asked.push(orderId), "delivering");
-    expect(await orderStatusReply(DB, 1, "p1", "12345678", live)).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
+    expect(await orderStatusReply(DB, 1, "p1", "12345678", live)).toBe("طلبك رقم 12345678: جاري التوصيل 🛵");
     expect(asked.length).toBe(1);
     expect((await DB.prepare("SELECT status FROM store_orders WHERE store_id = ?").bind(s1).first<any>()).status).toBe("delivering");
     // The store cannot be read (no token, slow): the stored status is used.
-    expect(await orderStatusReply(DB, 1, "p2", "12345678", async () => null)).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
-    expect(await orderStatusReply(DB, 1, "p3", "12345678", async () => { throw new Error("down"); })).toBe("طلبك رقم 12345678: جاري التوصيل 📦");
+    expect(await orderStatusReply(DB, 1, "p2", "12345678", async () => null)).toBe("طلبك رقم 12345678: جاري التوصيل 🛵");
+    expect(await orderStatusReply(DB, 1, "p3", "12345678", async () => { throw new Error("down"); })).toBe("طلبك رقم 12345678: جاري التوصيل 🛵");
+  });
+
+  it("puts each status's own icon, and moves the first default (a fixed 📦) to it", async () => {
+    await setSetting(DB, 1, "order_status_reply", true);
+    await setSetting(DB, 1, "order_reply_texts", { found: "طلبك رقم {رقم_الطلب}: {الحالة} 📦" });
+    expect(await orderStatusReply(DB, 1, "p1", "12345678")).toBe("طلبك رقم 12345678: تم الشحن 🚚");
+    await setSetting(DB, 1, "order_reply_texts", { found: "{أيقونة} حالة طلبك: {الحالة}" });
+    expect(await orderStatusReply(DB, 1, "p1", "12345678")).toBe("🚚 حالة طلبك: تم الشحن");
   });
 
   it("answers with the status only", async () => {
     await setSetting(DB, 1, "order_status_reply", true);
     expect(await orderStatusReply(DB, 1, "p1", "وين طلبي")).toContain("أرسل رقم طلبك");
     const r = await orderStatusReply(DB, 1, "p1", "12345678");
-    expect(r).toBe("طلبك رقم 12345678: تم الشحن 📦");
+    expect(r).toBe("طلبك رقم 12345678: تم الشحن 🚚");
     expect(r).not.toContain("250"); // never the amount
     expect(await orderStatusReply(DB, 1, "p1", "11112222")).toBeNull(); // a bare unknown number: quiet
     expect(await orderStatusReply(DB, 1, "p1", "وين طلبي 11112222")).toContain("ما لقيت طلب");
@@ -76,7 +84,7 @@ describe("«وين طلبي؟» replies", () => {
     await setSetting(DB, 2, "order_status_reply", true);
     expect(await orderStatusReply(DB, 1, "p1", "طلبي 55556666")).toContain("ما لقيت طلب");
     expect(await orderStatusReply(DB, 2, "p1", "12345678")).toBeNull();
-    expect(await orderStatusReply(DB, 2, "p1", "55556666")).toBe("طلبك رقم 55556666: تم التوصيل 📦");
+    expect(await orderStatusReply(DB, 2, "p1", "55556666")).toBe("طلبك رقم 55556666: تم التوصيل 🎉");
   });
 
   it("limits lookups per person (no trying numbers one after another)", async () => {
@@ -92,6 +100,6 @@ describe("«وين طلبي؟» replies", () => {
     const meta = new MockMeta();
     await deliver(messagePayload({ text: "12345678" }), meta);
     const dms = meta.calls.filter((c) => c.kind === "dm");
-    expect(dms.map((c) => c.text)).toEqual(["طلبك رقم 12345678: تم الشحن 📦"]);
+    expect(dms.map((c) => c.text)).toEqual(["طلبك رقم 12345678: تم الشحن 🚚"]);
   });
 });

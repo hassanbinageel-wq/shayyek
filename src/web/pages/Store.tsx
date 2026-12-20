@@ -65,7 +65,7 @@ export function OrderTrackingPage() {
       setBusy(false);
     }
   };
-  const fill = (x: string) => x.split("{رقم_الطلب}").join("12345678").split("{الحالة}").join("تم الشحن");
+  const fill = (x: string) => x.split("{رقم_الطلب}").join("12345678").split("{الحالة}").join("تم الشحن").split("{أيقونة}").join("🚚");
   const field = (key: keyof OrderTexts, label: string, hint: string) => (
     <label className="block space-y-1">
       <span className="text-sm font-bold">{label}</span>
@@ -82,7 +82,7 @@ export function OrderTrackingPage() {
           <div className="space-y-4">
             <Toggle checked={data.enabled} onChange={(v) => save(v)} disabled={busy} label="رد تلقائي بحالة الطلب" description="على إنستقرام وفيسبوك وواتساب، لما ما يكون الشخص داخل أتمتة. يُحسب من رسائل باقتك." />
             {field("ask", "لما يسأل بدون رقم («وين طلبي؟»)", "اطلب منه رقم الطلب.")}
-            {field("found", "لما نلقى الطلب", "لازم يكون فيه {الحالة}، وتقدر تضيف {رقم_الطلب}.")}
+            {field("found", "لما نلقى الطلب", "لازم يكون فيه {الحالة}، وتقدر تضيف {رقم_الطلب} و{أيقونة} (تتغير حسب الحالة: 🚚 شحن، 🛵 توصيل، ✅ تنفيذ…).")}
             {field("missing", "لما ما نلقى الطلب", "يُرسل بس إذا ذكر كلمة «طلب» مع الرقم — الرقم لحاله ما يُرد عليه إذا ما لقيناه.")}
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-primary" disabled={busy || !dirty || !t.found.includes("{الحالة}")} onClick={() => save(data.enabled, true)}>{busy ? "…" : "حفظ النصوص"}</button>

@@ -13,3 +13,19 @@ export const ORDER_STATUS_AR: Record<string, string> = {
   restored: "مسترجع",
   restoring: "قيد الاسترجاع",
 };
+
+/** «تتبّع الطلبات»: an icon per status, for {أيقونة} in the reply. */
+export const ORDER_STATUS_ICON: Record<string, string> = {
+  payment_pending: "💳",
+  under_review: "🔍",
+  in_progress: "🛠️",
+  completed: "✅",
+  delivering: "🛵",
+  delivered: "🎉",
+  shipped: "🚚",
+  canceled: "❌",
+  cancelled: "❌",
+  refunded: "↩️",
+  restored: "↩️",
+  restoring: "🔄",
+};

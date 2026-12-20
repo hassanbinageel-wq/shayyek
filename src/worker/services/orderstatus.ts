@@ -1,5 +1,5 @@
 import { all, first, getSetting, run } from "../lib/db";
-import { ORDER_STATUS_AR } from "../../shared/orders";
+import { ORDER_STATUS_AR, ORDER_STATUS_ICON } from "../../shared/orders";
 import { rateLimit } from "./auth";
 
 /**
@@ -10,7 +10,7 @@ import { rateLimit } from "./auth";
 export const ORDER_REPLY_SETTING = "order_status_reply";
 export const ORDER_TEXTS_SETTING = "order_reply_texts";
 
-/** The replies, as the account holder may reword them. {رقم_الطلب} and {الحالة} are filled in. */
+/** The replies, as the account holder may reword them. {رقم_الطلب}, {الحالة} and {أيقونة} (one per status) are filled in. */
 export interface OrderTexts {
   ask: string;
   found: string;
@@ -18,7 +18,7 @@ export interface OrderTexts {
 }
 export const DEFAULT_ORDER_TEXTS: OrderTexts = {
   ask: "أرسل رقم طلبك (مثل 12345678) وأقولك حالته 📦",
-  found: "طلبك رقم {رقم_الطلب}: {الحالة} 📦",
+  found: "طلبك رقم {رقم_الطلب}: {الحالة} {أيقونة}",
   missing: "ما لقيت طلب بهذا الرقم — تأكد من الرقم، أو اكتب لنا وبنساعدك 🙏",
 };
 
@@ -27,11 +27,14 @@ export async function orderTexts(db: D1Database, tenantId: number): Promise<Orde
   const t = await getSetting<Partial<OrderTexts> | null>(db, tenantId, ORDER_TEXTS_SETTING, null);
   return {
     ask: t?.ask?.trim() || DEFAULT_ORDER_TEXTS.ask,
-    found: t?.found?.includes("{الحالة}") ? t.found.trim() : DEFAULT_ORDER_TEXTS.found,
+    // The first default (a fixed 📦) saved as is: the default with the status's own icon instead.
+    found: t?.found?.includes("{الحالة}") && t.found.trim() !== OLD_FOUND ? t.found.trim() : DEFAULT_ORDER_TEXTS.found,
     missing: t?.missing?.trim() || DEFAULT_ORDER_TEXTS.missing,
   };
 }
-const fill = (t: string, ref: string, status: string) => t.split("{رقم_الطلب}").join(ref).split("{الحالة}").join(status).slice(0, 900);
+const OLD_FOUND = "طلبك رقم {رقم_الطلب}: {الحالة} 📦";
+const fill = (t: string, ref: string, status: string, icon = "") =>
+  t.split("{رقم_الطلب}").join(ref).split("{الحالة}").join(status).split("{أيقونة}").join(icon).replace(/[ \t]+$/gm, "").slice(0, 900);
 const ORDER_WORD = /(طلب|طلبي|طلبية|الطلب|اوردر|أوردر|order)/i;
 const ASK = /(وين|فين|حالة|حاله|متى|متي|وصل|يوصل|تتبع|اتتبع)/;
 
@@ -63,7 +66,7 @@ export type LiveOrderStatus = (storeId: number, orderId: string) => Promise<stri
  * The status line for an order of this customer's stores, or null when not found. With `live`, the status is read
  * from the store at that moment (and kept), so a change made in the store shows even if its webhook did not arrive.
  */
-export async function findOrderStatus(db: D1Database, tenantId: number, ref: string, live?: LiveOrderStatus): Promise<{ ref: string; status: string } | null> {
+export async function findOrderStatus(db: D1Database, tenantId: number, ref: string, live?: LiveOrderStatus): Promise<{ ref: string; status: string; icon: string } | null> {
   const stores = await all<{ id: number }>(db, "SELECT id FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", tenantId);
   for (const s of stores) {
     const o = await first<{ reference: string | null; order_id: string; status: string | null }>(
@@ -78,7 +81,7 @@ export async function findOrderStatus(db: D1Database, tenantId: number, ref: str
         status = now;
         await run(db, "UPDATE store_orders SET status = ?, updated_at = ? WHERE store_id = ? AND order_id = ?", now, Date.now(), s.id, o.order_id);
       }
-      return { ref: o.reference ?? o.order_id, status: ORDER_STATUS_AR[status ?? ""] ?? "قيد المتابعة" };
+      return { ref: o.reference ?? o.order_id, status: ORDER_STATUS_AR[status ?? ""] ?? "قيد المتابعة", icon: ORDER_STATUS_ICON[status ?? ""] ?? "📦" };
     }
   }
   return null;
@@ -97,7 +100,7 @@ export async function orderStatusReply(db: D1Database, tenantId: number, person:
   if (q.kind === "ask") return texts.ask;
   if (!(await rateLimit(db, `order:${tenantId}:${person}`, 10, 3_600_000))) return null;
   const o = await findOrderStatus(db, tenantId, q.ref, live);
-  if (o) return fill(texts.found, o.ref, o.status);
+  if (o) return fill(texts.found, o.ref, o.status, o.icon);
   // A bare number that is not an order may be anything else: stay quiet. Asked about an order: say so.
   return q.explicit ? fill(texts.missing, q.ref, "") : null;
 }
