@@ -284,6 +284,8 @@ export async function deleteTenantData(db: D1Database, tenantId: number): Promis
     db.prepare(`DELETE FROM participants WHERE account_id IN ${ACC}`).bind(t),
     db.prepare(`DELETE FROM webhook_events WHERE account_ig_id IN ${IG}`).bind(t),
     db.prepare(`DELETE FROM media_cache WHERE account_id IN ${ACC}`).bind(t),
+    db.prepare("DELETE FROM wheel_spins WHERE tenant_id = ?").bind(t),
+    db.prepare("DELETE FROM wheels WHERE tenant_id = ?").bind(t),
     db.prepare("DELETE FROM campaign_keywords WHERE campaign_id IN (SELECT id FROM campaigns WHERE tenant_id = ?)").bind(t),
     db.prepare("DELETE FROM campaign_media WHERE campaign_id IN (SELECT id FROM campaigns WHERE tenant_id = ?)").bind(t),
     db.prepare("DELETE FROM campaigns WHERE tenant_id = ?").bind(t),

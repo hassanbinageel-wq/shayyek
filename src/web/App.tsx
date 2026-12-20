@@ -47,6 +47,7 @@ const InboxPage = lazyPage(() => import("./pages/Inbox"), "InboxPage");
 const DrawsHomePage = lazyPage(() => import("./pages/Draws"), "DrawsHomePage");
 const DrawPage = lazyPage(() => import("./pages/Draws"), "DrawPage");
 const CardDesignsPage = lazyPage(() => import("./pages/CardDesigns"), "CardDesignsPage");
+const WheelsPage = lazyPage(() => import("./pages/Wheels"), "WheelsPage");
 const TemplatesPage = lazyPage(() => import("./pages/Templates"), "TemplatesPage");
 const LogsPage = lazyPage(() => import("./pages/Logs"), "LogsPage");
 const SimulatorPage = lazyPage(() => import("./pages/Simulator"), "SimulatorPage");
@@ -344,6 +345,7 @@ export function App() {
       case "/logs": page = <LogsPage />; break;
       case "/draws": page = <DrawsHomePage />; break;
       case "/draws/designs": page = <CardDesignsPage />; break;
+      case "/draws/wheel": page = <WheelsPage />; break;
       case "/inbox": page = <InboxPage />; break;
       case "/simulator": page = <SimulatorPage />; break;
       case "/settings": page = <SettingsPage theme={theme} setTheme={setTheme} onLogout={logout} username={username} />; break;
@@ -377,7 +379,7 @@ export function App() {
 
   const current = NAV.find((n) => isActive(n.to));
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
-  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : current?.label ?? "الصفحة غير موجودة";
+  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" ? "عجلة الحظ" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
   // Sections a customer's plan does not include: the menu item shows a lock and opens the upgrade box.
   const lockedFeature = (to: string): string | null => {

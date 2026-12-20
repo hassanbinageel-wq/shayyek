@@ -121,6 +121,9 @@ import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, ty
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { ORDER_REPLY_SETTING } from "./services/orderstatus";
+import { cleanPrizes, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
+import { enqueue } from "./engine/jobs";
+import { wheelCsp, wheelPage } from "./pages-wheel";
 
 type C = Context<AppEnv>;
 
@@ -532,6 +535,42 @@ export function createApp() {
     if (msgs.length) c.executionCtx.waitUntil(handleWaMessages(c.env, msgs));
     return c.text("ok", 200);
   });
+  // «عجلة الحظ»: the person's wheel page (the link in their DM) and its one spin. Public; the token is the key.
+  app.get("/w/:token", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const v = await spinByToken(c.env.DB, c.req.param("token"));
+    if (!v || (!v.wheel.enabled && v.spin.spun_at === null)) {
+      c.header("Content-Security-Policy", PAGE_CSP);
+      return c.html(oauthResultPage(false, "رابط العجلة غير صالح أو انتهت العجلة.", "web", c.env.APP_DEEP_LINK), 404);
+    }
+    if (!v.spin.spun_at) await run(c.env.DB, "UPDATE wheel_spins SET opened_at = COALESCE(opened_at, ?) WHERE id = ?", Date.now(), v.spin.id);
+    const acc = await first<{ username: string | null }>(c.env.DB, "SELECT username FROM instagram_accounts WHERE tenant_id = ? ORDER BY id LIMIT 1", v.wheel.tenant_id);
+    const nonce = randomToken(16);
+    c.header("Content-Security-Policy", wheelCsp(nonce));
+    const done = v.spin.spun_at !== null && v.spin.prize_index !== null ? { index: v.spin.prize_index, label: v.prizes[v.spin.prize_index]?.label ?? "", code: v.spin.code ?? "" } : null;
+    return c.html(wheelPage({ nonce, token: c.req.param("token"), store: acc?.username ? `@${acc.username}` : "عجلة الحظ", title: v.wheel.title?.trim() || "لف وجرّب حظك!", prizes: v.prizes, done, shopUrl: v.wheel.shop_url }));
+  });
+  app.post("/w/:token/spin", async (c) => {
+    if (!(await rateLimit(c.env.DB, `wheel:${c.req.header("CF-Connecting-IP") ?? "?"}`, 30, 3_600_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة — حاول بعد شوي");
+    const v = await spinByToken(c.env.DB, c.req.param("token"));
+    if (!v) return apiError(c, 404, "not_found", "رابط العجلة غير صالح");
+    const r = await spinOnce(c.env.DB, v);
+    if (!r) return apiError(c, 409, "wheel_off", "العجلة متوقفة حاليًا");
+    let dm = false;
+    if (r.fresh) {
+      // The prize code also goes to the person's DM (inside the 24 hours that the automation's message opened).
+      const text = prizeMessage(r.prize);
+      const part = text ? await first<{ account_id: number; is_demo: number; last_user_message_at: number | null }>(c.env.DB, "SELECT account_id, is_demo, last_user_message_at FROM participants WHERE id = ?", v.spin.participant_id) : null;
+      // Only inside Meta's 24 hours since the person's last message (a comment alone does not open it).
+      if (text && part && part.last_user_message_at && Date.now() - part.last_user_message_at < 24 * 3_600_000) {
+        await enqueue(c.env.DB, { kind: "order_reply", accountId: part.account_id, isDemo: part.is_demo === 1, payload: { participant_id: v.spin.participant_id, text }, dedupKey: `wheel:${v.spin.id}` }, Date.now());
+        dm = true;
+      }
+      await audit(c.env.DB, v.wheel.tenant_id, "wheel", "wheel.spun", `wheel:${v.wheel.id}`, { prize: r.prize.label });
+    }
+    return c.json({ index: r.index, label: r.prize.label, code: r.prize.code || "", dm });
+  });
+
   // The signup page: opened from «الربط» with a one-time state; loads Meta's SDK under its own CSP.
   app.get("/wa/signup", async (c) => {
     const state = c.req.query("state") ?? "";
@@ -3527,6 +3566,56 @@ export function createApp() {
       return res;
     });
     return c.json({ url: tokenFailed ? null : r.url });
+  });
+
+  // ---- «عجلة الحظ»: one wheel per Instagram automation (its content link becomes the wheel link).
+  const wheelAllowed = async (c: C) => {
+    const e = await ENT(c);
+    return e.owner || (e.active && e.limits.draws_per_month !== 0);
+  };
+  api.get("/wheels", async (c) => {
+    const campaigns = await all<{ id: number; name: string; status: string; type: string }>(c.env.DB, "SELECT id, name, status, type FROM campaigns WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY id DESC", T(c));
+    return c.json({ allowed: await wheelAllowed(c), wheels: await wheelStats(c.env.DB, T(c)), campaigns });
+  });
+  const wheelCampaign = (c: C) => first<{ id: number; final_url: string | null }>(c.env.DB, "SELECT id, final_url FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", Number(c.req.param("cid")), T(c));
+  api.get("/wheels/campaign/:cid", async (c) => {
+    if (!(await wheelCampaign(c))) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    const w = await first<any>(c.env.DB, "SELECT * FROM wheels WHERE campaign_id = ? AND tenant_id = ?", Number(c.req.param("cid")), T(c));
+    return c.json({ wheel: w ? { ...w, prizes: parsePrizes(w.prizes) } : null });
+  });
+  api.put("/wheels/campaign/:cid", async (c) => {
+    if (!(await wheelAllowed(c))) return apiError(c, 403, "plan_feature", "باقتك لا تشمل: عجلة الحظ (مع السحوبات) — رقِّ باقتك من صفحة «اشتراكي»");
+    const camp = await wheelCampaign(c);
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    const p = await parseBody(c, z.object({
+      enabled: z.boolean().default(true),
+      title: z.string().trim().max(60).nullable().optional(),
+      message: z.string().trim().max(600).nullable().optional(),
+      shop_url: z.string().trim().url("رابط المتجر غير صحيح").max(500).nullable().optional().or(z.literal("")),
+      prizes: z.array(z.object({ label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional() })).max(8),
+    }));
+    if (!p.ok) return p.res;
+    const prizes = cleanPrizes(p.data.prizes);
+    if (typeof prizes === "string") return apiError(c, 422, "validation", prizes);
+    const now = Date.now();
+    const shop = p.data.shop_url || null;
+    if (shop && !/^https:\/\//i.test(shop)) return apiError(c, 422, "validation", "رابط المتجر لازم يبدأ بـ https://");
+    await run(
+      c.env.DB,
+      `INSERT INTO wheels (tenant_id, campaign_id, enabled, title, message, prizes, shop_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(campaign_id) DO UPDATE SET enabled = excluded.enabled, title = excluded.title, message = excluded.message, prizes = excluded.prizes, shop_url = excluded.shop_url, updated_at = excluded.updated_at`,
+      T(c), camp.id, p.data.enabled ? 1 : 0, p.data.title || null, p.data.message || null, JSON.stringify(prizes), shop, now, now,
+    );
+    await audit(c.env.DB, T(c), c.get("session").username, "wheel.saved", `campaign:${camp.id}`, { enabled: p.data.enabled, prizes: prizes.length });
+    return c.json({ ok: true });
+  });
+  api.delete("/wheels/campaign/:cid", async (c) => {
+    const camp = await wheelCampaign(c);
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    await run(c.env.DB, "DELETE FROM wheel_spins WHERE wheel_id IN (SELECT id FROM wheels WHERE campaign_id = ? AND tenant_id = ?)", camp.id, T(c));
+    await run(c.env.DB, "DELETE FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
+    await audit(c.env.DB, T(c), c.get("session").username, "wheel.deleted", `campaign:${camp.id}`);
+    return c.json({ ok: true });
   });
 
   // ---- Campaigns

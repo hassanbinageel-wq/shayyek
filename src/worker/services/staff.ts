@@ -36,6 +36,7 @@ const RULES: Rule[] = [
   { re: /^\/growth\/posts$/, perms: ["store"], read: true },
   { re: /^\/schedule(\/.*)?$/, perms: ["schedule"] },
   { re: /^\/(draws|card-designs)(\/.*)?$/, perms: ["draws"] },
+  { re: /^\/wheels(\/.*)?$/, perms: ["draws"] },
   { re: /^\/(analytics|growth)(\/.*)?$/, perms: ["analytics"] },
   { re: /^\/store\/(analytics|campaigns\/\d+|products|costs)$/, perms: ["store"] },
   { re: /^\/stores$/, perms: ["store"], read: true },
@@ -57,7 +58,7 @@ export function staffAllowed(method: string, path: string, perms: string[]): boo
 const PLATFORM_PATHS: Array<[RegExp, StaffPlatform]> = [
   [/^\/(facebook|fb-inbox)(\/|$)/, "facebook"],
   [/^\/(whatsapp|wa-inbox)(\/|$)/, "whatsapp"],
-  [/^\/(campaigns|templates|simulate|media|schedule|analytics|growth|recover|dm-menu)(\/|$)/, "instagram"],
+  [/^\/(campaigns|templates|simulate|media|schedule|analytics|growth|recover|dm-menu|wheels)(\/|$)/, "instagram"],
   [/^\/inbox\/(\d+|avatars)(\/|$)/, "instagram"],
 ];
 

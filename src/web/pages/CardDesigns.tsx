@@ -7,11 +7,12 @@ import { CARD_FONTS, CARD_ICONS, CARD_LAYOUTS, CARD_SIZES, CARD_THEMES, CARD_VAR
 import { RemixIcon, remixExists, remixName } from "../components/RemixIcon";
 import { compressBackground, compressLogo, loadCardFont, renderCard } from "../lib/card";
 
-export function DrawsTabs({ active }: { active: "draws" | "designs" }) {
+export function DrawsTabs({ active }: { active: "draws" | "designs" | "wheel" }) {
   return (
     <div className="surface-2 inline-flex rounded-full p-1 text-sm">
       <Link to="/draws" className={`rounded-full px-4 py-1.5 font-semibold ${active === "draws" ? "bg-[var(--surface)] shadow" : "muted"}`}>🎁 السحوبات</Link>
       <Link to="/draws/designs" className={`rounded-full px-4 py-1.5 font-semibold ${active === "designs" ? "bg-[var(--surface)] shadow" : "muted"}`}>🎨 تصاميم التهنئة</Link>
+      <Link to="/draws/wheel" className={`rounded-full px-4 py-1.5 font-semibold ${active === "wheel" ? "bg-[var(--surface)] shadow" : "muted"}`}>🎡 عجلة الحظ</Link>
     </div>
   );
 }

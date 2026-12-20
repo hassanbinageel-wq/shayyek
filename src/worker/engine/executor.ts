@@ -23,6 +23,7 @@ import {
 import { buttonPayload, processEvent, type EventRow } from "./events";
 import { campaignMenuRoot, loadMenu, menuMessage } from "./menu";
 import { findNode, menuParts, parseMenuRoot, type MenuNode } from "../../shared/menu";
+import { activeWheel, DEFAULT_WHEEL_MESSAGE, wheelLink } from "../services/wheel";
 import {
   AUTO_RECHECK,
   AUTO_RECHECK_DELAY_MS,
@@ -523,6 +524,16 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
     if (root && (ent.owner || ent.limits.dm_menu || l.flow.is_demo === 1)) {
       msg = menuMessage(root, l.campaign.id);
       await trackMenuLink(ctx, l.flow.id, l.campaign.track_clicks, root.key, msg);
+    }
+  }
+  // «عجلة الحظ»: the person's wheel link instead of the content link (while the wheel is on and the plan has draws).
+  if (isContent && !l.campaign.send_menu && ctx.publicBaseUrl) {
+    const wheel = await activeWheel(ctx.db, l.campaign.id);
+    const ent = wheel ? await getEntitlement(ctx.db, l.account.tenant_id, ctx.now()) : null;
+    if (wheel && ent && (ent.owner || ent.limits.draws_per_month !== 0 || l.flow.is_demo === 1)) {
+      const url = await wheelLink(ctx.db, wheel, l.participant.id, l.flow.id, ctx.publicBaseUrl, ctx.now());
+      const text = (wheel.message?.trim() || DEFAULT_WHEEL_MESSAGE).slice(0, 600);
+      msg = { text: `${text}\n${url}`, linkButton: { title: "🎡 لف العجلة", url, text } };
     }
   }
   if (isContent && msg.linkButton) await trackLink(ctx, l, msg);
