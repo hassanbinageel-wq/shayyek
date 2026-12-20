@@ -202,7 +202,7 @@ describe("Manual connect and message templates", () => {
     const auth = String((init?.headers as any)?.Authorization ?? "");
     if (auth.includes("BAD")) return new Response(JSON.stringify({ error: { message: "Invalid OAuth access token" } }), { status: 401 });
     if (url.includes("/phone_numbers")) return new Response(JSON.stringify({ data: [{ id: "141911789004565", display_phone_number: "+1 555-018-2064", verified_name: "Test Number" }] }));
-    if (url.includes("/message_templates?fields")) return new Response(JSON.stringify({ data: [{ id: "t1", name: "order_ready", status: "APPROVED", category: "UTILITY", language: "ar", components: [{ type: "BODY", text: "طلبك {{1}} جاهز" }], rejected_reason: "NONE" }] }));
+    if (url.includes("/message_templates?fields")) return new Response(JSON.stringify({ data: [{ id: "t1", name: "order_ready", status: "APPROVED", category: "UTILITY", language: "ar", components: [{ type: "BODY", text: "طلبك {{1}} جاهز", example: { body_text: [["أحمد"]] } }], rejected_reason: "NONE" }] }));
     if (url.endsWith("/message_templates")) return new Response(JSON.stringify({ id: "t2", status: "PENDING", category: "MARKETING" }));
     return new Response(JSON.stringify({ success: true }));
   }) as typeof fetch;
@@ -232,7 +232,7 @@ describe("Manual connect and message templates", () => {
     await connect(tA, "PA");
     const list = await listTemplates(env(), tA, meta);
     expect(sent[0].url.startsWith("WPA/message_templates")).toBe(true);
-    expect(list[0]).toMatchObject({ name: "order_ready", status: "APPROVED", body: "طلبك {{1}} جاهز", rejected_reason: null });
+    expect(list[0]).toMatchObject({ name: "order_ready", status: "APPROVED", body: "طلبك {{1}} جاهز", rejected_reason: null, examples: ["أحمد"] });
     // B has no number: nothing reaches Meta, and A's WABA is never used for B
     sent = [];
     await expect(listTemplates(env(), tB, meta)).rejects.toMatchObject({ code: "not_connected" });

@@ -19,7 +19,7 @@ export function TemplateTabs({ active, showWa }: { active: "texts" | "whatsapp";
   );
 }
 
-type Tpl = { id: string; name: string; status: string; category: string; language: string; body: string; header: string | null; footer: string | null; rejected_reason: string | null };
+type Tpl = { id: string; name: string; status: string; category: string; language: string; body: string; header: string | null; footer: string | null; rejected_reason: string | null; examples?: string[] };
 
 const STATUS: Record<string, [string, string]> = {
   APPROVED: ["معتمد ✓", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"],
@@ -29,6 +29,14 @@ const STATUS: Record<string, [string, string]> = {
   DISABLED: ["معطّل", "surface-2 muted"],
 };
 const CATEGORY: Record<string, string> = { MARKETING: "تسويق", UTILITY: "خدمة/تحديث طلب", AUTHENTICATION: "تحقق" };
+// The last number a test went to, kept on this device only (so the next test needs one tap).
+const lastTo = () => {
+  try {
+    return localStorage.getItem("wa_test_to") ?? "";
+  } catch {
+    return "";
+  }
+};
 const vars = (body: string) => [...new Set([...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
 const fill = (body: string, ex: string[]) => body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => ex[Number(n) - 1] || `{{${n}}}`);
 
@@ -127,7 +135,7 @@ export function WaTemplatesPage() {
                   <Bubble header={t.header} body={t.body} footer={t.footer} />
                   {t.rejected_reason && <Alert tone="bad">سبب الرفض: {t.rejected_reason}</Alert>}
                   <div className="flex flex-wrap gap-2">
-                    <button className="btn btn-ghost min-h-9 text-sm" disabled={t.status !== "APPROVED"} title={t.status !== "APPROVED" ? "بعد اعتماد Meta" : ""} onClick={() => setSend({ t, to: "", params: vars(t.body).map(() => "") })}>إرسال تجربة</button>
+                    <button className="btn btn-ghost min-h-9 text-sm" disabled={t.status !== "APPROVED"} title={t.status !== "APPROVED" ? "بعد اعتماد Meta" : ""} onClick={() => setSend({ t, to: lastTo(), params: vars(t.body).map((_, i) => t.examples?.[i] ?? WA_STARTERS.find((x) => x.name === t.name)?.examples[i] ?? "") })}>إرسال تجربة</button>
                     <button
                       className="btn btn-danger min-h-9 text-sm"
                       disabled={busy}
@@ -227,6 +235,11 @@ export function WaTemplatesPage() {
               onClick={() =>
                 run(async () => {
                   await api("/api/whatsapp/templates/send", { body: { name: send.t.name, language: send.t.language, to: send.to, params: send.params } });
+                  try {
+                    localStorage.setItem("wa_test_to", send.to);
+                  } catch {
+                    /* private mode: nothing kept */
+                  }
                   toast("تم الإرسال ✓");
                   setSend(null);
                 })

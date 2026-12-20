@@ -189,7 +189,7 @@ export async function manualConnect(
 // Message templates (business-initiated messages need an approved template)
 // ---------------------------------------------------------------------------------------------------------------
 
-export type WaTemplate = { id: string; name: string; status: string; category: string; language: string; body: string; header: string | null; footer: string | null; rejected_reason: string | null };
+export type WaTemplate = { id: string; name: string; status: string; category: string; language: string; body: string; header: string | null; footer: string | null; rejected_reason: string | null; examples: string[] };
 export type WaTemplateInput = { name: string; category: "MARKETING" | "UTILITY"; language: string; header?: string | null; body: string; footer?: string | null; examples?: string[] };
 
 /** {{1}}, {{2}} … in the body, in order. Meta needs them numbered from 1 without gaps, with one example each. */
@@ -221,6 +221,8 @@ export async function listTemplates(env: Env, tenantId: number, f: Fetch = (i, i
       header: header?.format === "TEXT" && header.text ? String(header.text) : null,
       footer: comp("FOOTER")?.text ? String(comp("FOOTER").text) : null,
       rejected_reason: t.rejected_reason && t.rejected_reason !== "NONE" ? String(t.rejected_reason) : null,
+      // The example values sent with the template: they fill a test send.
+      examples: (Array.isArray(comp("BODY")?.example?.body_text?.[0]) ? comp("BODY").example.body_text[0] : []).map((x: unknown) => String(x).slice(0, 200)),
     };
   });
 }
