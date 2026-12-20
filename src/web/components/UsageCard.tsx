@@ -4,7 +4,7 @@ import { Badge, Card, Modal, Spinner, Toggle, fmtTime, toast, useAsync } from ".
 import { REASONS } from "../pages/Logs";
 
 /** Recovered comments: who commented, on which post, what happened and which messages the system sent. */
-function RecoveredList({ onClose }: { onClose: () => void }) {
+export function RecoveredList({ onClose }: { onClose: () => void }) {
   const { data, loading } = useAsync(() => api("/api/recover/items?days=7"), []);
   return (
     <Modal open onClose={onClose} title="التعليقات المسترجعة (آخر 7 أيام)">
@@ -97,77 +97,21 @@ const INFO_WRITES =
   "كل مرة يحفظ فيها النظام معلومة في قاعدة البيانات تُحسب «كتابة»: تسجيل التعليق، إنشاء مسار للشخص، حفظ الرسائل، نتيجة التحقق من المتابعة، تحديث حالة الإرسال… التفاعل الواحد يحتاج عدة كتابات، لذلك هذا غالبًا أول حد تقترب منه (100 ألف يوميًا). عند بلوغه تتوقف الردود حتى 03:00 بتوقيت السعودية بدون أي رسوم.";
 
 /** Today's (estimated) share of the Cloudflare free limits, and recovery of comments whose webhook was missed. */
+/** Owner-only: today's usage of the free platform limits. Missed comments are recovered automatically every hour. */
 export function UsageCard() {
-  const { data, reload } = useAsync(() => api("/api/usage"), []);
-  const [busy, setBusy] = useState(false);
-  const [showList, setShowList] = useState(false);
-  if (!data) return null;
-  const u = data.usage;
-  const last = data.recover_last;
-
-  const recover = async () => {
-    setBusy(true);
-    try {
-      const r = await api("/api/recover", { body: {} });
-      toast(r.skipped_reason ? `لم يُنفَّذ: ${REASON[r.skipped_reason] ?? r.skipped_reason}` : r.recovered ? `استُرجع ${r.recovered} تعليق فائت — تتم معالجتها الآن` : `فُحص ${r.media} منشور — لا توجد تعليقات فائتة ✅`);
-      reload();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const setAuto = async (v: boolean) => {
-    try {
-      await api("/api/settings", { method: "PUT", body: { auto_recover_comments: v } });
-      reload();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    }
-  };
-
+  const { data } = useAsync(() => api("/api/usage"), []);
+  const u = data?.usage;
+  if (!u) return null;
   return (
-    <Card title={u ? "استهلاك اليوم من الحد المجاني" : "استرجاع التعليقات الفائتة"}>
-      {showList && <RecoveredList onClose={() => setShowList(false)} />}
+    <Card title="استهلاك اليوم من الحد المجاني">
       <div className="space-y-3">
-        {/* Platform usage is shown to the owner only. */}
-        {u && <>
         <Bar label="الطلبات" {...u.requests} info={INFO_REQUESTS} />
         <Bar label="الكتابة في قاعدة البيانات" {...u.writes} info={INFO_WRITES} />
         <p className="muted text-xs">
           تقدير تقريبي من نشاط اليوم (الأرقام الدقيقة في لوحة Cloudflare). يتجدد الحد {fmtTime(u.reset_at)} (03:00 بتوقيت السعودية). عند بلوغ 100% تتوقف
           الردود مؤقتًا بدون أي رسوم، ثم تكمل تلقائيًا.
         </p>
-        </>}
-        <div className={u ? "border-t border-[var(--border)] pt-3" : ""}>
-          {u && <div className="mb-2 font-semibold">استرجاع التعليقات الفائتة</div>}
-          <p className="muted mb-2 text-xs">
-            يقرأ آخر التعليقات على منشورات أتمتتك النشطة ويرد على أي تعليق مطابق ما وصله رد (خلال 7 أيام، وبعد تفعيل الأتمتة). لا يرد على نفس التعليق مرتين.
-          </p>
-          <p className="muted mb-2 text-xs">
-            💡 انتهى اشتراكك أو خلصت رسائلك وعلّق ناس على منشوراتك وما وصلهم رد؟ بعد ما تجدد اشتراكك أو تشحن رسائل، اضغط «استرجع الآن» ويوصلهم الرد
-            اللي فاتهم — بشرط ما يكون مر على تعليقهم أكثر من 7 أيام (حد إنستقرام للرد الخاص).
-          </p>
-          <Toggle checked={!!data.auto_recover} onChange={setAuto} label="استرجاع تلقائي كل ساعة" />
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <button className="btn btn-ghost" disabled={busy} onClick={recover}>{busy ? "جارٍ الفحص…" : "🔄 استرجع الآن"}</button>
-            <button className="btn btn-ghost" onClick={() => setShowList(true)}>📋 عرض التعليقات المسترجعة</button>
-            {last?.at && (
-              <span className="muted text-xs">
-                آخر فحص {fmtTime(last.at)}{last.auto ? " (تلقائي)" : ""}: {last.skipped_reason ? REASON[last.skipped_reason] ?? last.skipped_reason : `${last.media} منشور، استُرجع ${last.recovered}`}
-              </span>
-            )}
-          </div>
-        </div>
       </div>
     </Card>
   );
 }
-
-const REASON: Record<string, string> = {
-  no_account: "الحساب غير مربوط",
-  automation_paused: "الأتمتة متوقفة",
-  no_active_comment_campaign: "لا توجد أتمتة تعليقات نشطة",
-  no_media: "لا توجد منشورات للفحص",
-  no_token: "التفويض غير متاح — أعد الربط",
-};

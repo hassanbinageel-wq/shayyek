@@ -234,41 +234,10 @@ export function DashboardPage() {
 
       {!isStaff() && <UsageCard />}
 
-      {!fresh && <details className="card group p-0">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-5 py-3 font-bold [&::-webkit-details-marker]:hidden">
-          تفاصيل المدة
-          <Icon name="chev" size={18} className="muted transition group-open:rotate-180" />
-        </summary>
-        <div className="grid grid-cols-2 gap-3 border-t border-[var(--border)] p-4 sm:grid-cols-3 sm:p-5 lg:grid-cols-4">
-          <MiniStat label="تعليقات" value={sum(ev, (r) => r.event_type === "comment")} />
-          <MiniStat label="ردود ستوري" value={sum(ev, (r) => r.event_type === "story_reply")} />
-          <MiniStat label="منشن ستوري" value={sum(ev, (r) => r.event_type === "story_mention")} />
-          <MiniStat label="ردود عامة مقبولة" value={sum(jobs, (r) => r.kind === "public_reply" && r.status === "accepted")} />
-          <MiniStat label="بانتظار التفاعل" value={sum(flows, (r) => r.state === "awaiting_user_interaction")} tone="warn" />
-          <MiniStat label="بانتظار المتابعة" value={sum(flows, (r) => r.state === "awaiting_follow")} tone="warn" />
-          <MiniStat label="فشل" value={sum(jobs, (r) => r.status === "failed")} tone="bad" />
-          <MiniStat
-            label="معلّقة / غير مؤكدة"
-            value={`${sum(jobs, (r) => ["pending", "retry_scheduled", "processing"].includes(r.status))} / ${sum(jobs, (r) => r.status === "uncertain")}`}
-            tone="warn"
-            hint="غير المؤكدة تحتاج مراجعة يدوية"
-          />
-        </div>
-      </details>}
     </div>
   );
 }
 
-function MiniStat({ label, value, tone, hint }: { label: string; value: number | string; tone?: "warn" | "bad"; hint?: string }) {
-  const c = tone === "warn" ? "text-amber-600 dark:text-amber-400" : tone === "bad" ? "text-red-600 dark:text-red-400" : "";
-  return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
-      <div className="muted text-xs">{label}</div>
-      <div className={`font-display text-xl font-extrabold tabular-nums ${c}`}>{typeof value === "number" ? fmt(value) : value}</div>
-      {hint && <div className="muted text-[11px]">{hint}</div>}
-    </div>
-  );
-}
 
 /** First steps for a new account; disappears once an account (Instagram or Facebook) is connected and an automation is running. */
 function GettingStarted({ connected, igName, total, active }: { connected: boolean; igName: string | null; total: number; active: number }) {

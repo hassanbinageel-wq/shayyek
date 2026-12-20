@@ -12,6 +12,7 @@ import { PushCard } from "../components/PushCard";
 import { Icon } from "../components/Icon";
 import { Alert, Card, InfoDot, PageHeader, Spinner, Toggle, setTz, toast, useAsync } from "../components/ui";
 import { bioUser, disableBio } from "../lib/biometric";
+import { RecoveredList } from "../components/UsageCard";
 
 const SECTIONS: Array<[string, string, string, string]> = [
   ["general", "عام", "settings", "المنطقة الزمنية واسترجاع التعليقات"],
@@ -72,6 +73,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
     return [fromUrl, saved].find((x) => x && SECTION_IDS.includes(x)) ?? "general";
   });
   const [dirty, setDirty] = useState(false);
+  const [showRecovered, setShowRecovered] = useState(false);
   useEffect(() => {
     if (data) setS(data.settings);
   }, [data]);
@@ -186,6 +188,8 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
                   label={<span className="inline-flex items-center gap-1.5">استرجاع التعليقات الفائتة<InfoDot text="أحيانًا ما توصلنا بعض التعليقات من Meta. كل ساعة يراجع النظام تعليقات منشورات أتمتتك النشطة في آخر 7 أيام، ويرد على اللي فاتت حسب قواعد الأتمتة، بدون تكرار على من سبق الرد عليه. Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط." /></span>}
                   description="كل ساعة، خلال 7 أيام (التعليقات اللي ما وصلت من Meta)"
                 />
+                <button type="button" className="btn btn-ghost self-start" onClick={() => setShowRecovered(true)}>📋 عرض التعليقات المسترجعة</button>
+                {showRecovered && <RecoveredList onClose={() => setShowRecovered(false)} />}
               </div>
             </Card>
           </section>}
