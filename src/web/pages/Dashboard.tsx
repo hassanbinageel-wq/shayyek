@@ -103,6 +103,8 @@ export function DashboardPage() {
       <EmailNudge />
       {!isStaff() && <GettingStarted connected={!!acc && acc.status === "active"} igName={acc?.username ?? null} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
 
+      {(!fresh || !!fbInfo?.page) && <ValueCard />}
+
       {!fresh && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {[
           { label: "تفاعلات مستلمة", value: received, hint: "تعليقات وردود ومنشن ستوري", info: "كل تعليق أو رد على ستوري أو منشن في ستوري وصل للنظام خلال المدة المختارة، ومعها المكرر واللي ما طابق كلمات الأتمتة.", icon: "msg", accent: "violet", s: series?.comments, c: "#7c3aed" },
@@ -336,5 +338,70 @@ function EmailNudge() {
       📧 {data.email ? "أكّد إيميلك" : "أضف إيميلك"} عشان تقدر تسترجع حسابك لو نسيت كلمة المرور.{" "}
       <Link to="/settings" className="font-bold underline">من الإعدادات ←</Link>
     </Alert>
+  );
+}
+
+const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+/** «كم جابت لك شيّك»: one clear number per thing the automation did this month (or last month), with a copy-to-share. */
+function ValueCard() {
+  const [back, setBack] = useState<0 | 1>(0);
+  const { data } = useAsync(() => api<any>(`/api/growth/value?back=${back}`).catch(() => null), [back]);
+  if (!data) return null;
+  const n = (v: number) => Math.round(v).toLocaleString("en-US");
+  const cur = data.store?.currency === "SAR" || !data.store?.currency ? "ر.س" : data.store.currency;
+  const month = `${AR_MONTHS[data.month.m - 1]} ${data.month.y}`;
+  const hours = data.hours_saved >= 1 ? `${n(data.hours_saved)} ساعة` : `${n(data.replies)} دقيقة`;
+  const lines = [
+    `🎁 كم جابت لي شيّك — ${month}`,
+    `👥 ردّت على ${n(data.people)} شخص`,
+    `💬 ${n(data.replies)} رد تلقائي`,
+    ...(data.clicked ? [`🔗 ${n(data.clicked)} ضغطوا الرابط`] : []),
+    ...(data.store && data.store.orders ? [`🛍️ ${n(data.store.orders)} طلب من الأتمتة بقيمة ${n(data.store.revenue)} ${cur}`] : []),
+    `⏱️ وفّرت عليّ تقريبًا ${hours}`,
+  ];
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      toast("تم النسخ — شاركه وين ما تبغى");
+    } catch {
+      toast("ما قدرنا ننسخ — انسخه يدويًا", "bad");
+    }
+  };
+  const tiles: Array<{ icon: string; label: string; value: string; hint?: string }> = [
+    { icon: "👥", label: "ردّينا على", value: `${n(data.people)} شخص` },
+    { icon: "💬", label: "ردود تلقائية", value: n(data.replies), hint: "رسائل خاصة وردود على التعليقات" },
+    { icon: "🔗", label: "ضغطوا الرابط", value: n(data.clicked) },
+    ...(data.store ? [{ icon: "🛍️", label: "طلبات من أتمتتك", value: `${n(data.store.orders)}`, hint: data.store.orders ? `بقيمة ${n(data.store.revenue)} ${cur}` : "بكود الخصم في الأتمتة" }] : []),
+    { icon: "⏱️", label: "وقت وفّرناه عليك", value: `≈ ${hours}`, hint: "تقدير: دقيقة لكل رد" },
+  ];
+  return (
+    <Card
+      title={<span className="flex items-center gap-2">🎁 كم جابت لك شيّك</span>}
+      action={
+        <div className="flex items-center gap-2">
+          <div className="seg" role="group" aria-label="الشهر">
+            <button type="button" aria-pressed={back === 0} className={back === 0 ? "on" : ""} onClick={() => setBack(0)}>هذا الشهر</button>
+            <button type="button" aria-pressed={back === 1} className={back === 1 ? "on" : ""} onClick={() => setBack(1)}>الشهر الماضي</button>
+          </div>
+          <button className="btn btn-ghost min-h-9 px-3 text-xs" onClick={copy}>📋 نسخ</button>
+        </div>
+      }
+    >
+      <p className="font-display mb-4 text-lg font-extrabold leading-8 sm:text-xl">
+        في {month} ردّت شيّك على <span className="text-[var(--primary)]">{n(data.people)} شخص</span> بـ {n(data.replies)} رد تلقائي
+        {data.store && data.store.orders ? <>، وجابت لك <span className="text-emerald-600 dark:text-emerald-400">{n(data.store.orders)} طلب بقيمة {n(data.store.revenue)} {cur}</span></> : null}
+        ، ووفّرت عليك تقريبًا <span className="text-[var(--primary)]">{hours}</span>.
+      </p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {tiles.map((t) => (
+          <div key={t.label} className="surface-2 rounded-2xl p-3">
+            <div className="muted text-xs">{t.icon} {t.label}</div>
+            <div className="font-display mt-1 text-xl font-extrabold tabular-nums">{t.value}</div>
+            {t.hint && <div className="muted text-[11px]">{t.hint}</div>}
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

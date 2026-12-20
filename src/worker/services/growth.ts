@@ -295,3 +295,71 @@ export function weeklyText(r: Awaited<ReturnType<typeof weeklyReport>>, link?: s
   if (link) lines.push("", `التقرير الكامل: ${link}`);
   return lines.join("\n");
 }
+
+// ---- «كم جابت لك شيّك»: what the automation did for the customer in a calendar month -------------------------------
+
+/** Minutes a person would spend answering one message by hand (for the «time saved» estimate). */
+export const MINUTES_PER_REPLY = 1;
+
+/** The calendar month (in the customer's time zone) `back` months before the current one: [start, end). */
+export function monthRange(tzOffsetMin: number, back = 0, now = Date.now()): { from: number; to: number; y: number; m: number } {
+  const off = tzOffsetMin * 60_000;
+  const local = new Date(now + off);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth() - back;
+  const from = Date.UTC(y, m, 1) - off;
+  const to = Date.UTC(y, m + 1, 1) - off;
+  const d = new Date(Date.UTC(y, m, 1));
+  return { from, to: Math.min(to, now), y: d.getUTCFullYear(), m: d.getUTCMonth() + 1 };
+}
+
+export async function valueReport(db: D1Database, t: number, tzOffsetMin: number, back = 0, now = Date.now()) {
+  const r = monthRange(tzOffsetMin, back, now);
+  const { from, to } = r;
+  const [ig, igSends, fb, wa] = await Promise.all([
+    first<{ people: number; clicked: number; delivered: number }>(
+      db,
+      `SELECT COUNT(DISTINCT participant_id) AS people,
+              COUNT(DISTINCT CASE WHEN link_clicks > 0 THEN participant_id END) AS clicked,
+              COUNT(DISTINCT CASE WHEN state = 'content_sent' THEN participant_id END) AS delivered
+         FROM conversation_flows WHERE account_id IN ${ACC} AND is_demo = 0 AND created_at >= ? AND created_at < ?`,
+      t, from, to,
+    ),
+    // Automatic messages and public replies accepted by Instagram (one indexed read per account).
+    first<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM action_jobs WHERE account_id IN ${ACC} AND created_at >= ? AND created_at < ? AND is_demo = 0 AND status = 'accepted'
+          AND kind IN ('send_message','public_reply','menu_send','order_reply')`,
+      t, from, to,
+    ),
+    first<{ people: number; replies: number }>(
+      db,
+      `SELECT COUNT(DISTINCT CASE WHEN dm_status = 'sent' OR public_status = 'sent' THEN from_id END) AS people,
+              COALESCE(SUM((dm_status = 'sent') + (public_status = 'sent')), 0) AS replies
+         FROM facebook_replies WHERE tenant_id = ? AND created_at >= ? AND created_at < ?`,
+      t, from, to,
+    ),
+    first<{ people: number; replies: number }>(
+      db,
+      "SELECT COUNT(DISTINCT user_id) AS people, COUNT(*) AS replies FROM whatsapp_replies WHERE tenant_id = ? AND status = 'sent' AND created_at >= ? AND created_at < ?",
+      t, from, to,
+    ),
+  ]);
+  const store = await storeAnalytics(db, t, { from, to, tzOffsetMin });
+  const s: any = store.store ? store : null;
+  const replies = (igSends?.n ?? 0) + (fb?.replies ?? 0) + (wa?.replies ?? 0);
+  return {
+    month: { y: r.y, m: r.m, from, to },
+    people: (ig?.people ?? 0) + (fb?.people ?? 0) + (wa?.people ?? 0),
+    replies,
+    delivered: ig?.delivered ?? 0,
+    clicked: ig?.clicked ?? 0,
+    by_platform: {
+      instagram: { people: ig?.people ?? 0, replies: igSends?.n ?? 0 },
+      facebook: { people: fb?.people ?? 0, replies: fb?.replies ?? 0 },
+      whatsapp: { people: wa?.people ?? 0, replies: wa?.replies ?? 0 },
+    },
+    hours_saved: Math.round((replies * MINUTES_PER_REPLY) / 6) / 10,
+    store: s ? { currency: s.totals.currency, orders: s.totals.attributed_orders as number, revenue: s.totals.attributed_revenue as number } : null,
+  };
+}

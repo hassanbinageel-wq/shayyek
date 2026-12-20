@@ -75,7 +75,7 @@ import { HUMAN_AGENT_WINDOW_MS, MESSAGING_WINDOW_MS } from "./engine/context";
 import { cfPlan, estimateUsage, PAID_LIMITS, platformUsage } from "./services/usage";
 import { cloudflareUsage } from "./services/cfusage";
 import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook } from "./services/salla";
-import { bestTimes, postSales, weeklyReport } from "./services/growth";
+import { bestTimes, postSales, valueReport, weeklyReport } from "./services/growth";
 import { applyReferral, customerHealth, findCoupon, normCode, publicCoupon, referralDays, referralMessages, referralStats } from "./services/customers";
 import { storeAnalytics, storeCampaignDetail, storeProductCosts, storeProducts } from "./services/store";
 import { domainInfo } from "./services/domain";
@@ -4097,6 +4097,12 @@ export function createApp() {
   api.get("/growth/best-times", async (c) => {
     const tz = await getSetting<string>(c.env.DB, T(c), "timezone", "Asia/Riyadh");
     return c.json(await bestTimes(c.env.DB, T(c), tzOffsetMinutes(tz || "Asia/Riyadh")));
+  });
+  // «كم جابت لك شيّك»: this month (back=0) or the one before (back=1), in the customer's time zone.
+  api.get("/growth/value", async (c) => {
+    const back = c.req.query("back") === "1" ? 1 : 0;
+    const tz = await getSetting<string>(c.env.DB, T(c), "timezone", "Asia/Riyadh");
+    return c.json({ generated_at: Date.now(), ...(await valueReport(c.env.DB, T(c), tzOffsetMinutes(tz || "Asia/Riyadh"), back)) });
   });
   api.get("/growth/weekly", async (c) => {
     const blocked = await planBlock(c, "campaign_stats");
