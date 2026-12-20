@@ -821,7 +821,7 @@ function PlansTab() {
           description={settings.facebook_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون صفحاتهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
         />
       </Card>
-      <Card title="🟢 ربط واتساب">
+      <Card title={<span className="inline-flex items-center gap-2"><WhatsAppLogo size={22} />ربط واتساب</span>}>
         <Field label="رقم إعداد Embedded Signup (Configuration ID)" hint="من لوحة Meta: Facebook Login for Business ← Configurations ← إعداد «WhatsApp Embedded Signup». رقم عام وليس سرًا.">
           <div className="flex gap-2">
             <input className="input flex-1" dir="ltr" inputMode="numeric" value={waConfig ?? settings.wa_config_id ?? ""} onChange={(e) => setWaConfig(e.target.value.replace(/\D/g, ""))} placeholder="1234567890" />
