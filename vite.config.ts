@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => {
             globIgnores: ["**/push-sw.js", "**/remixicon-*", "**/jspdf*", "**/html2canvas*", "**/purify*", "**/index.es-*"],
             navigateFallback: "/index.html",
             // Server routes: tracked campaign links (/l/), media (/m/), card links (/c/) — never the app shell.
-            navigateFallbackDenylist: [/^\/api\//, /^\/l\//, /^\/m\//, /^\/c\//, /^\/webhooks\//, /^\/oauth\//, /^\/meta\//, /^\/privacy/, /^\/terms/, /^\/refund/, /^\/data-deletion/, /^\/healthz/, /^\/app\.apk/, /^\/pricing/],
+            navigateFallbackDenylist: [/^\/api\//, /^\/wa\//, /^\/w\//, /^\/l\//, /^\/m\//, /^\/c\//, /^\/webhooks\//, /^\/oauth\//, /^\/meta\//, /^\/privacy/, /^\/terms/, /^\/refund/, /^\/data-deletion/, /^\/healthz/, /^\/app\.apk/, /^\/pricing/],
             runtimeCaching: [],
             // Push notifications: shows them and opens the right page on tap (public/push-sw.js).
             importScripts: ["/push-sw.js"],
