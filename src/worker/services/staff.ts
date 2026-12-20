@@ -36,7 +36,7 @@ const RULES: Rule[] = [
   { re: /^\/growth\/posts$/, perms: ["store"], read: true },
   { re: /^\/schedule(\/.*)?$/, perms: ["schedule"] },
   { re: /^\/(draws|card-designs)(\/.*)?$/, perms: ["draws"] },
-  { re: /^\/wheels(\/.*)?$/, perms: ["draws"] },
+  { re: /^\/wheels(\/.*)?$/, perms: ["draws", "store"] },
   { re: /^\/(analytics|growth)(\/.*)?$/, perms: ["analytics"] },
   { re: /^\/store\/(analytics|campaigns\/\d+|products|costs)$/, perms: ["store"] },
   { re: /^\/stores$/, perms: ["store"], read: true },

@@ -48,6 +48,14 @@ describe("«وين طلبي؟» replies", () => {
     expect(await orderStatusReply(DB, 1, "p1", "وين طلبي 11112222")).toContain("ما لقيت طلب");
   });
 
+  it("uses the account holder's own wording", async () => {
+    await setSetting(DB, 1, "order_status_reply", true);
+    await setSetting(DB, 1, "order_reply_texts", { ask: "عطنا رقم الطلب يا غالي", found: "الطلب {رقم_الطلب} حالته: {الحالة}", missing: "" });
+    expect(await orderStatusReply(DB, 1, "p1", "وين طلبي")).toBe("عطنا رقم الطلب يا غالي");
+    expect(await orderStatusReply(DB, 1, "p1", "12345678")).toBe("الطلب 12345678 حالته: تم الشحن");
+    expect(await orderStatusReply(DB, 1, "p1", "طلبي 99998888")).toContain("ما لقيت طلب"); // empty → the default
+  });
+
   it("never finds another customer's order", async () => {
     const s2 = await store(2, "m2");
     await order(s2, "55556666", "delivered");

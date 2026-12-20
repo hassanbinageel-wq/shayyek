@@ -28,32 +28,79 @@ const STATUS_AR: Record<string, string> = {
   delivered: "تم التوصيل", shipped: "تم الشحن", canceled: "ملغي", cancelled: "ملغي", refunded: "مسترجع", restored: "مسترجع", restoring: "قيد الاسترجاع",
 };
 
-/** «وين طلبي؟»: the shopper writes «وين طلبي» or the order number in a DM, and gets the order's status (status only). */
-function OrderRepliesCard() {
-  const { data, reload } = useAsync(() => api<{ enabled: boolean }>("/api/store/order-replies").catch(() => null), []);
-  if (!data) return null;
-  const set = async (enabled: boolean) => {
+/** «المتجر»: store analytics, the prize wheel and order tracking, one tab each. */
+export function StoreTabs({ active }: { active: "analytics" | "wheel" | "orders" }) {
+  const tab = (to: string, key: typeof active, label: string) => (
+    <Link to={to} className={`rounded-full px-4 py-1.5 font-semibold ${active === key ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
+  );
+  return (
+    <div className="surface-2 inline-flex max-w-full overflow-x-auto rounded-full p-1 text-sm">
+      {tab("/store", "analytics", "📊 تحليل المتجر")}
+      {tab("/store/wheel", "wheel", "🎡 عجلة الحظ")}
+      {!isStaff() && tab("/store/orders", "orders", "📦 تتبّع الطلبات")}
+    </div>
+  );
+}
+
+type OrderTexts = { ask: string; found: string; missing: string };
+
+/** «تتبّع الطلبات»: a shopper writes «وين طلبي» or the order number in a DM, and gets its status (status only). */
+export function OrderTrackingPage() {
+  const { data, reload } = useAsync(() => api<{ enabled: boolean; texts: OrderTexts; defaults: OrderTexts; store: boolean }>("/api/store/order-replies"), []);
+  const [texts, setTexts] = useState<OrderTexts | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!data) return <Spinner />;
+  const t = texts ?? data.texts;
+  const dirty = !!texts && JSON.stringify(texts) !== JSON.stringify(data.texts);
+  const save = async (enabled: boolean, withTexts = false) => {
+    setBusy(true);
     try {
-      await api("/api/store/order-replies", { method: "PUT", body: { enabled } });
-      toast(enabled ? "تم التشغيل — الرد يشتغل في الخاص على إنستقرام وفيسبوك وواتساب" : "تم الإيقاف");
+      await api("/api/store/order-replies", { method: "PUT", body: { enabled, ...(withTexts ? { texts: t } : {}) } });
+      toast(withTexts ? "تم حفظ النصوص" : enabled ? "تم التشغيل — الرد يشتغل في الخاص على إنستقرام وفيسبوك وواتساب" : "تم الإيقاف");
+      setTexts(null);
       reload();
     } catch (e: any) {
       toast(e.message, "bad");
+    } finally {
+      setBusy(false);
     }
   };
+  const fill = (x: string) => x.split("{رقم_الطلب}").join("12345678").split("{الحالة}").join("تم الشحن");
+  const field = (key: keyof OrderTexts, label: string, hint: string) => (
+    <label className="block space-y-1">
+      <span className="text-sm font-bold">{label}</span>
+      <textarea className="input min-h-16" maxLength={500} placeholder={data.defaults[key]} value={t[key]} onChange={(e) => setTexts({ ...t, [key]: e.target.value })} />
+      <span className="muted block text-xs">{hint}</span>
+    </label>
+  );
   return (
-    <Card title="📦 «وين طلبي؟»">
-      <div className="space-y-2 text-sm">
-        <Toggle checked={data.enabled} onChange={set} label="رد تلقائي بحالة الطلب" description="إذا كتب العميل في الخاص «وين طلبي» أو رقم الطلب، يوصله رد بحالته من متجرك." />
-        <div className="surface-2 rounded-xl p-3 text-xs leading-6">
-          <div><span className="muted">العميل:</span> وين طلبي؟</div>
-          <div><span className="muted">الرد:</span> أرسل رقم طلبك (مثل 12345678) وأقولك حالته 📦</div>
-          <div><span className="muted">العميل:</span> 12345678</div>
-          <div><span className="muted">الرد:</span> طلبك رقم 12345678: تم الشحن 📦</div>
-        </div>
-        <p className="muted text-xs">يرسل الحالة بس — بدون اسم ولا عنوان ولا مبلغ. يشتغل لما ما يكون الشخص داخل أتمتة، ويُحسب من رسائل باقتك.</p>
+    <div className="space-y-5">
+      <PageHeader title="📦 تتبّع الطلبات" subtitle="يكتب العميل في الخاص «وين طلبي» أو رقم طلبه، ويوصله رد بحالة الطلب من متجرك." actions={<StoreTabs active="orders" />} />
+      {!data.store && <Alert tone="warn">اربط متجرك في سلة من <Link to="/connection" className="font-semibold underline">صفحة الربط</Link> عشان يشتغل تتبّع الطلبات.</Alert>}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <Card title="الإعداد">
+          <div className="space-y-4">
+            <Toggle checked={data.enabled} onChange={(v) => save(v)} disabled={busy} label="رد تلقائي بحالة الطلب" description="على إنستقرام وفيسبوك وواتساب، لما ما يكون الشخص داخل أتمتة. يُحسب من رسائل باقتك." />
+            {field("ask", "لما يسأل بدون رقم («وين طلبي؟»)", "اطلب منه رقم الطلب.")}
+            {field("found", "لما نلقى الطلب", "لازم يكون فيه {الحالة}، وتقدر تضيف {رقم_الطلب}.")}
+            {field("missing", "لما ما نلقى الطلب", "يُرسل بس إذا ذكر كلمة «طلب» مع الرقم — الرقم لحاله ما يُرد عليه إذا ما لقيناه.")}
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-primary" disabled={busy || !dirty || !t.found.includes("{الحالة}")} onClick={() => save(data.enabled, true)}>{busy ? "…" : "حفظ النصوص"}</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => setTexts({ ...data.defaults })}>النصوص الافتراضية</button>
+            </div>
+            {!t.found.includes("{الحالة}") && <p className="text-xs text-red-600">رد «لما نلقى الطلب» لازم يكون فيه {"{الحالة}"}.</p>}
+          </div>
+        </Card>
+        <Card title="معاينة المحادثة">
+          <div className="space-y-2 text-sm">
+            {[["in", "وين طلبي؟"], ["out", fill(t.ask || data.defaults.ask)], ["in", "12345678"], ["out", fill(t.found || data.defaults.found)]].map(([d, x], i) => (
+              <div key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 ${d === "in" ? "surface-2 ms-auto" : "me-auto bg-violet-600 text-white"}`}>{x}</div>
+            ))}
+            <p className="muted pt-2 text-xs">يرسل الحالة بس — بدون اسم ولا عنوان ولا مبلغ. رقم الجوال ما ينحسب رقم طلب، ولكل شخص 10 محاولات بالساعة.</p>
+          </div>
+        </Card>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -68,7 +115,7 @@ export function StorePage() {
     const start = Math.floor((now + off * 60_000) / DAY) * DAY - off * 60_000 - (days - 1) * DAY;
     return { from: start, to: now };
   }, [days, off]);
-  const { data, loading, reload } = useAsync(
+  const { data, loading, reload, error } = useAsync(
     () => api<any>(`/api/store/analytics?from=${range.from}&to=${range.to}`).then((d) => (d?.filter?.tz_offset_min !== undefined && d.filter.tz_offset_min !== off && setOff(d.filter.tz_offset_min), d)),
     [range.from, range.to],
   );
@@ -82,9 +129,9 @@ export function StorePage() {
       <PageHeader
         title="تحليل المتجر"
         subtitle="الطلبات والمبيعات من متجرك، مربوطة بأتمتتك ومنتجاتك."
-        actions={<button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button>}
+        actions={<><StoreTabs active="analytics" /><button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />{loading ? "…" : "تحديث"}</button></>}
       />
-      {!data ? <Spinner /> : !data.store ? (
+      {error && !data ? <Alert tone="warn">{String((error as any)?.message ?? error)}</Alert> : !data ? <Spinner /> : !data.store ? (
         <Card>
           <p className="text-sm">ما فيه متجر مربوط. اربط متجرك في سلة من <Link to="/connection" className="font-semibold text-[var(--primary)]">صفحة الربط</Link> عشان تشوف الطلبات والمبيعات لكل أتمتة ومنتج.</p>
         </Card>
@@ -97,7 +144,6 @@ export function StorePage() {
             <span className="muted text-xs">{data.store.name ?? "متجر سلة"} · {fmtDate(range.from)} — {fmtDate(range.to)}</span>
           </div>
           {data.store.status !== "active" && <Alert tone="warn">تفويض المتجر يحتاج إعادة ربط — الطلبات الجديدة ما توصل لين تعيد الربط من صفحة الربط.</Alert>}
-          {!isStaff() && <OrderRepliesCard />}
 
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Tile big label="المبيعات" value={money(t.revenue, cur)} d={delta(t.revenue, data.previous.revenue)} info="مجموع قيمة الطلبات (شامل الشحن والضريبة وبعد الخصم) بدون الملغية والمسترجعة. المقارنة مع الفترة السابقة بنفس الطول." />

@@ -39,7 +39,7 @@ export const PAGE_PERMS: Record<string, StaffPerm[] | "all"> = {
   "/campaigns": ["campaigns", "analytics"],
   "/schedule": ["schedule"],
   "/analytics": ["analytics"],
-  "/store": ["store"],
+  "/store": ["store", "draws"], // «المتجر»: store analytics, and the prize wheel (with draws)
   "/inbox": ["inbox"],
   "/draws": ["draws"],
   "/templates": ["campaigns"],

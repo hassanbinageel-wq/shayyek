@@ -48,6 +48,7 @@ const DrawsHomePage = lazyPage(() => import("./pages/Draws"), "DrawsHomePage");
 const DrawPage = lazyPage(() => import("./pages/Draws"), "DrawPage");
 const CardDesignsPage = lazyPage(() => import("./pages/CardDesigns"), "CardDesignsPage");
 const WheelsPage = lazyPage(() => import("./pages/Wheels"), "WheelsPage");
+const OrderTrackingPage = lazyPage(() => import("./pages/Store"), "OrderTrackingPage");
 const TemplatesPage = lazyPage(() => import("./pages/Templates"), "TemplatesPage");
 const LogsPage = lazyPage(() => import("./pages/Logs"), "LogsPage");
 const SimulatorPage = lazyPage(() => import("./pages/Simulator"), "SimulatorPage");
@@ -106,7 +107,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: strin
     { to: "/campaigns", label: "الأتمتة", icon: "target" },
     { to: "/schedule", label: "الجدولة", icon: "calendar" },
     { to: "/analytics", label: "التحليلات", icon: "chart" },
-    { to: "/store", label: "تحليل المتجر", icon: "bag" },
+    { to: "/store", label: "المتجر", icon: "bag" },
     { to: "/inbox", label: "الرسائل", icon: "inbox" },
     { to: "/draws", label: "السحوبات", icon: "gift" },
   ] },
@@ -345,7 +346,9 @@ export function App() {
       case "/logs": page = <LogsPage />; break;
       case "/draws": page = <DrawsHomePage />; break;
       case "/draws/designs": page = <CardDesignsPage />; break;
+      case "/store/wheel":
       case "/draws/wheel": page = <WheelsPage />; break;
+      case "/store/orders": page = <OrderTrackingPage />; break;
       case "/inbox": page = <InboxPage />; break;
       case "/simulator": page = <SimulatorPage />; break;
       case "/settings": page = <SettingsPage theme={theme} setTheme={setTheme} onLogout={logout} username={username} />; break;
@@ -379,14 +382,15 @@ export function App() {
 
   const current = NAV.find((n) => isActive(n.to));
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
-  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" ? "عجلة الحظ" : current?.label ?? "الصفحة غير موجودة";
+  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
   // Sections a customer's plan does not include: the menu item shows a lock and opens the upgrade box.
   const lockedFeature = (to: string): string | null => {
     if (isOwner || !limits) return null;
     if (to === "/draws" && limits.draws_per_month === 0) return "السحوبات";
     if (to === "/simulator" && !limits.simulator) return FEATURE_LABELS.simulator;
-    if (to === "/store" && !limits.store) return FEATURE_LABELS.store;
+    // «المتجر» holds store analytics and the prize wheel (with draws): locked only when the plan has neither.
+    if (to === "/store" && !limits.store && limits.draws_per_month === 0) return FEATURE_LABELS.store;
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
     return null;
   };

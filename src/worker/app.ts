@@ -120,7 +120,7 @@ import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, li
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
-import { ORDER_REPLY_SETTING } from "./services/orderstatus";
+import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
 import { cleanPrizes, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
@@ -4279,10 +4279,24 @@ export function createApp() {
     return c.json({ ok: true });
   });
   // «وين طلبي؟»: answer «وين طلبي» / an order number in DMs with the order status (account holder's switch).
-  api.get("/store/order-replies", async (c) => c.json({ enabled: await getSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, false) }));
+  api.get("/store/order-replies", async (c) =>
+    c.json({
+      enabled: await getSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, false),
+      texts: await orderTexts(c.env.DB, T(c)),
+      defaults: DEFAULT_ORDER_TEXTS,
+      store: !!(await first(c.env.DB, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", T(c))),
+    }),
+  );
   api.put("/store/order-replies", async (c) => {
-    const p = await parseBody(c, z.object({ enabled: z.boolean() }));
+    const p = await parseBody(c, z.object({
+      enabled: z.boolean(),
+      texts: z.object({ ask: z.string().trim().max(500), found: z.string().trim().max(500), missing: z.string().trim().max(500) }).optional(),
+    }));
     if (!p.ok) return p.res;
+    if (p.data.texts) {
+      if (p.data.texts.found && !p.data.texts.found.includes("{الحالة}")) return apiError(c, 422, "validation", "رد «لقينا الطلب» لازم يكون فيه {الحالة}");
+      await setSetting(c.env.DB, T(c), ORDER_TEXTS_SETTING, p.data.texts);
+    }
     await setSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, p.data.enabled);
     await audit(c.env.DB, T(c), c.get("session").username, p.data.enabled ? "order_replies.on" : "order_replies.off");
     return c.json({ enabled: p.data.enabled });

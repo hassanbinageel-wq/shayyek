@@ -8,6 +8,30 @@ import { rateLimit } from "./auth";
  * since anyone can type a number. Off until the account holder turns it on (setting "order_status_reply").
  */
 export const ORDER_REPLY_SETTING = "order_status_reply";
+export const ORDER_TEXTS_SETTING = "order_reply_texts";
+
+/** The replies, as the account holder may reword them. {رقم_الطلب} and {الحالة} are filled in. */
+export interface OrderTexts {
+  ask: string;
+  found: string;
+  missing: string;
+}
+export const DEFAULT_ORDER_TEXTS: OrderTexts = {
+  ask: "أرسل رقم طلبك (مثل 12345678) وأقولك حالته 📦",
+  found: "طلبك رقم {رقم_الطلب}: {الحالة} 📦",
+  missing: "ما لقيت طلب بهذا الرقم — تأكد من الرقم، أو اكتب لنا وبنساعدك 🙏",
+};
+
+/** The customer's texts over the defaults (an empty one falls back to the default). */
+export async function orderTexts(db: D1Database, tenantId: number): Promise<OrderTexts> {
+  const t = await getSetting<Partial<OrderTexts> | null>(db, tenantId, ORDER_TEXTS_SETTING, null);
+  return {
+    ask: t?.ask?.trim() || DEFAULT_ORDER_TEXTS.ask,
+    found: t?.found?.includes("{الحالة}") ? t.found.trim() : DEFAULT_ORDER_TEXTS.found,
+    missing: t?.missing?.trim() || DEFAULT_ORDER_TEXTS.missing,
+  };
+}
+const fill = (t: string, ref: string, status: string) => t.split("{رقم_الطلب}").join(ref).split("{الحالة}").join(status).slice(0, 900);
 const ORDER_WORD = /(طلب|طلبي|طلبية|الطلب|اوردر|أوردر|order)/i;
 const ASK = /(وين|فين|حالة|حاله|متى|متي|وصل|يوصل|تتبع|اتتبع)/;
 
@@ -55,10 +79,11 @@ export async function orderStatusReply(db: D1Database, tenantId: number, person:
   if (!q) return null;
   if (!(await getSetting(db, tenantId, ORDER_REPLY_SETTING, false))) return null;
   if (!(await first(db, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", tenantId))) return null;
-  if (q.kind === "ask") return "أرسل رقم طلبك (مثل 12345678) وأقولك حالته 📦";
+  const texts = await orderTexts(db, tenantId);
+  if (q.kind === "ask") return texts.ask;
   if (!(await rateLimit(db, `order:${tenantId}:${person}`, 10, 3_600_000))) return null;
   const o = await findOrderStatus(db, tenantId, q.ref);
-  if (o) return `طلبك رقم ${o.ref}: ${o.status} 📦`;
+  if (o) return fill(texts.found, o.ref, o.status);
   // A bare number that is not an order may be anything else: stay quiet. Asked about an order: say so.
-  return q.explicit ? "ما لقيت طلب بهذا الرقم — تأكد من الرقم، أو اكتب لنا وبنساعدك 🙏" : null;
+  return q.explicit ? fill(texts.missing, q.ref, "") : null;
 }
