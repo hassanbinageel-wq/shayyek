@@ -26,8 +26,9 @@ export async function aiOpen(db: D1Database, tenantId: number): Promise<boolean>
 }
 
 export async function aiModel(db: D1Database): Promise<AiModel> {
-  const m = await getSetting<string>(db, OWNER_TENANT, "ai_model", "claude-opus-5-5");
-  return (AI_MODELS as readonly string[]).includes(m) ? (m as AiModel) : "claude-opus-5-5";
+  // The owner chose the cheapest model by default; Opus stays available in the owner's settings.
+  const m = await getSetting<string>(db, OWNER_TENANT, "ai_model", "claude-haiku-5-5");
+  return (AI_MODELS as readonly string[]).includes(m) ? (m as AiModel) : "claude-haiku-5-5";
 }
 
 const SYSTEM = `You write the short public reply a business posts under a comment on its Instagram or Facebook post.
