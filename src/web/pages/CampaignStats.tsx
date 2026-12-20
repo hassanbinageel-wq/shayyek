@@ -7,6 +7,7 @@ import { toCsv } from "../../shared/csv";
 import { saveFile } from "../lib/save";
 import { AR_LABELS } from "../../shared/states";
 import { REASONS } from "./Logs";
+import { MetaThumb } from "../components/MetaThumb";
 
 export const PERIODS: Array<[number, string]> = [
   [1, "اليوم"],
@@ -155,7 +156,7 @@ function PeopleList({ id, days, isComment, gated, mediaById, filter, setFilter }
             return (
               <div key={p.participant_id} className="flex items-start gap-3 py-2.5">
                 <div className="h-11 w-9 shrink-0 overflow-hidden rounded-md bg-gradient-to-br from-violet-700 via-fuchsia-600 to-orange-500">
-                  {m?.thumbnail_url && <img src={m.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}
+                  {m?.thumbnail_url && <MetaThumb src={m.thumbnail_url} mediaId={m.media_id} alt="" loading="lazy" className="h-full w-full object-cover" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -410,7 +411,7 @@ export function CampaignStatsPage({ id }: { id: number }) {
                   <div className="flex gap-3 p-3">
                     <div className="h-24 w-20 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-violet-700 via-fuchsia-600 to-orange-500">
                       {m.media?.thumbnail_url ? (
-                        <img src={m.media.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                        <MetaThumb src={m.media.thumbnail_url} mediaId={m.media_id} alt="" loading="lazy" className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full items-center justify-center text-2xl">{isComment ? "🎬" : "↩️"}</div>
                       )}

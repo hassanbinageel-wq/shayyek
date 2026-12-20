@@ -11,6 +11,7 @@ import { CampaignMenuEditor } from "../components/DmMenuEditor";
 import { PhonePreview, type ChatMsg, type CommentMsg } from "../components/PhonePreview";
 import { localInputToUtc, utcToLocalInput } from "../lib/tzInput";
 import { Icon } from "../components/Icon";
+import { MetaThumb } from "../components/MetaThumb";
 
 type Keyword = { keyword: string; kind: "include" | "exclude"; match_type: "exact" | "word" | "contains" };
 type Form = {
@@ -173,7 +174,7 @@ function MediaPicker({ media, selected, onChange, onRefreshed, kind = "media" }:
           const on = selected.includes(m.media_id);
           return (
             <button type="button" key={m.media_id} onClick={() => toggle(m.media_id)} title={m.caption ?? ""} className={`relative overflow-hidden rounded-lg border-2 ${on ? "border-brand-600 ring-2 ring-brand-500" : "border-transparent"}`}>
-              {m.thumbnail_url ? <img src={m.thumbnail_url} alt={m.caption ?? ""} loading="lazy" className="aspect-[4/5] w-full object-cover" referrerPolicy="no-referrer" /> : <div className="surface-2 flex aspect-[4/5] items-center justify-center text-2xl">🎞️</div>}
+              {m.thumbnail_url ? <MetaThumb src={m.thumbnail_url} mediaId={m.media_id} alt={m.caption ?? ""} loading="lazy" className="aspect-[4/5] w-full object-cover" /> : <div className="surface-2 flex aspect-[4/5] items-center justify-center text-2xl">🎞️</div>}
               {isReel(m) && <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1 text-[10px] text-white">▶ ريلز</span>}
               {on && <span className="absolute left-1 top-1 rounded-full bg-brand-700 px-1.5 text-xs text-white">✓</span>}
             </button>

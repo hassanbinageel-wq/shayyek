@@ -17,6 +17,7 @@ import { openExternal } from "../platform";
 import { DrawsTabs } from "./CardDesigns";
 import { DEFAULT_CARD, cardDesignSchema, fillCard, type CardDesign } from "../../shared/card";
 import { canvasToJpegDataUrl, renderCard } from "../lib/card";
+import { MetaThumb } from "../components/MetaThumb";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Settings form (create + edit while draft)
@@ -167,7 +168,7 @@ function SourcePicker({ form, set, locked }: { form: DrawForm; set: (p: Partial<
                   title={m.caption ?? ""}
                 >
                   {m.thumbnail_url ? (
-                    <img src={m.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    <MetaThumb src={m.thumbnail_url} mediaId={m.media_id} alt="" loading="lazy" className="h-full w-full object-cover" />
                   ) : (
                     <div className="surface-2 flex h-full items-center justify-center text-xl">🎞️</div>
                   )}

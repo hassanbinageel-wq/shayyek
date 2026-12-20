@@ -32,6 +32,7 @@ function daily(rows: Array<{ d: number; n: number }> | undefined, days: number):
 export function DashboardPage() {
   const [days, setDays] = useState(7);
   const { data, loading, error, reload } = useAsync(() => api("/api/dashboard?days=" + days), [days]);
+  const { data: fbInfo } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
   const [busy, setBusy] = useState(false);
 
   const chartDays = Math.max(days, 7);
@@ -56,6 +57,9 @@ export function DashboardPage() {
   // steps and the status (empty numbers and charts before that only look broken).
   const linked = !!acc && acc.status !== "disconnected";
   const fresh = !acc;
+  // A Facebook Page counts too: the same switch runs its automations.
+  const fbPage = fbInfo?.open && fbInfo?.allowed ? fbInfo.page ?? null : null;
+  const anyLinked = linked || !!fbPage;
 
   const toggleAutomation = async (enabled: boolean) => {
     if (!enabled && !(await askConfirm({ title: "إيقاف كل الأتمتة؟", message: "تُلغى الرسائل المعلّقة، وما تُعالج التعليقات الجديدة لين تشغّلها من جديد.", confirmLabel: "إيقاف الأتمتة", danger: true }))) return;
@@ -130,16 +134,16 @@ export function DashboardPage() {
           )}
         </Card>}
 
-        <Card className="order-first lg:order-none" title="حالة النظام" action={linked ? <Badge value={d.automation_enabled ? "active" : "paused"} label={d.automation_enabled ? "يعمل" : "متوقف"} /> : <Badge value="paused" label="غير مربوط" />}>
+        <Card className="order-first lg:order-none" title="حالة النظام" action={anyLinked ? <Badge value={d.automation_enabled ? "active" : "paused"} label={d.automation_enabled ? "يعمل" : "متوقف"} /> : <Badge value="paused" label="غير مربوط" />}>
           <div className="space-y-4">
-            {linked && <Toggle
+            {anyLinked && <Toggle
               checked={!!d.automation_enabled}
               onChange={toggleAutomation}
               disabled={busy || isStaff()}
               label={d.automation_enabled ? "الأتمتة تعمل" : "الأتمتة متوقفة"}
               description="إيقاف شامل: يوقف معالجة الأحداث الجديدة ويلغي الرسائل المعلّقة."
             />}
-            {acc && acc.status !== "disconnected" ? (
+            {linked && (
               <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
                 <AccountAvatar url={acc.profile_picture_url} name={acc.username} size={44} />
                 <div className="min-w-0 flex-1">
@@ -152,9 +156,22 @@ export function DashboardPage() {
                 </div>
                 <Link to="/connection" className="btn btn-ghost min-h-9 px-3 text-xs">إدارة</Link>
               </div>
-            ) : (
-              <Alert tone="warn">لا يوجد حساب إنستقرام متصل. الأتمتة لن تعمل قبل الربط الرسمي عبر Meta.</Alert>
             )}
+            {fbPage && (
+              <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white"><FacebookLogo size={40} /></span>
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate">{fbPage.name ?? "صفحة فيسبوك"}</b>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    <Badge value={fbPage.status} label={fbPage.status === "active" ? "متصل" : undefined} />
+                    <Badge value={fbPage.webhook_status} label={webhookLabel(fbPage.webhook_status)} />
+                  </div>
+                  <div className="muted mt-1 text-xs">آخر حدث: {fmtTime(fbPage.last_webhook_at)}</div>
+                </div>
+                <Link to="/connection" className="btn btn-ghost min-h-9 px-3 text-xs">إدارة</Link>
+              </div>
+            )}
+            {!anyLinked && <Alert tone="warn">لا يوجد حساب متصل. اربط إنستقرام أو صفحة فيسبوك — الأتمتة لن تعمل قبل الربط الرسمي عبر Meta.</Alert>}
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
                 ["نشطة", d.campaigns?.active ?? 0, "text-emerald-600 dark:text-emerald-400"],

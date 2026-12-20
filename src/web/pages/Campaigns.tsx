@@ -8,6 +8,7 @@ import { AR_LABELS } from "../../shared/states";
 import { Alert, Badge, Modal, Spinner, toast, useAsync } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { FbCard, FbRepliesLog, type FbRulesData } from "../components/FacebookRules";
+import { MetaThumb } from "../components/MetaThumb";
 
 const TYPE_ICON: Record<string, string> = { comment: "msg", story_reply: "play", story_mention: "sparkle" };
 const TYPE_GRAD: Record<string, string> = {
@@ -81,7 +82,7 @@ function CopyToReelModal({ c, onClose, onDone }: { c: any; onClose: () => void; 
               title={m.caption ?? ""}
             >
               {m.thumbnail_url ? (
-                <img src={m.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                <MetaThumb src={m.thumbnail_url} mediaId={m.media_id} alt="" loading="lazy" className="h-full w-full object-cover" />
               ) : (
                 <div className="flex h-full items-center justify-center bg-gradient-to-br from-violet-700 to-orange-500 text-2xl">🎬</div>
               )}
@@ -298,7 +299,7 @@ export function CampaignsPage() {
               // The name is the card's link and stretches over the whole card; the buttons sit above it.
               <div key={c.id} className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-xl">
                 <div className="relative w-full overflow-hidden" style={{ background: TYPE_GRAD[c.type], height: phone ? 92 : Math.round(size * 0.45) }}>
-                  {c.cover_url && <img src={c.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${c.status !== "active" ? "opacity-60 grayscale-[40%]" : ""}`} />}
+                  {c.cover_url && <MetaThumb src={c.cover_url} mediaId={c.cover_media_id} alt="" loading="lazy" className={`h-full w-full object-cover transition group-hover:scale-105 ${c.status !== "active" ? "opacity-60 grayscale-[40%]" : ""}`} />}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                   <div className={`absolute ${phone ? "right-2 top-2 origin-top-right scale-90" : "right-3 top-3"}`}>
                     <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={c.status} label={{ active: "نشطة", paused: "متوقفة", draft: "مسودة", archived: "مؤرشفة" }[c.status as string]} /></span>

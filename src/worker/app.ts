@@ -66,7 +66,7 @@ import {
   username,
 } from "../shared/schemas";
 import { claimsDelivery, claimsFollowRequired, publicReplyVariants } from "../shared/template";
-import { cacheMediaStmt } from "./services/media";
+import { cacheMediaStmt, refreshMediaThumb } from "./services/media";
 import { INBOX_LABELS, markRead, recordMessage, refreshAvatars, type InboxLabel } from "./services/inbox";
 import { handleInboundEmail, sendSupportReply, verifySvix } from "./services/inbound-email";
 import { deviceCount, fcmConfigured, pushToTenant, removeSubscription, saveSubscription, vapidPublicKey } from "./services/push";
@@ -3476,6 +3476,26 @@ export function createApp() {
     return c.json({ count: stmts.length, next });
   });
 
+  // A post's stored image link expired: ask Meta for a fresh one (own cached posts only, at most every 10 minutes per post).
+  api.post("/media/:id/thumb", async (c) => {
+    const id = c.req.param("id");
+    if (!/^\d{3,40}$/.test(id)) return apiError(c, 400, "bad_id", "معرّف غير صالح");
+    const a = await currentAccount(c.env.DB, T(c));
+    if (!a || a.status !== "active") return c.json({ url: null });
+    let tokenFailed = false;
+    const r = await refreshMediaThumb(c.env.DB, a.id, id, async (mid) => {
+      const token = await getAccessToken(c.env, c.env.DB, a);
+      if (!token) {
+        tokenFailed = true;
+        return { ok: false, error: { kind: "auth", httpStatus: 401, message: "no token" } } as any;
+      }
+      const res = await metaClient(c.env).getMedia(token, mid);
+      if (!res.ok && res.error.kind === "auth") await engineContext(c.env).onAuthError?.(a, res.error.message);
+      return res;
+    });
+    return c.json({ url: tokenFailed ? null : r.url });
+  });
+
   // ---- Campaigns
   api.get("/campaigns", async (c) => {
     const q = (c.req.query("q") ?? "").slice(0, 100);
@@ -3501,6 +3521,7 @@ export function createApp() {
               (SELECT COUNT(DISTINCT f.participant_id) FROM conversation_flows f WHERE f.campaign_id = c.id AND f.is_demo = 0) AS people_count,
               (SELECT COUNT(DISTINCT f.participant_id) FROM conversation_flows f WHERE f.campaign_id = c.id AND f.is_demo = 0 AND f.state = 'content_sent') AS delivered_count,
               (SELECT m.thumbnail_url FROM campaign_media cm JOIN media_cache m ON m.media_id = cm.media_id WHERE cm.campaign_id = c.id AND m.thumbnail_url IS NOT NULL LIMIT 1) AS cover_url,
+              (SELECT m.media_id FROM campaign_media cm JOIN media_cache m ON m.media_id = cm.media_id WHERE cm.campaign_id = c.id AND m.thumbnail_url IS NOT NULL LIMIT 1) AS cover_media_id,
               (SELECT COUNT(*) FROM campaign_media cm WHERE cm.campaign_id = c.id) AS media_count
          FROM campaigns c WHERE ${where.join(" AND ")} ORDER BY id DESC`,
       ...params,

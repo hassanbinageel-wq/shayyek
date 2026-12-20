@@ -10,6 +10,7 @@ import { Alert, Card, InfoDot, Modal, PageHeader, Spinner, Stat, Toggle, fmtDate
 import { askConfirm } from "../components/Confirm";
 import { toCsv } from "../../shared/csv";
 import { saveFile } from "../lib/save";
+import { MetaThumb } from "../components/MetaThumb";
 
 const DAY = 86_400_000;
 type Period = "today" | "7" | "30" | "custom";
@@ -215,7 +216,7 @@ export function AnalyticsPage() {
                 {data.posts.map((p: any) => (
                   <div key={p.media_id} className="flex flex-wrap items-start gap-3 py-3">
                     <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-violet-700 via-fuchsia-600 to-orange-500">
-                      {p.thumbnail_url && <img src={p.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}
+                      {p.thumbnail_url && <MetaThumb src={p.thumbnail_url} mediaId={p.media_id} alt="" loading="lazy" className="h-full w-full object-cover" />}
                     </div>
                     <div className="min-w-0 flex-1 basis-56">
                       <div className="line-clamp-1 text-sm font-semibold">{p.caption || (p.content_type ? `${TYPE_LABEL[p.content_type]} بدون وصف` : "منشور غير محفوظ في القائمة")}</div>
@@ -505,7 +506,7 @@ function InstagramMetricsCard({ ig, onChanged, periodLabel }: { ig: any; onChang
                   <tr key={p.media_id} className="cursor-pointer border-t border-[var(--border)] hover:bg-[var(--surface-2)]" onClick={() => setDetail(p)}>
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2">
-                        {p.thumbnail_url ? <img src={p.thumbnail_url} alt="" className="size-9 shrink-0 rounded-lg object-cover" loading="lazy" onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")} /> : <span className="surface-2 size-9 shrink-0 rounded-lg" />}
+                        <span className="surface-2 size-9 shrink-0 overflow-hidden rounded-lg">{p.thumbnail_url && <MetaThumb src={p.thumbnail_url} mediaId={p.media_id} alt="" className="size-9 object-cover" loading="lazy" />}</span>
                         <div className="min-w-0">
                           <div className="max-w-[12rem] truncate text-xs">{p.caption || "بدون وصف"}</div>
                           <div className="muted text-[11px]">{TYPE_LABEL[p.content_type] ?? ""}{p.posted_at ? ` · ${fmtDate(p.posted_at)}` : ""}</div>
@@ -540,7 +541,7 @@ function PostDetail({ post, onClose }: { post: any; onClose: () => void }) {
     <Modal open onClose={onClose} title="تطور المنشور" center>
       <div className="space-y-3 text-sm">
         <div className="flex items-center gap-3">
-          {post.thumbnail_url && <img src={post.thumbnail_url} alt="" className="size-14 rounded-xl object-cover" />}
+          {post.thumbnail_url && <MetaThumb src={post.thumbnail_url} mediaId={post.media_id} alt="" className="size-14 rounded-xl object-cover" />}
           <div className="min-w-0">
             <div className="line-clamp-2">{post.caption || "بدون وصف"}</div>
             <div className="muted text-xs">{TYPE_LABEL[post.content_type] ?? ""}{post.posted_at ? ` · نُشر ${fmtTime(post.posted_at)}` : ""}</div>
