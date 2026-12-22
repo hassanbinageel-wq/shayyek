@@ -41,7 +41,7 @@ const RULES: Rule[] = [
   { re: /^\/(analytics|growth)(\/.*)?$/, perms: ["analytics"] },
   { re: /^\/store\/(analytics|campaigns\/\d+|products|costs)$/, perms: ["store"] },
   { re: /^\/stores$/, perms: ["store"], read: true },
-  { re: /^\/stores\/custom$/, perms: ["store"], read: true },
+  { re: /^\/stores\/custom(\/log)?$/, perms: ["store"], read: true },
   { re: /^\/(logs|flows|jobs|audit|undo|recover)(\/.*)?$/, perms: ["logs"] },
 
   // The service owner's panel (only exists for the owner account).

@@ -153,8 +153,57 @@ function developerBrief(endpoint: string): string {
     "المنتجات (عشان تطلع في شيّك لاختيار رابط المنتج وتنبيهات المخزون): أرسل product.created / product.updated / product.deleted، وأول مرة أرسل product.updated لكل المنتجات الموجودة.",
     'JSON: {"event":"product.updated","event_id":"UUID فريد","product":{"id":"p1","name":"فستان","url":"https://رابط صفحة المنتج","image_url":"https://رابط الصورة","price":174,"currency":"SAR","quantity":5,"in_stock":true,"status":"active أو hidden"}}',
     "الروابط لازم https. تحديث المخزون يكفي فيه id و quantity أو in_stock.",
+    'كل المنتجات دفعة وحدة (أول ربط أو تحديث دوري، لين 200 منتج في الرسالة): {"event":"products.sync","event_id":"UUID فريد","products":[{...منتج...},{...}]}',
     "الرد 200 = تم. غير 2xx أو بدون رد: أعد المحاولة (دقيقة، 5 دقائق، 30 دقيقة، ساعتين) لين 24 ساعة؛ نفس event_id ما يتكرر.",
+    "",
+    "تجربة سريعة من الطرفية:",
+    curlPing(endpoint),
   ].join("\n");
+}
+
+const curlPing = (endpoint: string) => `curl -X POST ${endpoint} -H "Authorization: Bearer $SHAYYEK_API_KEY" -H "Content-Type: application/json" -d '{"event":"ping","event_id":"test-1"}'`;
+
+const EVENT_AR: Record<string, string> = {
+  ping: "اختبار",
+  "order.created": "طلب جديد",
+  "order.updated": "تحديث طلب",
+  "order.deleted": "حذف طلب",
+  "product.created": "منتج جديد",
+  "product.updated": "تحديث منتج",
+  "product.deleted": "حذف منتج",
+  "products.sync": "كل المنتجات",
+};
+
+/** The last messages the store sent, with what happened to each. */
+function HookLog() {
+  const { data, reload } = useAsync(() => api<{ items: Array<{ received_at: number; event: string; ref: string | null; ok: number; detail: string | null }> }>("/api/stores/custom/log"), []);
+  if (!data) return null;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <b>آخر الرسائل من متجرك</b>
+        <button className="muted underline" onClick={reload}>تحديث</button>
+      </div>
+      {!data.items.length ? (
+        <p className="muted text-[11px]">لسه ما وصل شيء — جرّب زر «اختبار الربط» في لوحة متجرك.</p>
+      ) : (
+        <ul className="surface-2 max-h-56 divide-y divide-[var(--border)] overflow-auto rounded-xl text-[11px]">
+          {data.items.map((x, i) => (
+            <li key={i} className="flex items-start gap-2 p-2">
+              <span aria-hidden>{x.ok ? "✅" : "❌"}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="font-semibold">{EVENT_AR[x.event] ?? x.event}{x.ref ? <span className="muted font-normal"> · <bdi>{x.ref}</bdi></span> : null}</span>
+                  <span className="muted text-[10px]">{fmtTime(x.received_at)}</span>
+                </div>
+                {!x.ok && x.detail && <div className="mt-0.5 break-words text-red-600 [overflow-wrap:anywhere] dark:text-red-400" dir="ltr" style={{ textAlign: "left" }}>{x.detail}</div>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** «متجر خاص»: a store the account holder built sends its orders to Shayyek with a key. */
@@ -163,8 +212,24 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState(false);
+  const [info, setInfo] = useState<{ name: string; domain: string } | null>(null);
   if (!data) return null;
   const s = data.store;
+  const saveInfo = async () => {
+    if (!info) return;
+    setBusy(true);
+    try {
+      await api("/api/stores/custom", { method: "PUT", body: { name: info.name.trim() || undefined, domain: info.domain.trim() || null } });
+      toast("تم الحفظ");
+      setInfo(null);
+      reload();
+      onChange();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
   const copy = async (t: string, done: string) => {
     try {
       await navigator.clipboard.writeText(t);
@@ -208,11 +273,31 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
         )}
         {s ? (
           <>
+            {info ? (
+              <div className="space-y-2 rounded-xl border border-[var(--border)] p-2.5">
+                <input className="input !min-h-9 text-sm" maxLength={60} placeholder="اسم المتجر" value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} />
+                <input className="input !min-h-9 text-sm" dir="ltr" maxLength={200} placeholder="my-store.com" value={info.domain} onChange={(e) => setInfo({ ...info, domain: e.target.value })} />
+                <div className="flex gap-2">
+                  <button className="btn btn-primary min-h-9 flex-1 text-sm" disabled={busy} onClick={saveInfo}>حفظ</button>
+                  <button className="btn btn-ghost min-h-9 text-sm" onClick={() => setInfo(null)}>إلغاء</button>
+                </div>
+              </div>
+            ) : (
+              <div className="surface-2 flex items-center gap-3 rounded-xl p-2.5">
+                <span className="grid size-10 place-items-center rounded-lg bg-white text-lg">🛍️</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold">{s.name ?? "متجري الخاص"}</div>
+                  <div className="muted truncate text-[11px]" dir="ltr" style={{ textAlign: "right" }}>{s.domain ?? "أضف رابط متجرك"}</div>
+                </div>
+                <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => setInfo({ name: s.name ?? "", domain: s.domain ?? "" })}>✏️ تعديل</button>
+              </div>
+            )}
             <dl className="muted grid grid-cols-2 gap-2 text-[11px]">
               <div><dt>المفتاح</dt><dd className="font-semibold text-[var(--text)]" dir="ltr" style={{ textAlign: "right" }}>shk_…{s.api_key_hint}</dd></div>
               <div><dt>آخر طلب وصل</dt><dd className="font-semibold text-[var(--text)]">{s.last_event_at ? fmtTime(s.last_event_at) : "لسه ما وصل شيء"}</dd></div>
             </dl>
-            {s.last_error && <Alert tone="warn">آخر رسالة من متجرك فيها مشكلة: <span dir="ltr">{s.last_error}</span></Alert>}
+            {s.last_error && <Alert tone="warn">آخر رسالة من متجرك انرفضت — السبب مكتوب في السجل تحت ❌</Alert>}
+            <HookLog key={s.last_event_at ?? 0} />
           </>
         ) : (
           <p className="muted text-xs leading-relaxed">بنيت متجرك بنفسك؟ أنشئ مفتاح، وخلّ متجرك يرسل الطلبات لشيّك — وتشتغل لك تتبّع الطلبات والتحليلات مثل سلة.</p>
@@ -228,7 +313,10 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
         {brief && (
           <div className="space-y-2">
             <pre className="surface-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl p-2.5 text-[11px] leading-relaxed">{developerBrief(data.endpoint)}</pre>
-            <button className="btn btn-ghost min-h-9 w-full text-sm" onClick={() => copy(developerBrief(data.endpoint), "تم نسخ التعليمات")}>📋 نسخ التعليمات</button>
+            <div className="grid grid-cols-2 gap-2">
+              <button className="btn btn-ghost min-h-9 text-sm" onClick={() => copy(developerBrief(data.endpoint), "تم نسخ التعليمات")}>📋 نسخ التعليمات</button>
+              <button className="btn btn-ghost min-h-9 text-sm" onClick={() => copy(curlPing(data.endpoint), "تم نسخ أمر التجربة")}>⌨️ نسخ أمر التجربة</button>
+            </div>
           </div>
         )}
         {plan && (

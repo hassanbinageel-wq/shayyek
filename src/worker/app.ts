@@ -121,7 +121,7 @@ import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, ty
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
-import { applyCustomEvent, customEventSchema, customStoreOf, disconnectCustomStore, issueCustomStoreKey, storeForKey } from "./services/customstore";
+import { applyCustomEvent, customEventSchema, customStoreOf, disconnectCustomStore, hookLog, issueCustomStoreKey, logHook, setCustomStoreInfo, storeForKey } from "./services/customstore";
 import { cleanPrizes, isLose, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
@@ -694,23 +694,30 @@ export function createApp() {
     if (!store) return c.json({ ok: false, error: "invalid_key" }, 401);
     if (!(await rateLimit(c.env.DB, `store_hook:${store.id}`, 600, 60_000))) return c.json({ ok: false, error: "rate_limited" }, 429);
     const raw = await c.req.text();
-    if (raw.length > 256_000) return c.json({ ok: false, error: "too_large" }, 413);
-    let body: unknown;
+    const refuse = async (status: 400 | 413 | 422, error: string, event = "?", ref: string | null = null, detail: string | null = null) => {
+      await logHook(c.env.DB, store.id, { event, ref, ok: false, detail: detail ?? error });
+      return c.json({ ok: false, error, ...(detail ? { detail } : {}) }, status);
+    };
+    if (raw.length > 256_000) return refuse(413, "too_large");
+    let body: any;
     try {
       body = JSON.parse(raw);
     } catch {
-      return c.json({ ok: false, error: "bad_json" }, 400);
+      return refuse(400, "bad_json", "?", null, "JSON غير صحيح");
     }
+    const event = typeof body?.event === "string" ? body.event : "?";
+    const refOf = (b: any) => (b?.order ? String(b.order.number ?? b.order.id ?? "") : b?.product ? String(b.product.id ?? "") : Array.isArray(b?.products) ? `${b.products.length} منتج` : "") || null;
     const p = customEventSchema.safeParse(body);
     if (!p.success) {
       const issue = p.error.issues[0];
       const why = `${issue?.path.join(".") || "body"}: ${issue?.message ?? "invalid"}`.slice(0, 200);
       await run(c.env.DB, "UPDATE stores SET last_error = ? WHERE id = ?", `بيانات غير صحيحة — ${why}`, store.id);
-      return c.json({ ok: false, error: "invalid_payload", detail: why }, 422);
+      return refuse(422, "invalid_payload", event, refOf(body), why);
     }
     const result = await applyCustomEvent(c.env.DB, store.id, p.data, Date.now(), (pid, prev, next) => applyStockChange(c.env, store, pid, prev, next));
-    if (result === "no_order") return c.json({ ok: false, error: "order_required" }, 422);
-    if (result === "no_product") return c.json({ ok: false, error: "product_required" }, 422);
+    if (result === "no_order") return refuse(422, "order_required", event, null, "الحدث يحتاج order");
+    if (result === "no_product") return refuse(422, "product_required", event, null, "الحدث يحتاج product أو products");
+    await logHook(c.env.DB, store.id, { event, ref: refOf(body), ok: true, detail: result });
     return c.json({ ok: true, result });
   });
 
@@ -4281,6 +4288,18 @@ export function createApp() {
     const r = await issueCustomStoreKey(c.env.DB, T(c), p.data.name || null);
     await audit(c.env.DB, T(c), c.get("session").username, "store.custom_key", `store:${r.store_id}`);
     return c.json({ ok: true, key: r.key });
+  });
+  api.get("/stores/custom/log", async (c) => c.json({ items: await hookLog(c.env.DB, T(c)) }));
+  api.put("/stores/custom", async (c) => {
+    if (c.get("session").role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");
+    const p = await parseBody(c, z.object({
+      name: z.string().trim().min(1).max(60).optional(),
+      domain: z.string().trim().max(200).nullable().optional().refine((v) => v == null || v === "" || /^(https:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(v), "رابط المتجر غير صحيح"),
+    }));
+    if (!p.ok) return p.res;
+    const domain = p.data.domain === undefined ? undefined : p.data.domain ? p.data.domain.replace(/^https:\/\//i, "").replace(/\/.*$/, "").toLowerCase() : null;
+    if (!(await setCustomStoreInfo(c.env.DB, T(c), { name: p.data.name ?? null, domain }))) return apiError(c, 404, "not_found", "اربط المتجر الخاص أول");
+    return c.json({ ok: true });
   });
   api.delete("/stores/custom", async (c) => {
     if (c.get("session").role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");

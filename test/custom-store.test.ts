@@ -128,4 +128,31 @@ describe("«متجر خاص»: a store of their own sends its orders", () => {
     items = (await call("/api/store/products", A)).body.items;
     expect(items).toEqual([]);
   });
+  it("takes the whole catalogue at once, logs every message, and keeps its name and site", async () => {
+    const key = (await call("/api/stores/custom", A, "POST", {})).body.key;
+    const products = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, name: `منتج ${i}`, url: `https://my-store.example/p/${i}`, price: 10 + i, quantity: i }));
+    expect((await hook(key, { event: "products.sync", event_id: "sync-1", products })).body.result).toBe("products");
+    expect((await call("/api/store/products", A)).body.items.map((x: any) => x.product_id).sort()).toEqual(["s0", "s1", "s2"]);
+    expect((await DB.prepare("SELECT stock_status FROM store_products WHERE product_id = 's0'").first<any>()).stock_status).toBe("out");
+    expect((await hook(key, { event: "products.sync", event_id: "sync-2", products: [] })).status).toBe(422);
+    await hook(key, ev("order.created", order({ status: "teleported" })));
+    // the log: newest first, with the reason for each refused one, for this customer only
+    const log = (await call("/api/stores/custom/log", A)).body.items;
+    expect(log.map((x: any) => [x.event, x.ok])).toEqual([["order.created", 0], ["products.sync", 0], ["products.sync", 1]]);
+    expect(log[0]).toMatchObject({ ref: "100245" });
+    expect(log[0].detail).toContain("order.status");
+    expect(log[2]).toMatchObject({ ref: "3 منتج", detail: "products" });
+    expect((await call("/api/stores/custom/log", B)).body.items).toEqual([]);
+    // name and site
+    expect((await call("/api/stores/custom", A, "PUT", { name: "دن ستور", domain: "https://Done-Store.sa/shop" })).status).toBe(200);
+    expect((await call("/api/stores/custom", A)).body.store).toMatchObject({ name: "دن ستور", domain: "done-store.sa" });
+    expect((await call("/api/stores/custom", A, "PUT", { domain: "not a site" })).status).toBe(422);
+    expect((await call("/api/stores/custom", B, "PUT", { name: "x" })).status).toBe(404); // B has no custom store
+  });
+
+  it("keeps only the latest 50 log lines", async () => {
+    const key = (await call("/api/stores/custom", A, "POST", {})).body.key;
+    for (let i = 0; i < 55; i++) await hook(key, ev("ping"));
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM store_hook_log").first<any>()).n).toBe(50);
+  });
 });
