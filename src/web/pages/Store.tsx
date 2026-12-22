@@ -44,7 +44,7 @@ export function StoreTabs({ active }: { active: "analytics" | "wheel" | "orders"
 
 type OrderTexts = { ask: string; found: string; missing: string };
 
-/** «تتبّع الطلبات»: a shopper writes «وين طلبي» or the order number in a DM, and gets its status (status only). */
+/** «تتبّع الطلبات»: a shopper writes their order number in a DM (or asks about it), and gets its status (status only). */
 export function OrderTrackingPage() {
   const { data, reload } = useAsync(() => api<{ enabled: boolean; texts: OrderTexts; defaults: OrderTexts; store: boolean }>("/api/store/order-replies"), []);
   const [texts, setTexts] = useState<OrderTexts | null>(null);
@@ -75,13 +75,13 @@ export function OrderTrackingPage() {
   );
   return (
     <div className="space-y-5">
-      <PageHeader title="📦 تتبّع الطلبات" subtitle="يكتب العميل في الخاص «وين طلبي» أو رقم طلبه، ويوصله رد بحالة الطلب من متجرك." actions={<StoreTabs active="orders" />} />
+      <PageHeader title="📦 تتبّع الطلبات" subtitle="يكتب العميل رقم طلبه في الخاص، ويوصله رد فوري بحالة الطلب من متجرك." actions={<StoreTabs active="orders" />} />
       {!data.store && <Alert tone="warn">اربط متجرك في سلة من <Link to="/connection" className="font-semibold underline">صفحة الربط</Link> عشان يشتغل تتبّع الطلبات.</Alert>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <Card title="الإعداد">
           <div className="space-y-4">
             <Toggle checked={data.enabled} onChange={(v) => save(v)} disabled={busy} label="رد تلقائي بحالة الطلب" description="على إنستقرام وفيسبوك وواتساب، لما ما يكون الشخص داخل أتمتة. يُحسب من رسائل باقتك." />
-            {field("ask", "لما يسأل بدون رقم («وين طلبي؟»)", "اطلب منه رقم الطلب.")}
+            {field("ask", "لما يسأل عن طلبه بدون ما يكتب الرقم", "اطلب منه يكتب رقم الطلب.")}
             {field("found", "لما نلقى الطلب", "لازم يكون فيه {الحالة}، وتقدر تضيف {رقم_الطلب} و{أيقونة} (تتغير حسب الحالة: 🚚 شحن، 🛵 توصيل، ✅ تنفيذ…).")}
             {field("missing", "لما ما نلقى الطلب", "يُرسل بس إذا ذكر كلمة «طلب» مع الرقم — الرقم لحاله ما يُرد عليه إذا ما لقيناه.")}
             <div className="flex flex-wrap gap-2">
@@ -93,10 +93,11 @@ export function OrderTrackingPage() {
         </Card>
         <Card title="معاينة المحادثة">
           <div className="space-y-2 text-sm">
-            {[["in", "وين طلبي؟"], ["out", fill(t.ask || data.defaults.ask)], ["in", "12345678"], ["out", fill(t.found || data.defaults.found)]].map(([d, x], i) => (
+            {[["in", "12345678"], ["out", fill(t.found || data.defaults.found)]].map(([d, x], i) => (
               <div key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 ${d === "in" ? "surface-2 ms-auto" : "me-auto bg-violet-600 text-white"}`}>{x}</div>
             ))}
-            <p className="muted pt-2 text-xs">يرسل الحالة بس — بدون اسم ولا عنوان ولا مبلغ. رقم الجوال ما ينحسب رقم طلب، ولكل شخص 10 محاولات بالساعة.</p>
+            <p className="muted pt-2 text-xs">العميل يكتب <b>رقم الطلب بس</b> ويوصله الرد. ولو سأل عن طلبه بدون رقم، نطلب منه يكتبه.</p>
+            <p className="muted text-xs">يرسل الحالة بس — بدون اسم ولا عنوان ولا مبلغ. رقم الجوال ما ينحسب رقم طلب، ولكل شخص 10 محاولات بالساعة.</p>
           </div>
         </Card>
       </div>
