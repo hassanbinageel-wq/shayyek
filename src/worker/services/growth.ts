@@ -22,7 +22,7 @@ const isCounted = (o: { status: string | null }) => !NOT_COUNTED.includes((o.sta
 export async function postSales(db: D1Database, t: number, f: { from: number; to: number }, opts: { storeOnly?: boolean } = {}) {
   const store = await first<{ id: number; default_cost_pct: number | null }>(
     db,
-    "SELECT id, default_cost_pct FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
+    "SELECT id, default_cost_pct FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
     t,
   );
   // Campaigns with a code and the posts they run on.

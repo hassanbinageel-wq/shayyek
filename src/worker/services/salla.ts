@@ -349,7 +349,7 @@ async function customerHash(env: Env, merchantId: string, customerId: string | n
 export function sallaLiveStatus(env: Env, f: Fetch = defaultFetch): (storeId: number, orderId: string) => Promise<string | null> {
   return async (storeId, orderId) => {
     if (!/^\d{1,20}$/.test(orderId)) return null;
-    const store = await first<StoreRow>(env.DB, "SELECT * FROM stores WHERE id = ? AND status != 'disconnected'", storeId);
+    const store = await first<StoreRow>(env.DB, "SELECT * FROM stores WHERE id = ? AND platform = 'salla' AND status != 'disconnected'", storeId);
     if (!store) return null;
     const token = await storeToken(env, store, f);
     if (!token) return null;

@@ -121,7 +121,7 @@ const countBy = <T,>(rows: T[], key: (r: T) => string | null, value: (r: T) => n
 export async function storeAnalytics(db: D1Database, t: number, f: { from: number; to: number; tzOffsetMin: number }) {
   const store = await first<{ id: number; name: string | null; domain: string | null; status: string; products_synced_at: number | null; connected_at: number; default_cost_pct: number | null }>(
     db,
-    "SELECT id, name, domain, status, products_synced_at, connected_at, default_cost_pct FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
+    "SELECT id, name, domain, status, products_synced_at, connected_at, default_cost_pct FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
     t,
   );
   if (!store) return { store: null };
@@ -341,7 +341,7 @@ export async function storeCampaignDetail(db: D1Database, t: number, campaignId:
   if (!c) return null;
   const store = await first<{ id: number; default_cost_pct: number | null }>(
     db,
-    "SELECT id, default_cost_pct FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
+    "SELECT id, default_cost_pct FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected' ORDER BY id DESC LIMIT 1",
     t,
   );
   if (!store) return { campaign: c, store: null };

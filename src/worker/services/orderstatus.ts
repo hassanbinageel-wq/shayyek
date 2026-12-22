@@ -67,7 +67,7 @@ export type LiveOrderStatus = (storeId: number, orderId: string) => Promise<stri
  * from the store at that moment (and kept), so a change made in the store shows even if its webhook did not arrive.
  */
 export async function findOrderStatus(db: D1Database, tenantId: number, ref: string, live?: LiveOrderStatus): Promise<{ ref: string; status: string; icon: string } | null> {
-  const stores = await all<{ id: number }>(db, "SELECT id FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", tenantId);
+  const stores = await all<{ id: number }>(db, "SELECT id FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected'", tenantId);
   for (const s of stores) {
     const o = await first<{ reference: string | null; order_id: string; status: string | null }>(
       db,
@@ -95,7 +95,7 @@ export async function orderStatusReply(db: D1Database, tenantId: number, person:
   const q = orderQuery(text);
   if (!q) return null;
   if (!(await getSetting(db, tenantId, ORDER_REPLY_SETTING, false))) return null;
-  if (!(await first(db, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", tenantId))) return null;
+  if (!(await first(db, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected'", tenantId))) return null;
   const texts = await orderTexts(db, tenantId);
   if (q.kind === "ask") return texts.ask;
   if (!(await rateLimit(db, `order:${tenantId}:${person}`, 10, 3_600_000))) return null;

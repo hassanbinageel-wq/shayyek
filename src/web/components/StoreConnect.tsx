@@ -87,6 +87,8 @@ export function StoreConnect() {
           )}
         </section>
 
+        <CustomStoreCard plan={!!data.plan} onChange={reload} />
+
         {/* Zid — next */}
         <section className="rounded-2xl border border-dashed border-[var(--border)] p-4" aria-label="زد">
           <header className="flex items-center gap-3">
@@ -136,5 +138,112 @@ function ZidLogo() {
     <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: "#F1ECF8" }} aria-hidden>
       <img src="/integrations/zid.png" alt="" className="size-8" />
     </span>
+  );
+}
+
+/** What the account holder sends their developer (or the tool that built their store): the contract, with the address. */
+function developerBrief(endpoint: string): string {
+  return [
+    "اربط المتجر مع شيّك (shayyek.sa): أرسل الطلبات تلقائيًا من السيرفر فقط.",
+    `POST ${endpoint}`,
+    "Headers: Content-Type: application/json — Authorization: Bearer <SHAYYEK_API_KEY> (المفتاح في متغيرات البيئة بالسيرفر، أبدًا في الواجهة)",
+    "متى: طلب جديد (order.created)، تغيّر الحالة (order.updated)، حذف (order.deleted). وزر «اختبار الربط» يرسل event: \"ping\" بدون order.",
+    'JSON: {"event":"order.updated","event_id":"UUID فريد","occurred_at":"ISO-8601","order":{"id":"المعرّف الداخلي","number":"رقم الطلب للعميل","status":"payment_pending | under_review | in_progress | completed | shipped | delivering | delivered | canceled | refunded","total":174,"currency":"SAR","subtotal":174,"discount":0,"shipping":0,"tax":0,"coupon":null,"created_at":"ISO-8601","items":[{"product_id":"p1","name":"فستان","quantity":1,"price":174}]}}',
+    "تحديث الحالة يكفي فيه id و status. لا ترسل بيانات العميل الشخصية (لا اسم ولا جوال ولا إيميل ولا عنوان).",
+    "الرد 200 = تم. غير 2xx أو بدون رد: أعد المحاولة (دقيقة، 5 دقائق، 30 دقيقة، ساعتين) لين 24 ساعة؛ نفس event_id ما يتكرر.",
+  ].join("\n");
+}
+
+/** «متجر خاص»: a store the account holder built sends its orders to Shayyek with a key. */
+function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => void }) {
+  const { data, reload } = useAsync(() => api<{ store: any; endpoint: string }>("/api/stores/custom"), []);
+  const [key, setKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [brief, setBrief] = useState(false);
+  if (!data) return null;
+  const s = data.store;
+  const copy = async (t: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(t);
+      toast(done);
+    } catch {
+      toast("ما قدرنا ننسخ — انسخه يدويًا", "bad");
+    }
+  };
+  const issue = async (again: boolean) => {
+    if (again && !(await askConfirm({ title: "مفتاح جديد؟", message: "المفتاح الحالي يتوقف فورًا — لازم تحط الجديد في إعدادات متجرك.", confirmLabel: "أنشئ مفتاح جديد" }))) return;
+    setBusy(true);
+    try {
+      const r = await api<{ key: string }>("/api/stores/custom", { body: {} });
+      setKey(r.key);
+      reload();
+      onChange();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className={`rounded-2xl border p-4 ${s ? "border-emerald-500/40" : "border-[var(--border)]"}`} aria-label="متجر خاص">
+      <header className="flex items-center gap-3">
+        <span className="grad grid size-12 shrink-0 place-items-center rounded-2xl text-xl text-white" aria-hidden>🧩</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-display text-base font-extrabold">متجر خاص</div>
+          <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>API</div>
+        </div>
+        {s ? <span className="chip bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">● متصل</span> : <span className="chip surface-2 muted">غير مربوط</span>}
+      </header>
+      <div className="mt-3 space-y-3">
+        {key && (
+          <div className="space-y-2 rounded-xl border-2 border-dashed border-violet-400 p-3">
+            <div className="text-xs font-bold">🔑 مفتاحك — انسخه الحين، ما راح يطلع مرة ثانية</div>
+            <code className="surface-2 block break-all rounded-lg p-2 text-[11px]" dir="ltr">{key}</code>
+            <button className="btn btn-primary min-h-9 w-full text-sm" onClick={() => copy(key, "تم نسخ المفتاح — حطه في إعدادات متجرك")}>📋 نسخ المفتاح</button>
+            <p className="muted text-[11px] leading-relaxed">حطه في إعدادات متجرك (متغيرات السيرفر). لا ترسله في محادثة ولا تحطه في كود الواجهة.</p>
+          </div>
+        )}
+        {s ? (
+          <>
+            <dl className="muted grid grid-cols-2 gap-2 text-[11px]">
+              <div><dt>المفتاح</dt><dd className="font-semibold text-[var(--text)]" dir="ltr" style={{ textAlign: "right" }}>shk_…{s.api_key_hint}</dd></div>
+              <div><dt>آخر طلب وصل</dt><dd className="font-semibold text-[var(--text)]">{s.last_event_at ? fmtTime(s.last_event_at) : "لسه ما وصل شيء"}</dd></div>
+            </dl>
+            {s.last_error && <Alert tone="warn">آخر رسالة من متجرك فيها مشكلة: <span dir="ltr">{s.last_error}</span></Alert>}
+          </>
+        ) : (
+          <p className="muted text-xs leading-relaxed">بنيت متجرك بنفسك؟ أنشئ مفتاح، وخلّ متجرك يرسل الطلبات لشيّك — وتشتغل لك تتبّع الطلبات والتحليلات مثل سلة.</p>
+        )}
+        <div className="surface-2 rounded-xl p-2.5 text-[11px]">
+          <div className="muted mb-1">رابط الاستقبال</div>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate" dir="ltr">{data.endpoint}</code>
+            <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => copy(data.endpoint, "تم نسخ الرابط")}>نسخ</button>
+          </div>
+        </div>
+        <button className="muted w-full text-center text-xs underline" onClick={() => setBrief(!brief)}>{brief ? "إخفاء" : "تعليمات للمبرمج"}</button>
+        {brief && (
+          <div className="space-y-2">
+            <pre className="surface-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl p-2.5 text-[11px] leading-relaxed">{developerBrief(data.endpoint)}</pre>
+            <button className="btn btn-ghost min-h-9 w-full text-sm" onClick={() => copy(developerBrief(data.endpoint), "تم نسخ التعليمات")}>📋 نسخ التعليمات</button>
+          </div>
+        )}
+        {plan && (
+          <div className="flex flex-wrap gap-2">
+            <button className={`btn ${s ? "btn-ghost" : "btn-primary w-full"} min-h-10 text-sm`} disabled={busy} onClick={() => issue(!!s)}>{busy ? "…" : s ? "مفتاح جديد" : "إنشاء مفتاح الربط"}</button>
+            {s && (
+              <button className="btn btn-danger min-h-10 text-sm" disabled={busy} onClick={async () => {
+                if (!(await askConfirm({ title: "فصل المتجر الخاص؟", message: "المفتاح يتوقف ومتجرك ما يقدر يرسل طلبات. الطلبات المحفوظة تبقى في التحليل.", confirmLabel: "فصل", danger: true }))) return;
+                await api("/api/stores/custom", { method: "DELETE" });
+                setKey(null);
+                toast("تم فصل المتجر الخاص");
+                reload();
+                onChange();
+              }}>فصل</button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

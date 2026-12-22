@@ -121,6 +121,7 @@ import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, ty
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
+import { applyCustomEvent, customEventSchema, customStoreOf, disconnectCustomStore, issueCustomStoreKey, storeForKey } from "./services/customstore";
 import { cleanPrizes, isLose, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
@@ -684,6 +685,32 @@ export function createApp() {
     }
     const out = await handleSallaWebhook(c.env, body).catch((e) => (console.error("salla webhook", sanitize(String(e))), "error"));
     return c.json({ ok: out !== "error", result: out }, out === "error" ? 500 : 200);
+  });
+
+  // «متجر خاص»: a store the account holder built sends its orders here with its API key (Authorization: Bearer).
+  app.post("/webhooks/store", async (c) => {
+    const key = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    const store = await storeForKey(c.env.DB, key);
+    if (!store) return c.json({ ok: false, error: "invalid_key" }, 401);
+    if (!(await rateLimit(c.env.DB, `store_hook:${store.id}`, 600, 60_000))) return c.json({ ok: false, error: "rate_limited" }, 429);
+    const raw = await c.req.text();
+    if (raw.length > 256_000) return c.json({ ok: false, error: "too_large" }, 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ ok: false, error: "bad_json" }, 400);
+    }
+    const p = customEventSchema.safeParse(body);
+    if (!p.success) {
+      const issue = p.error.issues[0];
+      const why = `${issue?.path.join(".") || "body"}: ${issue?.message ?? "invalid"}`.slice(0, 200);
+      await run(c.env.DB, "UPDATE stores SET last_error = ? WHERE id = ?", `بيانات غير صحيحة — ${why}`, store.id);
+      return c.json({ ok: false, error: "invalid_payload", detail: why }, 422);
+    }
+    const result = await applyCustomEvent(c.env.DB, store.id, p.data);
+    if (result === "no_order") return c.json({ ok: false, error: "order_required" }, 422);
+    return c.json({ ok: true, result });
   });
 
   // Moyasar calls this when an invoice is paid. The body is only a hint: the invoice is fetched again with the
@@ -4237,7 +4264,29 @@ export function createApp() {
 
 
   // ---- Online store (Salla): connect, products, store analytics
-  const publicStore = (s: any) => s && { id: s.id, platform: s.platform, name: s.name, domain: s.domain, avatar_url: s.avatar_url, status: s.status, last_error: s.last_error, products_synced_at: s.products_synced_at, connected_at: s.connected_at };
+  const publicStore = (s: any) => s && { id: s.id, platform: s.platform, name: s.name, domain: s.domain, avatar_url: s.avatar_url, status: s.status, last_error: s.last_error, products_synced_at: s.products_synced_at, connected_at: s.connected_at, api_key_hint: s.api_key_hint ?? null, last_event_at: s.last_event_at ?? null };
+  // «متجر خاص»: the key the account holder's own store sends its orders with (shown once).
+  api.get("/stores/custom", async (c) => {
+    const s = await customStoreOf(c.env.DB, T(c));
+    return c.json({ store: s, endpoint: `${c.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/webhooks/store` });
+  });
+  api.post("/stores/custom", async (c) => {
+    const blocked = await planBlock(c, "store");
+    if (blocked) return blocked;
+    if (c.get("session").role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");
+    const p = await parseBody(c, z.object({ name: z.string().trim().max(60).optional() }));
+    if (!p.ok) return p.res;
+    if (!(await rateLimit(c.env.DB, `custom_key:${T(c)}`, 10, 3_600_000))) return apiError(c, 429, "rate_limited", "جرّب بعد شوي");
+    const r = await issueCustomStoreKey(c.env.DB, T(c), p.data.name || null);
+    await audit(c.env.DB, T(c), c.get("session").username, "store.custom_key", `store:${r.store_id}`);
+    return c.json({ ok: true, key: r.key });
+  });
+  api.delete("/stores/custom", async (c) => {
+    if (c.get("session").role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");
+    const ok = await disconnectCustomStore(c.env.DB, T(c));
+    if (ok) await audit(c.env.DB, T(c), c.get("session").username, "store.custom_disconnected");
+    return c.json({ ok });
+  });
   api.get("/stores", async (c) => {
     const rows = await all(c.env.DB, "SELECT * FROM stores WHERE tenant_id = ? AND status != 'disconnected' ORDER BY id DESC", T(c));
     const e = await ENT(c);
@@ -4292,7 +4341,7 @@ export function createApp() {
     const id = idParam(c);
     const s = id && (await first<{ id: number; merchant_id: string }>(c.env.DB, "SELECT id, merchant_id FROM stores WHERE id = ? AND tenant_id = ?", id, T(c)));
     if (!s) return apiError(c, 404, "not_found", "المتجر غير موجود");
-    await run(c.env.DB, "UPDATE stores SET status = 'disconnected', token_ciphertext = NULL, token_iv = NULL, refresh_ciphertext = NULL, refresh_iv = NULL, updated_at = ? WHERE id = ?", Date.now(), s.id);
+    await run(c.env.DB, "UPDATE stores SET status = 'disconnected', token_ciphertext = NULL, token_iv = NULL, refresh_ciphertext = NULL, refresh_iv = NULL, api_key_hash = NULL, updated_at = ? WHERE id = ?", Date.now(), s.id);
     await audit(c.env.DB, T(c), c.get("session").username, "store.disconnected", s.merchant_id);
     return c.json({ ok: true });
   });
@@ -4363,7 +4412,7 @@ export function createApp() {
       enabled: await getSetting(c.env.DB, T(c), ORDER_REPLY_SETTING, false),
       texts: await orderTexts(c.env.DB, T(c)),
       defaults: DEFAULT_ORDER_TEXTS,
-      store: !!(await first(c.env.DB, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform = 'salla' AND status != 'disconnected'", T(c))),
+      store: !!(await first(c.env.DB, "SELECT 1 FROM stores WHERE tenant_id = ? AND platform IN ('salla','custom') AND status != 'disconnected'", T(c))),
     }),
   );
   api.put("/store/order-replies", async (c) => {
