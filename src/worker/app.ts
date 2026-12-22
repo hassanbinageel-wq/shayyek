@@ -74,7 +74,7 @@ import { buildDailyReport, deleteOwnerMessage, detectChat, getNotifySettings, ha
 import { HUMAN_AGENT_WINDOW_MS, MESSAGING_WINDOW_MS } from "./engine/context";
 import { cfPlan, estimateUsage, PAID_LIMITS, platformUsage } from "./services/usage";
 import { cloudflareUsage } from "./services/cfusage";
-import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook } from "./services/salla";
+import { claimStore, completeSallaOAuth, handleSallaWebhook, sallaAuthorizeUrl, sallaConfigured, syncProducts, verifySallaWebhook, applyStockChange } from "./services/salla";
 import { bestTimes, postSales, valueReport, weeklyReport } from "./services/growth";
 import { applyReferral, customerHealth, findCoupon, normCode, publicCoupon, referralDays, referralMessages, referralStats } from "./services/customers";
 import { storeAnalytics, storeCampaignDetail, storeProductCosts, storeProducts } from "./services/store";
@@ -708,8 +708,9 @@ export function createApp() {
       await run(c.env.DB, "UPDATE stores SET last_error = ? WHERE id = ?", `بيانات غير صحيحة — ${why}`, store.id);
       return c.json({ ok: false, error: "invalid_payload", detail: why }, 422);
     }
-    const result = await applyCustomEvent(c.env.DB, store.id, p.data);
+    const result = await applyCustomEvent(c.env.DB, store.id, p.data, Date.now(), (pid, prev, next) => applyStockChange(c.env, store, pid, prev, next));
     if (result === "no_order") return c.json({ ok: false, error: "order_required" }, 422);
+    if (result === "no_product") return c.json({ ok: false, error: "product_required" }, 422);
     return c.json({ ok: true, result });
   });
 

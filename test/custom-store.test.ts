@@ -109,4 +109,23 @@ describe("«متجر خاص»: a store of their own sends its orders", () => {
     const S = await login("a_staff", "staff-strong-password-1");
     expect((await call("/api/stores/custom", S, "POST", {})).status).toBe(403);
   });
+  it("receives its products, so they show where products are picked (link, stock)", async () => {
+    const key = (await call("/api/stores/custom", A, "POST", {})).body.key;
+    const prod = (o: Record<string, unknown> = {}) => ({ id: "p1", name: "فستان أخضر", url: "https://my-store.example/p/1", image_url: "https://my-store.example/i/1.jpg", price: 174, currency: "SAR", quantity: 5, ...o });
+    const pv = (event: string, product?: Record<string, unknown>) => ({ event, event_id: `e${++n}`, ...(product ? { product } : {}) });
+    expect((await hook(key, pv("product.created", prod()))).body.result).toBe("product");
+    let items = (await call("/api/store/products", A)).body.items;
+    expect(items).toEqual([{ product_id: "p1", name: "فستان أخضر", url: "https://my-store.example/p/1", image_url: "https://my-store.example/i/1.jpg", price: 174, currency: "SAR" }]);
+    expect((await call("/api/store/products", B)).body.items).toEqual([]); // not another customer's
+    // stock out, then a price change that says nothing about stock keeps it out
+    await hook(key, pv("product.updated", { id: "p1", in_stock: false }));
+    await hook(key, pv("product.updated", { id: "p1", price: 150 }));
+    expect(await DB.prepare("SELECT stock_status, price, name FROM store_products WHERE product_id = 'p1'").first<any>()).toMatchObject({ stock_status: "out", price: 150, name: "فستان أخضر" });
+    // a link must be https
+    expect((await hook(key, pv("product.updated", { id: "p2", url: "http://insecure.example" }))).status).toBe(422);
+    expect((await hook(key, pv("product.updated"))).status).toBe(422); // no product
+    await hook(key, pv("product.deleted", { id: "p1" }));
+    items = (await call("/api/store/products", A)).body.items;
+    expect(items).toEqual([]);
+  });
 });

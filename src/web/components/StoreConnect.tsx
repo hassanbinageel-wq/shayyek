@@ -147,9 +147,12 @@ function developerBrief(endpoint: string): string {
     "اربط المتجر مع شيّك (shayyek.sa): أرسل الطلبات تلقائيًا من السيرفر فقط.",
     `POST ${endpoint}`,
     "Headers: Content-Type: application/json — Authorization: Bearer <SHAYYEK_API_KEY> (المفتاح في متغيرات البيئة بالسيرفر، أبدًا في الواجهة)",
-    "متى: طلب جديد (order.created)، تغيّر الحالة (order.updated)، حذف (order.deleted). وزر «اختبار الربط» يرسل event: \"ping\" بدون order.",
+    "الطلبات: طلب جديد (order.created)، تغيّر الحالة (order.updated)، حذف (order.deleted). وزر «اختبار الربط» يرسل event: \"ping\" بدون order.",
     'JSON: {"event":"order.updated","event_id":"UUID فريد","occurred_at":"ISO-8601","order":{"id":"المعرّف الداخلي","number":"رقم الطلب للعميل","status":"payment_pending | under_review | in_progress | completed | shipped | delivering | delivered | canceled | refunded","total":174,"currency":"SAR","subtotal":174,"discount":0,"shipping":0,"tax":0,"coupon":null,"created_at":"ISO-8601","items":[{"product_id":"p1","name":"فستان","quantity":1,"price":174}]}}',
     "تحديث الحالة يكفي فيه id و status. لا ترسل بيانات العميل الشخصية (لا اسم ولا جوال ولا إيميل ولا عنوان).",
+    "المنتجات (عشان تطلع في شيّك لاختيار رابط المنتج وتنبيهات المخزون): أرسل product.created / product.updated / product.deleted، وأول مرة أرسل product.updated لكل المنتجات الموجودة.",
+    'JSON: {"event":"product.updated","event_id":"UUID فريد","product":{"id":"p1","name":"فستان","url":"https://رابط صفحة المنتج","image_url":"https://رابط الصورة","price":174,"currency":"SAR","quantity":5,"in_stock":true,"status":"active أو hidden"}}',
+    "الروابط لازم https. تحديث المخزون يكفي فيه id و quantity أو in_stock.",
     "الرد 200 = تم. غير 2xx أو بدون رد: أعد المحاولة (دقيقة، 5 دقائق، 30 دقيقة، ساعتين) لين 24 ساعة؛ نفس event_id ما يتكرر.",
   ].join("\n");
 }
