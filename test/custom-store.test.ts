@@ -136,17 +136,25 @@ describe("«متجر خاص»: a store of their own sends its orders", () => {
     expect((await DB.prepare("SELECT stock_status FROM store_products WHERE product_id = 's0'").first<any>()).stock_status).toBe("out");
     expect((await hook(key, { event: "products.sync", event_id: "sync-2", products: [] })).status).toBe(422);
     await hook(key, ev("order.created", order({ status: "teleported" })));
-    // the log: newest first, with the reason for each refused one, for this customer only
+    // the log shows only what was refused (newest first), with the reason, for this customer only
     const log = (await call("/api/stores/custom/log", A)).body.items;
-    expect(log.map((x: any) => [x.event, x.ok])).toEqual([["order.created", 0], ["products.sync", 0], ["products.sync", 1]]);
+    expect(log.map((x: any) => x.event)).toEqual(["order.created", "products.sync"]);
     expect(log[0]).toMatchObject({ ref: "100245" });
     expect(log[0].detail).toContain("order.status");
-    expect(log[2]).toMatchObject({ ref: "3 منتج", detail: "products" });
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM store_hook_log WHERE ok = 1").first<any>()).n).toBe(1); // kept, not shown
     expect((await call("/api/stores/custom/log", B)).body.items).toEqual([]);
     // name and site
     expect((await call("/api/stores/custom", A, "PUT", { name: "دن ستور", domain: "https://Done-Store.sa/shop" })).status).toBe(200);
     expect((await call("/api/stores/custom", A)).body.store).toMatchObject({ name: "دن ستور", domain: "done-store.sa" });
     expect((await call("/api/stores/custom", A, "PUT", { domain: "not a site" })).status).toBe(422);
+    // a logo: a small image made on the device, or removed; never a link or a script
+    const logo = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+    expect((await call("/api/stores/custom", A, "PUT", { logo })).status).toBe(200);
+    expect((await call("/api/stores/custom", A)).body.store).toMatchObject({ avatar_url: logo, name: "دن ستور" });
+    expect((await call("/api/stores/custom", A, "PUT", { logo: "https://evil.example/x.svg" })).status).toBe(422);
+    expect((await call("/api/stores/custom", A, "PUT", { logo: "data:image/svg+xml;base64,PHN2Zz4=" })).status).toBe(422);
+    expect((await call("/api/stores/custom", A, "PUT", { logo: null })).status).toBe(200);
+    expect((await call("/api/stores/custom", A)).body.store.avatar_url).toBeNull();
     expect((await call("/api/stores/custom", B, "PUT", { name: "x" })).status).toBe(404); // B has no custom store
   });
 

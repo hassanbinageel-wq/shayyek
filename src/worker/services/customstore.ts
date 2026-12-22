@@ -56,10 +56,10 @@ export const customEventSchema = z.object({
 });
 export type CustomEvent = z.infer<typeof customEventSchema>;
 
-export type CustomStoreView = { id: number; name: string | null; domain: string | null; status: string; last_error: string | null; api_key_hint: string | null; last_event_at: number | null; connected_at: number };
+export type CustomStoreView = { id: number; name: string | null; domain: string | null; avatar_url: string | null; status: string; last_error: string | null; api_key_hint: string | null; last_event_at: number | null; connected_at: number };
 
 export async function customStoreOf(db: D1Database, tenantId: number): Promise<CustomStoreView | null> {
-  return first<CustomStoreView>(db, "SELECT id, name, domain, status, last_error, api_key_hint, last_event_at, connected_at FROM stores WHERE tenant_id = ? AND platform = 'custom' AND status != 'disconnected'", tenantId);
+  return first<CustomStoreView>(db, "SELECT id, name, domain, avatar_url, status, last_error, api_key_hint, last_event_at, connected_at FROM stores WHERE tenant_id = ? AND platform = 'custom' AND status != 'disconnected'", tenantId);
 }
 
 /** Connects (or gives a new key to) this subscription's custom store. Returns the key: shown once, never stored. */
@@ -169,20 +169,22 @@ export async function logHook(db: D1Database, storeId: number, e: { event: strin
   await run(db, "DELETE FROM store_hook_log WHERE store_id = ? AND id <= (SELECT id FROM store_hook_log WHERE store_id = ? ORDER BY id DESC LIMIT 1 OFFSET 50)", storeId, storeId);
 }
 
-/** The custom store's name and site, as the account holder sets them (shown in store analytics). */
-export async function setCustomStoreInfo(db: D1Database, tenantId: number, info: { name?: string | null; domain?: string | null }, now = Date.now()): Promise<boolean> {
+/** The custom store's name, site and logo, as the account holder sets them (shown in store analytics). */
+export async function setCustomStoreInfo(db: D1Database, tenantId: number, info: { name?: string | null; domain?: string | null; logo?: string | null }, now = Date.now()): Promise<boolean> {
   const r = await first<{ id: number }>(
     db,
-    "UPDATE stores SET name = COALESCE(?, name), domain = CASE WHEN ? THEN ? ELSE domain END, updated_at = ? WHERE tenant_id = ? AND platform = 'custom' AND status != 'disconnected' RETURNING id",
-    info.name ?? null, info.domain !== undefined ? 1 : 0, info.domain ?? null, now, tenantId,
+    `UPDATE stores SET name = COALESCE(?, name), domain = CASE WHEN ? THEN ? ELSE domain END, avatar_url = CASE WHEN ? THEN ? ELSE avatar_url END, updated_at = ?
+     WHERE tenant_id = ? AND platform = 'custom' AND status != 'disconnected' RETURNING id`,
+    info.name ?? null, info.domain !== undefined ? 1 : 0, info.domain ?? null, info.logo !== undefined ? 1 : 0, info.logo ?? null, now, tenantId,
   );
   return !!r;
 }
 
-export async function hookLog(db: D1Database, tenantId: number) {
+/** Messages the store sent that were refused in the last week (newest first): only these need the holder's eye. */
+export async function hookLog(db: D1Database, tenantId: number, now = Date.now()) {
   return all<{ received_at: number; event: string; ref: string | null; ok: number; detail: string | null }>(
     db,
-    "SELECT l.received_at, l.event, l.ref, l.ok, l.detail FROM store_hook_log l JOIN stores s ON s.id = l.store_id WHERE s.tenant_id = ? AND s.platform = 'custom' ORDER BY l.id DESC LIMIT 20",
-    tenantId,
+    "SELECT l.received_at, l.event, l.ref, l.ok, l.detail FROM store_hook_log l JOIN stores s ON s.id = l.store_id WHERE s.tenant_id = ? AND s.platform = 'custom' AND l.ok = 0 AND l.received_at > ? ORDER BY l.id DESC LIMIT 10",
+    tenantId, now - 7 * 86_400_000,
   );
 }

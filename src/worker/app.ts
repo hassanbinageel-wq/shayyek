@@ -4295,10 +4295,12 @@ export function createApp() {
     const p = await parseBody(c, z.object({
       name: z.string().trim().min(1).max(60).optional(),
       domain: z.string().trim().max(200).nullable().optional().refine((v) => v == null || v === "" || /^(https:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(v), "رابط المتجر غير صحيح"),
+      // A small logo made on the device (resized to 128 px): a PNG/JPEG/WebP data URL, or null to remove it.
+      logo: z.string().max(120_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "الشعار لازم يكون صورة").nullable().optional(),
     }));
     if (!p.ok) return p.res;
     const domain = p.data.domain === undefined ? undefined : p.data.domain ? p.data.domain.replace(/^https:\/\//i, "").replace(/\/.*$/, "").toLowerCase() : null;
-    if (!(await setCustomStoreInfo(c.env.DB, T(c), { name: p.data.name ?? null, domain }))) return apiError(c, 404, "not_found", "اربط المتجر الخاص أول");
+    if (!(await setCustomStoreInfo(c.env.DB, T(c), { name: p.data.name ?? null, domain, logo: p.data.logo }))) return apiError(c, 404, "not_found", "اربط المتجر الخاص أول");
     return c.json({ ok: true });
   });
   api.delete("/stores/custom", async (c) => {

@@ -174,30 +174,26 @@ const EVENT_AR: Record<string, string> = {
   "products.sync": "كل المنتجات",
 };
 
-/** The last messages the store sent, with what happened to each. */
+/** Messages from the store that were refused this week: hidden when there are none, folded otherwise. */
 function HookLog() {
-  const { data, reload } = useAsync(() => api<{ items: Array<{ received_at: number; event: string; ref: string | null; ok: number; detail: string | null }> }>("/api/stores/custom/log"), []);
-  if (!data) return null;
+  const { data } = useAsync(() => api<{ items: Array<{ received_at: number; event: string; ref: string | null; detail: string | null }> }>("/api/stores/custom/log"), []);
+  const [open, setOpen] = useState(false);
+  if (!data?.items.length) return null;
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs">
-        <b>آخر الرسائل من متجرك</b>
-        <button className="muted underline" onClick={reload}>تحديث</button>
-      </div>
-      {!data.items.length ? (
-        <p className="muted text-[11px]">لسه ما وصل شيء — جرّب زر «اختبار الربط» في لوحة متجرك.</p>
-      ) : (
-        <ul className="surface-2 max-h-56 divide-y divide-[var(--border)] overflow-auto rounded-xl text-[11px]">
+    <div className="rounded-xl border border-amber-500/50 bg-amber-50 text-xs dark:bg-amber-950/30">
+      <button className="flex w-full items-center justify-between gap-2 p-2.5 text-start" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>⚠️ <b>{data.items.length}</b> رسالة من متجرك انرفضت هالأسبوع</span>
+        <span className="muted shrink-0 underline">{open ? "إخفاء" : "عرض السبب"}</span>
+      </button>
+      {open && (
+        <ul className="max-h-56 divide-y divide-amber-500/30 overflow-auto border-t border-amber-500/30 text-[11px]">
           {data.items.map((x, i) => (
-            <li key={i} className="flex items-start gap-2 p-2">
-              <span aria-hidden>{x.ok ? "✅" : "❌"}</span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="font-semibold">{EVENT_AR[x.event] ?? x.event}{x.ref ? <span className="muted font-normal"> · <bdi>{x.ref}</bdi></span> : null}</span>
-                  <span className="muted text-[10px]">{fmtTime(x.received_at)}</span>
-                </div>
-                {!x.ok && x.detail && <div className="mt-0.5 break-words text-red-600 [overflow-wrap:anywhere] dark:text-red-400" dir="ltr" style={{ textAlign: "left" }}>{x.detail}</div>}
+            <li key={i} className="p-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className="font-semibold">{EVENT_AR[x.event] ?? x.event}{x.ref ? <span className="muted font-normal"> · <bdi>{x.ref}</bdi></span> : null}</span>
+                <span className="muted text-[10px]">{fmtTime(x.received_at)}</span>
               </div>
+              {x.detail && <div className="mt-0.5 text-red-600 [overflow-wrap:anywhere] dark:text-red-400" dir="ltr" style={{ textAlign: "left" }}>{x.detail}</div>}
             </li>
           ))}
         </ul>
@@ -206,20 +202,36 @@ function HookLog() {
   );
 }
 
+/** A picked image made into a small square logo (128 px, WebP when the browser can), as a data URL. */
+async function smallLogo(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const g = c.getContext("2d")!;
+  const k = Math.min(size / img.width, size / img.height);
+  const w = img.width * k;
+  const h = img.height * k;
+  g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  const webp = c.toDataURL("image/webp", 0.85);
+  return webp.startsWith("data:image/webp") ? webp : c.toDataURL("image/png");
+}
+
 /** «متجر خاص»: a store the account holder built sends its orders to Shayyek with a key. */
 function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => void }) {
   const { data, reload } = useAsync(() => api<{ store: any; endpoint: string }>("/api/stores/custom"), []);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState(false);
-  const [info, setInfo] = useState<{ name: string; domain: string } | null>(null);
+  const [info, setInfo] = useState<{ name: string; domain: string; logo: string | null } | null>(null);
   if (!data) return null;
   const s = data.store;
   const saveInfo = async () => {
     if (!info) return;
     setBusy(true);
     try {
-      await api("/api/stores/custom", { method: "PUT", body: { name: info.name.trim() || undefined, domain: info.domain.trim() || null } });
+      await api("/api/stores/custom", { method: "PUT", body: { name: info.name.trim() || undefined, domain: info.domain.trim() || null, logo: info.logo } });
       toast("تم الحفظ");
       setInfo(null);
       reload();
@@ -255,13 +267,49 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
   return (
     <section className={`rounded-2xl border p-4 ${s ? "border-emerald-500/40" : "border-[var(--border)]"}`} aria-label="متجر خاص">
       <header className="flex items-center gap-3">
-        <span className="grad grid size-12 shrink-0 place-items-center rounded-2xl text-xl text-white" aria-hidden>🧩</span>
+        {s?.avatar_url ? (
+          <img src={s.avatar_url} alt="" className="size-12 shrink-0 rounded-2xl border border-[var(--border)] bg-white object-contain" />
+        ) : (
+          <span className="grad grid size-12 shrink-0 place-items-center rounded-2xl text-xl text-white" aria-hidden>🧩</span>
+        )}
         <div className="min-w-0 flex-1">
-          <div className="font-display text-base font-extrabold">متجر خاص</div>
-          <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>API</div>
+          <div className="font-display truncate text-base font-extrabold">{s?.name || "متجر خاص"}</div>
+          <div className="muted truncate text-xs" dir="ltr" style={{ textAlign: "right" }}>{s?.domain || "API"}</div>
         </div>
+        {s && plan && !info && (
+          <button className="grid size-8 shrink-0 place-items-center rounded-lg text-sm hover:bg-[var(--surface-2)]" aria-label="تعديل الاسم والشعار" title="تعديل الاسم والشعار" onClick={() => setInfo({ name: s.name ?? "", domain: s.domain ?? "", logo: s.avatar_url ?? null })}>✏️</button>
+        )}
         {s ? <span className="chip bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">● متصل</span> : <span className="chip surface-2 muted">غير مربوط</span>}
       </header>
+      {info && (
+        <div className="mt-3 space-y-2 rounded-xl border border-[var(--border)] p-2.5">
+          <div className="flex items-center gap-3">
+            {info.logo ? <img src={info.logo} alt="" className="size-14 rounded-2xl border border-[var(--border)] bg-white object-contain" /> : <span className="grad grid size-14 place-items-center rounded-2xl text-2xl text-white" aria-hidden>🧩</span>}
+            <div className="flex flex-wrap gap-2">
+              <label className="btn btn-ghost min-h-9 cursor-pointer text-xs">
+                🖼️ {info.logo ? "تغيير الشعار" : "رفع شعار"}
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  try {
+                    setInfo({ ...info, logo: await smallLogo(f) });
+                  } catch {
+                    toast("ما قدرنا نقرأ الصورة", "bad");
+                  }
+                }} />
+              </label>
+              {info.logo && <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={() => setInfo({ ...info, logo: null })}>إزالة</button>}
+            </div>
+          </div>
+          <input className="input !min-h-9 text-sm" maxLength={60} placeholder="اسم المتجر" value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} />
+          <input className="input !min-h-9 text-sm" dir="ltr" maxLength={200} placeholder="my-store.com" value={info.domain} onChange={(e) => setInfo({ ...info, domain: e.target.value })} />
+          <div className="flex gap-2">
+            <button className="btn btn-primary min-h-9 flex-1 text-sm" disabled={busy} onClick={saveInfo}>حفظ</button>
+            <button className="btn btn-ghost min-h-9 text-sm" onClick={() => setInfo(null)}>إلغاء</button>
+          </div>
+        </div>
+      )}
       <div className="mt-3 space-y-3">
         {key && (
           <div className="space-y-2 rounded-xl border-2 border-dashed border-violet-400 p-3">
@@ -273,30 +321,10 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
         )}
         {s ? (
           <>
-            {info ? (
-              <div className="space-y-2 rounded-xl border border-[var(--border)] p-2.5">
-                <input className="input !min-h-9 text-sm" maxLength={60} placeholder="اسم المتجر" value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} />
-                <input className="input !min-h-9 text-sm" dir="ltr" maxLength={200} placeholder="my-store.com" value={info.domain} onChange={(e) => setInfo({ ...info, domain: e.target.value })} />
-                <div className="flex gap-2">
-                  <button className="btn btn-primary min-h-9 flex-1 text-sm" disabled={busy} onClick={saveInfo}>حفظ</button>
-                  <button className="btn btn-ghost min-h-9 text-sm" onClick={() => setInfo(null)}>إلغاء</button>
-                </div>
-              </div>
-            ) : (
-              <div className="surface-2 flex items-center gap-3 rounded-xl p-2.5">
-                <span className="grid size-10 place-items-center rounded-lg bg-white text-lg">🛍️</span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold">{s.name ?? "متجري الخاص"}</div>
-                  <div className="muted truncate text-[11px]" dir="ltr" style={{ textAlign: "right" }}>{s.domain ?? "أضف رابط متجرك"}</div>
-                </div>
-                <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => setInfo({ name: s.name ?? "", domain: s.domain ?? "" })}>✏️ تعديل</button>
-              </div>
-            )}
             <dl className="muted grid grid-cols-2 gap-2 text-[11px]">
               <div><dt>المفتاح</dt><dd className="font-semibold text-[var(--text)]" dir="ltr" style={{ textAlign: "right" }}>shk_…{s.api_key_hint}</dd></div>
               <div><dt>آخر طلب وصل</dt><dd className="font-semibold text-[var(--text)]">{s.last_event_at ? fmtTime(s.last_event_at) : "لسه ما وصل شيء"}</dd></div>
             </dl>
-            {s.last_error && <Alert tone="warn">آخر رسالة من متجرك انرفضت — السبب مكتوب في السجل تحت ❌</Alert>}
             <HookLog key={s.last_event_at ?? 0} />
           </>
         ) : (
