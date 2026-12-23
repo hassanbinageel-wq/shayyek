@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import { fmtTime } from "./ui";
 import { me } from "../lib/me";
 import { startPresence } from "../lib/presence";
+import { isNative, openAppDownload } from "../platform";
 
 /** Important notifications (stock, disconnected account, failures, subscription, story suggestions) behind the bell. */
 const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧" };
@@ -195,7 +196,14 @@ export function NotificationBell({ route, onAlert }: { route: string; onAlert?: 
               <p className="muted p-6 text-center text-sm">{sections && section !== "all" ? "ما فيه إشعارات في هذا القسم." : "ما فيه إشعارات بعد. هنا يوصلك تنبيه المخزون، انقطاع الربط، فشل الرسائل، وانتهاء الاشتراك، واقتراحات مثل «حان وقت ستوري»."}</p>
             ) : (
               shown.map((n) => (
-                <Link key={n.id} to={n.link || "/"} onClick={() => void api(`/api/app-notifications/${n.id}/click`, { body: {} }).catch(() => undefined)} className={`flex gap-3 px-4 py-3 text-right transition hover:bg-[var(--surface-2)] ${n.read_at ? "" : "bg-violet-500/5"}`}>
+                <Link key={n.id} to={n.link || "/"} onClick={(e) => {
+                  void api(`/api/app-notifications/${n.id}/click`, { body: {} }).catch(() => undefined);
+                  // «تنزيل آخر تحديث» in the Android app: straight to the download in the browser.
+                  if (isNative && n.link === "/download") {
+                    e.preventDefault();
+                    void openAppDownload().then((ok) => { if (!ok) location.hash = "#/download"; });
+                  }
+                }} className={`flex gap-3 px-4 py-3 text-right transition hover:bg-[var(--surface-2)] ${n.read_at ? "" : "bg-violet-500/5"}`}>
                   <span className="text-lg leading-6" aria-hidden>{n.title.match(/^\p{Extended_Pictographic}️?/u)?.[0] ?? KIND_ICON[n.kind] ?? "🔔"}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{n.title.replace(/^\p{Extended_Pictographic}️?\s*/u, "")}</div>

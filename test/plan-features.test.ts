@@ -59,4 +59,9 @@ describe("plan features", () => {
     await setSetting(DB, 1, "message_templates", { notice: [], private: [] });
     expect((await call("/api/owner/message-templates", OWNER)).body.templates.notice).toEqual([]);
   });
+  it("the app version says where to download the latest app: the owner's link, else this domain's APK", async () => {
+    expect((await call("/api/app/version")).body.apk_url).toBe(`${BASE}/app.apk`);
+    await setSetting(DB, 1, "app_download_url", "https://example.com/shayyek.apk");
+    expect((await call("/api/app/version")).body.apk_url).toBe("https://example.com/shayyek.apk");
+  });
 });

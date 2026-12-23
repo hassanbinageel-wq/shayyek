@@ -3,7 +3,7 @@
  * The server only ever gets this device's push address; turning it off removes it.
  */
 import { api } from "../api";
-import { APP_TARGET, isNative } from "../platform";
+import { APP_TARGET, isNative, openAppDownload } from "../platform";
 
 const NATIVE_TOKEN = "hsn_push_token";
 type Config = { vapid_public_key: string; fcm: boolean };
@@ -144,7 +144,8 @@ export async function initNativePush(): Promise<void> {
   });
   await PushNotifications.addListener("pushNotificationActionPerformed", (a) => {
     const link = (a.notification.data as { link?: string } | undefined)?.link;
-    if (typeof link === "string" && link.startsWith("/")) location.hash = `#${link}`;
+    if (link === "/download") void openAppDownload().then((ok) => { if (!ok) location.hash = "#/download"; });
+    else if (typeof link === "string" && link.startsWith("/")) location.hash = `#${link}`;
   });
   if (!store.get(NATIVE_TOKEN)) return;
   try {

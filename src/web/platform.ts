@@ -95,3 +95,15 @@ export async function watchNetwork(cb: (online: boolean) => void): Promise<void>
     window.addEventListener("offline", () => cb(false));
   }
 }
+
+/** In the Android app, «تنزيل آخر تحديث» opens the latest APK in the browser straight away (no page in between). */
+export async function openAppDownload(): Promise<boolean> {
+  try {
+    const r = await fetch(`${API_BASE}/api/app/version`).then((x) => x.json() as Promise<{ apk_url?: string | null }>);
+    if (!r.apk_url) return false;
+    await openExternal(r.apk_url);
+    return true;
+  } catch {
+    return false;
+  }
+}

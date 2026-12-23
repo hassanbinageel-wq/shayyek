@@ -860,11 +860,12 @@ export function createApp() {
   });
 
   // ------------------------------------------------------------------ Public API
-  app.get("/api/app/version", (c) =>
+  app.get("/api/app/version", async (c) =>
     c.json({
       version: c.env.APP_VERSION,
       releases_url: c.env.RELEASES_URL || null,
-      apk_url: c.env.APK_DOWNLOAD_URL || null,
+      // The owner's download link, else the APK served on this domain (always the latest build).
+      apk_url: c.env.APK_DOWNLOAD_URL || (await appDownloadUrl(c)),
       api_version: c.env.META_API_VERSION || DEFAULT_API_VERSION,
       api_version_verified_at: c.env.META_API_VERIFIED_AT || null,
     }),
