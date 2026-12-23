@@ -205,4 +205,5 @@ export const MESSAGE_LINKS: Array<{ to: string; label: string }> = [
   { to: "/inbox", label: "الرسائل" },
   { to: "/support", label: "الدعم" },
   { to: "/settings", label: "الإعدادات" },
+  { to: "/download", label: "تنزيل آخر تحديث للتطبيق" },
 ];

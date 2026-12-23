@@ -105,7 +105,7 @@ const MAX_STAFF = 10;
 import { confirmEmailCode, confirmPasswordChange, requestPasswordReset, resetPassword, sendEmailCode, sendSignupCode, startPasswordChange, useSignupCode } from "./services/recovery";
 import { emailEnabled, lastEmailError } from "./services/email";
 import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp } from "./lib/totp";
-import { DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
+import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
 import { parseFaqText } from "../shared/support";
@@ -1732,6 +1732,19 @@ export function createApp() {
       if (t && !templates.private.some((x) => x.label === t.label)) templates.private = [t, ...templates.private];
       await setSetting(c.env.DB, OWNER_TENANT, "tpl_topup_added", true);
       if (t) await setSetting(c.env.DB, OWNER_TENANT, "message_templates", templates);
+    }
+    // The same for «تحديث التطبيق» (a notice and a private message), once.
+    if (!(await getSetting<boolean>(c.env.DB, OWNER_TENANT, "tpl_app_update_added", false))) {
+      let added = false;
+      for (const kind of ["notice", "private"] as const) {
+        const t = DEFAULT_MESSAGE_TEMPLATES[kind].find((x) => x.label === APP_UPDATE_TEMPLATE);
+        if (t && !templates[kind].some((x) => x.label === t.label)) {
+          templates[kind] = [t, ...templates[kind]];
+          added = true;
+        }
+      }
+      await setSetting(c.env.DB, OWNER_TENANT, "tpl_app_update_added", true);
+      if (added) await setSetting(c.env.DB, OWNER_TENANT, "message_templates", templates);
     }
     return c.json({ templates, defaults: DEFAULT_MESSAGE_TEMPLATES });
   });

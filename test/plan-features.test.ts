@@ -2,6 +2,7 @@ import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, resetDb } from "./helpers";
 import { parseLimits } from "../src/worker/services/plans";
+import { setSetting } from "../src/worker/lib/db";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -47,5 +48,15 @@ describe("plan features", () => {
     await savePlan("basic", { draws_per_month: null, wheel: false });
     expect((await call("/api/wheels", A)).body.allowed).toBe(false);
     expect(parseLimits((await DB.prepare("SELECT limits FROM plans WHERE id = 'basic'").first<any>()).limits).draws_per_month).toBeNull();
+  });
+  it("the ready «تحديث التطبيق» message reaches an owner who already saved their own list, once", async () => {
+    await setSetting(DB, 1, "message_templates", { notice: [{ label: "x", title: "x", body: "x", link: "/", days: 3 }], private: [] });
+    const t = (await call("/api/owner/message-templates", OWNER)).body.templates;
+    expect(t.notice.map((x: any) => x.label)).toEqual(["تحديث التطبيق", "x"]);
+    expect(t.notice[0].link).toBe("/download");
+    expect(t.private.some((x: any) => x.label === "تحديث التطبيق")).toBe(true);
+    // deleting it afterwards sticks
+    await setSetting(DB, 1, "message_templates", { notice: [], private: [] });
+    expect((await call("/api/owner/message-templates", OWNER)).body.templates.notice).toEqual([]);
   });
 });
