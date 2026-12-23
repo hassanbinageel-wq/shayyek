@@ -143,7 +143,10 @@ export async function initNativePush(): Promise<void> {
     window.dispatchEvent(new CustomEvent("shayyek:push", { detail: { title: n.title, body: n.body } }));
   });
   await PushNotifications.addListener("pushNotificationActionPerformed", (a) => {
-    const link = (a.notification.data as { link?: string } | undefined)?.link;
+    const data = (a.notification.data ?? {}) as { link?: string; nid?: string };
+    const link = data.link;
+    // Opened from outside the app: its copy in the bell counts as read and opened (the owner sees it), as a tap there does.
+    if (Number(data.nid) > 0) void api(`/api/app-notifications/${Number(data.nid)}/click`, { body: {} }).catch(() => undefined);
     if (link === "/download") void openAppDownload().then((ok) => { if (!ok) location.hash = "#/download"; });
     else if (typeof link === "string" && link.startsWith("/")) location.hash = `#${link}`;
   });
@@ -157,4 +160,16 @@ export async function initNativePush(): Promise<void> {
   } catch {
     /* offline or signed out: tried again next start */
   }
+}
+
+/** A web push opened the app with «__n=<id>»: mark that notification read and opened, then drop the marker. */
+export function consumeOpenedNotice(): void {
+  const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
+  const q = new URLSearchParams(query);
+  const nid = Number(q.get("__n"));
+  if (!(nid > 0)) return;
+  q.delete("__n");
+  const rest = q.toString();
+  history.replaceState(null, "", `#${path || "/"}${rest ? `?${rest}` : ""}`);
+  void api(`/api/app-notifications/${nid}/click`, { body: {} }).catch(() => undefined);
 }

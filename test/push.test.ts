@@ -97,7 +97,8 @@ describe("push notifications", () => {
     expect((req.headers as any)["Content-Encoding"]).toBe("aes128gcm");
     expect((req.headers as any).Authorization).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
     const msg = JSON.parse(await ba.decrypt(new Uint8Array(req.body as ArrayBuffer)));
-    expect(msg).toEqual({ title: "⏰ اشتراكك ينتهي بعد 3 أيام", body: "جدّد عشان ما تتوقف الردود.", link: "/subscription" });
+    const bell = await DB.prepare("SELECT id FROM app_notifications ORDER BY id DESC LIMIT 1").first<any>();
+    expect(msg).toEqual({ title: "⏰ اشتراكك ينتهي بعد 3 أيام", body: "جدّد عشان ما تتوقف الردود.", link: "/subscription", nid: bell.id });
   });
 
   it("a private message from the owner reaches only that customer's devices, even with the app closed", async () => {
@@ -109,7 +110,10 @@ describe("push notifications", () => {
     await sendOwnerMessage(TEST_ENV, { tenantId: a.tenantId, title: "عرض خاص لك يا {الاسم}", body: "خصم 20%", link: "/subscription", days: 7 });
     expect(sent.map((s) => s.url)).toEqual(["https://fcm.googleapis.com/fcm/send/device-a"]);
     const msg = JSON.parse(await ba.decrypt(new Uint8Array(sent[0].init.body as ArrayBuffer)));
-    expect(msg).toEqual({ title: "✉️ عرض خاص لك يا store_a", body: "خصم 20%", link: "/subscription" });
+    // the push carries its copy in the customer's bell, so opening it from outside the app marks that copy read
+    const bell = await DB.prepare("SELECT id, tenant_id FROM app_notifications WHERE owner_message_id IS NOT NULL").first<any>();
+    expect(bell.tenant_id).toBe(a.tenantId);
+    expect(msg).toEqual({ title: "✉️ عرض خاص لك يا store_a", body: "خصم 20%", link: "/subscription", nid: bell.id });
   });
 
   it("frequent kinds (new follower) do not push", async () => {
@@ -140,13 +144,13 @@ describe("push notifications", () => {
       return Response.json({ name: "projects/shayyek-test/messages/1" });
     });
     await saveSubscription(env, { tenantId: a.tenantId, userId: a.userId, kind: "fcm", endpoint: "fcm-device-token-123" });
-    expect(await pushToTenant(env, a.tenantId, { title: "رسالة جديدة", body: "من الإدارة", link: "/" })).toBe(1);
+    expect(await pushToTenant(env, a.tenantId, { title: "رسالة جديدة", body: "من الإدارة", link: "/", nid: 42 })).toBe(1);
     expect(sent[0].url).toBe("https://oauth2.googleapis.com/token");
     expect(sent[1].url).toBe("https://fcm.googleapis.com/v1/projects/shayyek-test/messages:send");
     expect((sent[1].init.headers as any).Authorization).toBe("Bearer ya29.test");
     const body = JSON.parse(String(sent[1].init.body));
     expect(body.message.token).toBe("fcm-device-token-123");
-    expect(body.message.data.link).toBe("/");
+    expect(body.message.data).toEqual({ link: "/", nid: "42" }); // FCM data values are strings
     const row = await DB.prepare("SELECT last_status, last_error, last_sent_at FROM push_subscriptions").first<any>();
     expect(row.last_status).toBe(200);
     expect(row.last_error).toBeNull();

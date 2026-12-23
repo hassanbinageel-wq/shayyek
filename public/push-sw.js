@@ -1,4 +1,4 @@
-/* Push notifications for the website/PWA (loaded into the service worker). Payload: { title, body, link }. */
+/* Push notifications for the website/PWA (loaded into the service worker). Payload: { title, body, link, nid? }. */
 self.addEventListener("push", (event) => {
   let d = {};
   try {
@@ -14,14 +14,17 @@ self.addEventListener("push", (event) => {
       lang: "ar",
       tag: d.link || "shayyek",
       renotify: true,
-      data: { link: typeof d.link === "string" && d.link.startsWith("/") ? d.link : "/" },
+      data: { link: typeof d.link === "string" && d.link.startsWith("/") ? d.link : "/", nid: Number(d.nid) > 0 ? Number(d.nid) : null },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = "/#" + ((event.notification.data && event.notification.data.link) || "/");
+  const data = event.notification.data || {};
+  const link = data.link || "/";
+  // The bell's copy of this notification: the app marks it read when it opens (__n), as a tap in the bell does.
+  const url = "/#" + link + (data.nid ? (link.indexOf("?") >= 0 ? "&" : "?") + "__n=" + data.nid : "");
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const c of list) {

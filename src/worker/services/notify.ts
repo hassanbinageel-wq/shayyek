@@ -153,14 +153,15 @@ const IN_APP: Partial<Record<NotifyKind, string>> = {
 };
 
 /** Saves an important notification for the in-app bell (first line = title, the rest = body). */
-export async function addAppNotification(db: D1Database, tenantId: number, kind: NotifyKind, text: string, now = Date.now(), linkOverride?: string): Promise<void> {
+export async function addAppNotification(db: D1Database, tenantId: number, kind: NotifyKind, text: string, now = Date.now(), linkOverride?: string): Promise<number | null> {
   const link = linkOverride ?? IN_APP[kind];
-  if (link === undefined) return;
+  if (link === undefined) return null;
   const [title, ...rest] = text.split("\n");
-  await db
-    .prepare("INSERT INTO app_notifications (tenant_id, kind, title, body, link, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  const row = await db
+    .prepare("INSERT INTO app_notifications (tenant_id, kind, title, body, link, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(tenantId, kind, title.slice(0, 200), rest.join("\n").trim().slice(0, 1000) || null, link, now + NOTIFICATION_KEEP_DAYS * 86_400_000, now)
-    .run();
+    .first<{ id: number }>();
+  return row?.id ?? null;
 }
 
 /**
@@ -176,12 +177,12 @@ export async function notify(env: Env, tenantId: number, kind: NotifyKind, text:
       if (Date.now() - last < throttle) return;
       await setSetting(env.DB, tenantId, key, Date.now());
     }
-    await addAppNotification(env.DB, tenantId, kind, text, Date.now(), opts.link).catch((e) => console.error("app notification failed", sanitize(String(e))));
+    const nid = await addAppNotification(env.DB, tenantId, kind, text, Date.now(), opts.link).catch((e) => (console.error("app notification failed", sanitize(String(e))), null));
     // The same important notifications reach the customer's phones and computers (push), even with the app closed.
     const link = opts.link ?? IN_APP[kind];
     if (link !== undefined) {
       const [title, ...rest] = text.split("\n");
-      await pushToTenant(env, tenantId, { title, body: rest.join("\n").trim() || null, link });
+      await pushToTenant(env, tenantId, { title, body: rest.join("\n").trim() || null, link, nid });
     }
     const s = await getNotifySettings(env.DB, tenantId);
     if (!s.enabled || !s.chat_id) return;
@@ -429,9 +430,11 @@ async function deliverOwnerMessage(env: Env, id: number, prefix: string | null, 
     }
   }
   for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+  // Each customer's copy in the bell: its id rides with the push, so opening the push marks it read (as the bell does).
+  const ids = new Map((await all<{ id: number; tenant_id: number }>(env.DB, "SELECT id, tenant_id FROM app_notifications WHERE owner_message_id = ? AND created_at = ?", m.id, now)).map((x) => [x.tenant_id, x.id]));
   // Also to the customers' phones and computers (push), even with the app closed — like every other notification.
   for (let i = 0; i < pushes.length; i += 10) {
-    await Promise.allSettled(pushes.slice(i, i + 10).map((p) => pushToTenant(env, p.tenantId, { title: p.title, body: p.body, link: m.link ?? "/" })));
+    await Promise.allSettled(pushes.slice(i, i + 10).map((p) => pushToTenant(env, p.tenantId, { title: p.title, body: p.body, link: m.link ?? "/", nid: ids.get(p.tenantId) ?? null })));
   }
   return recipients.length;
 }

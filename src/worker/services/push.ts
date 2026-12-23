@@ -35,6 +35,8 @@ export interface PushMessage {
   title: string;
   body: string | null;
   link: string;
+  /** The copy in the bell (app_notifications.id): opening the push marks it read. */
+  nid?: number | null;
 }
 
 // ---------------------------------------------------------------- VAPID key (made once, stored encrypted)
@@ -187,7 +189,7 @@ export async function pushToTenant(env: Env, tenantId: number, msg: PushMessage,
       tenantId,
     );
     if (!subs.length) return 0;
-    const payload = { title: msg.title.slice(0, 120), body: (msg.body ?? "").slice(0, 300), link: msg.link };
+    const payload = { title: msg.title.slice(0, 120), body: (msg.body ?? "").slice(0, 300), link: msg.link, ...(msg.nid ? { nid: msg.nid } : {}) };
     const sa = serviceAccount(env);
     let sent = 0;
     const dead: number[] = [];
@@ -217,7 +219,7 @@ export async function pushToTenant(env: Env, tenantId: number, msg: PushMessage,
               message: {
                 token: s.endpoint,
                 notification: { title: payload.title, body: payload.body || undefined },
-                data: { link: payload.link },
+                data: { link: payload.link, ...(msg.nid ? { nid: String(msg.nid) } : {}) },
                 // "alerts" is the app's high-importance channel: shown on top of the screen (heads-up) with sound.
                 android: { priority: "HIGH", ttl: "86400s", notification: { channel_id: "alerts", sound: "default", default_vibrate_timings: true, notification_priority: "PRIORITY_HIGH", visibility: "PUBLIC", tag: payload.link } },
               },

@@ -6,6 +6,7 @@ import { fmtTime } from "./ui";
 import { me } from "../lib/me";
 import { startPresence } from "../lib/presence";
 import { isNative, openAppDownload } from "../platform";
+import { consumeOpenedNotice } from "../lib/push";
 
 /** Important notifications (stock, disconnected account, failures, subscription, story suggestions) behind the bell. */
 const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧" };
@@ -71,6 +72,12 @@ export function NotificationBell({ route, onAlert }: { route: string; onAlert?: 
   const [section, setSection] = useState<Section>("all");
   // Only the service owner's bell has sections; customers see one list.
   const sections = me.is_owner;
+  // Opened from a web push (…?__n=<id>): that notification counts as read and opened.
+  useEffect(() => {
+    consumeOpenedNotice();
+    window.addEventListener("hashchange", consumeOpenedNotice);
+    return () => window.removeEventListener("hashchange", consumeOpenedNotice);
+  }, []);
   const shown = !items ? null : sections && section !== "all" ? items.filter((n) => ownerSection(n) === section) : items;
   const fresh = (k: Section) => (items ?? []).filter((n) => !n.read_at && (k === "all" || ownerSection(n) === k)).length;
   const box = useRef<HTMLDivElement>(null);
