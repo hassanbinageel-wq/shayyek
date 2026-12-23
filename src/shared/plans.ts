@@ -30,6 +30,8 @@ export interface PlanLimits {
   facebook?: boolean;
   /** WhatsApp Business: automatic replies and the inbox (top plan). */
   whatsapp?: boolean;
+  /** «عجلة الحظ» in comment automations. Plans saved before it existed: on when they include draws. */
+  wheel?: boolean;
 }
 
 /** The owner's own workspace: everything, no expiry. */
@@ -56,6 +58,7 @@ export const OWNER_LIMITS: PlanLimits = {
   dm_menu: true,
   facebook: true,
   whatsapp: true,
+  wheel: true,
 };
 
 export const FEATURE_LABELS: Record<string, string> = {
@@ -67,6 +70,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   csv_export: "تصدير ملف CSV للسجلات",
   draw_video: "تسجيل فيديو السحب",
   cards: "بطاقات تهنئة الفائزين بشعارك",
+  wheel: "عجلة الحظ (كود خصم لكل من يعلّق)",
   simulator: "المحاكاة (تجربة الأتمتة قبل التفعيل)",
   campaign_stats: "إحصائيات مفصلة لكل أتمتة",
   undo: "التراجع عن آخر العمليات",
@@ -106,6 +110,7 @@ export const DEFAULT_FEATURE_ORDER: string[] = [
   "draws_per_month",
   "draw_video",
   "cards",
+  "wheel",
   "simulator",
   "undo",
   "csv_export",
@@ -131,6 +136,7 @@ export const FEATURE_HINTS: Record<string, string> = {
   csv_export: "تنزيل سجل التفاعلات والرسائل كملف Excel/CSV للتحليل أو الحفظ.",
   draw_video: "تسجيل شاشة السحب كفيديو جاهز تنشره ستوري أو ريلز لإثبات النزاهة.",
   cards: "بطاقة تهنئة بتصميمك وشعارك تُرسل للفائز أو تنزّلها للنشر.",
+  wheel: "اللي يعلّق يوصله رابط عجلة يلفها مرة وحدة ويربح كود خصم من متجرك (أو «حظ أوفر») — والجوائز ونسبها تحددها أنت.",
   simulator: "تجرّب الأتمتة كأنك متابع يعلّق ويرد، وتشوف الرسائل بالضبط قبل ما تفعّلها — بدون إرسال أي شي حقيقي.",
   campaign_stats: "لكل أتمتة: عدد التعليقات والأشخاص، من استلم الرسالة، من ضغط الرابط، من تابع، وأداء كل منشور.",
   undo: "رجوع عن آخر 10 عمليات (حذف أتمتة، تعديل، إيقاف...) من صفحة السجل.",

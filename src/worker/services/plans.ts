@@ -59,7 +59,10 @@ const NONE: PlanLimits = {
 
 export function parseLimits(raw: string): PlanLimits {
   try {
-    return { ...NONE, ...(JSON.parse(raw) as Partial<PlanLimits>) };
+    const l = { ...NONE, ...(JSON.parse(raw) as Partial<PlanLimits>) };
+    // «عجلة الحظ» came with the draws; a plan saved before it had its own switch keeps it as it was.
+    if (typeof l.wheel !== "boolean") l.wheel = l.draws_per_month !== 0;
+    return l;
   } catch {
     return { ...NONE };
   }

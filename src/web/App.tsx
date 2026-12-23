@@ -392,7 +392,7 @@ export function App() {
     if (to === "/draws" && limits.draws_per_month === 0) return "السحوبات";
     if (to === "/simulator" && !limits.simulator) return FEATURE_LABELS.simulator;
     // «المتجر» holds store analytics and the prize wheel (with draws): locked only when the plan has neither.
-    if (to === "/store" && !limits.store && limits.draws_per_month === 0) return FEATURE_LABELS.store;
+    if (to === "/store" && !limits.store && !limits.wheel) return FEATURE_LABELS.store;
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
     return null;
   };

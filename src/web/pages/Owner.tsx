@@ -973,8 +973,11 @@ function PlanEditor({ plan, order, onSaved }: { plan: any; order?: string[]; onS
         )}
         <Field label="وصف قصير"><input className="input" value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={200} /></Field>
         {LIMIT_FIELDS.map(([k, label]) => (
-          <Field key={k} label={<Tip text={LIMIT_HINTS[k]}>{label}</Tip>} hint="فارغ = غير محدود">
-            <input className="input" type="number" min={0} value={f.limits[k] ?? ""} onChange={(e) => setL(k, e.target.value === "" ? null : Number(e.target.value))} />
+          <Field key={k} label={<Tip text={LIMIT_HINTS[k]}>{label}</Tip>} hint={f.limits[k] == null ? "∞ غير محدود" : "اكتب رقم، أو اضغط ∞ لغير محدود"}>
+            <div className="flex gap-2">
+              <input className="input flex-1" type="number" min={0} placeholder="غير محدود" value={f.limits[k] ?? ""} onChange={(e) => setL(k, e.target.value === "" ? null : Number(e.target.value))} />
+              <button type="button" className={`shrink-0 rounded-xl border px-3 text-sm font-bold ${f.limits[k] == null ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300" : "border-[var(--border)] muted"}`} aria-pressed={f.limits[k] == null} onClick={() => setL(k, null)}>∞ غير محدود</button>
+            </div>
           </Field>
         ))}
         <div>

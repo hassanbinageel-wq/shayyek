@@ -206,6 +206,9 @@ export const planUpdateSchema = z.object({
     utm: z.boolean().default(false),
     staff: z.number().int().min(0).max(10).nullable().default(0),
     dm_menu: z.boolean().default(false),
+    facebook: z.boolean().default(false),
+    whatsapp: z.boolean().default(false),
+    wheel: z.boolean().optional(),
   }),
 });
 

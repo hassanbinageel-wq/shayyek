@@ -3728,7 +3728,7 @@ export function createApp() {
   // ---- «عجلة الحظ»: one wheel per Instagram automation (its content link becomes the wheel link).
   const wheelAllowed = async (c: C) => {
     const e = await ENT(c);
-    return e.owner || (e.active && e.limits.draws_per_month !== 0);
+    return e.owner || (e.active && !!e.limits.wheel);
   };
   api.get("/wheels", async (c) => {
     const campaigns = await all<{ id: number; name: string; status: string; type: string }>(c.env.DB, "SELECT id, name, status, type FROM campaigns WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY id DESC", T(c));

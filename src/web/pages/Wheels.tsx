@@ -152,7 +152,7 @@ export function WheelsPage() {
         subtitle="يعلّق الشخص، يوصله في الخاص رابط عجلة، يلف مرة وحدة ويربح كود خصم من متجرك. الفائز يُحسب على الخادم بشكل عادل."
         actions={<><StoreTabs active="wheel" /><button className="btn btn-primary" disabled={!data.allowed || !free.length} onClick={() => setEdit("new")}>+ عجلة جديدة</button></>}
       />
-      {!data.allowed && <Alert tone="warn">عجلة الحظ تجي مع السحوبات — باقتك الحالية ما تشملها. رقِّ باقتك من «اشتراكي».</Alert>}
+      {!data.allowed && <Alert tone="warn">باقتك الحالية ما تشمل عجلة الحظ. رقِّ باقتك من «اشتراكي».</Alert>}
       {edit !== null && <WheelEditor campaigns={edit === "new" ? free : data.campaigns} cid={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
       {!data.wheels.length ? (
         <Card>
