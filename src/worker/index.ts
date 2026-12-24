@@ -1,3 +1,4 @@
+import { runScopeAlerts } from "./services/scopealert";
 import { createApp } from "./app";
 import { runFollowRecheck } from "./services/retention";
 import { runInsights } from "./services/insights";
@@ -137,6 +138,8 @@ export default {
     used += await runRestock(env, 44 - used).catch((e) => (console.error("restock", sanitize(String(e))), 0));
     await runNotifications(env).catch((e) => console.error("notifications", sanitize(String(e))));
     await runPlanAlerts(env).catch((e) => console.error("plan alerts", sanitize(String(e))));
+    // An Instagram account connected without all the permissions: one message to the customer after 15 minutes.
+    await runScopeAlerts(env).catch((e) => console.error("scope alerts", sanitize(String(e))));
     await notifyEndedSubscriptions(env).catch((e) => console.error("ended subscriptions", sanitize(String(e))));
     await notifyReferralRewards(env).catch((e) => console.error("referral notices", sanitize(String(e))));
     // A thank-you message on the bell ~5 minutes after a customer signs up.

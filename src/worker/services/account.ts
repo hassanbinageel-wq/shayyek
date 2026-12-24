@@ -4,7 +4,8 @@ import { audit, first, OWNER_TENANT, run } from "../lib/db";
 import { checkFreeOnConnect } from "./freeplan";
 import { decryptSecret, encryptSecret } from "../lib/crypto";
 import { notify } from "./notify";
-import { HttpMetaClient, INSTAGRAM_SCOPES, WEBHOOK_FIELDS } from "../meta/client";
+import { HttpMetaClient, INSTAGRAM_SCOPES, WEBHOOK_FIELDS, sanitize } from "../meta/client";
+import { scopeAlertResolved } from "./scopealert";
 import { optionalScopes } from "./publish";
 import { DemoMetaClient } from "../meta/demo";
 import type { AccountRow, EngineContext } from "../engine/context";
@@ -150,6 +151,8 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
     tenantId,
     igUserId,
   );
+  // Told before about missing permissions? (each new connection starts the check over)
+  const prevAlert = (await first<{ scope_alert_at: number | null }>(env.DB, "SELECT scope_alert_at FROM instagram_accounts WHERE ig_user_id = ? AND tenant_id = ?", igUserId, tenantId))?.scope_alert_at ?? null;
   await run(
     env.DB,
     `INSERT INTO instagram_accounts
@@ -162,7 +165,7 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
        token_ciphertext = excluded.token_ciphertext, token_iv = excluded.token_iv, token_key_version = 1,
        token_expires_at = excluded.token_expires_at, token_refreshed_at = excluded.token_refreshed_at,
        scopes = excluded.scopes, status = 'active', last_error = NULL, api_version = excluded.api_version,
-       connected_at = excluded.connected_at, disconnected_at = NULL, updated_at = excluded.updated_at
+       connected_at = excluded.connected_at, disconnected_at = NULL, scope_alert_at = NULL, updated_at = excluded.updated_at
      WHERE instagram_accounts.tenant_id = excluded.tenant_id`,
     tenantId,
     igUserId,
@@ -192,6 +195,7 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
     tenantId,
   );
   await subscribeWebhooks(env, acc.id, token);
+  await scopeAlertResolved(env, tenantId, prevAlert, scopes, me.data.username ?? null).catch((e) => console.error("scope alert", sanitize(String(e))));
   await audit(env.DB, tenantId, "admin", "account.connected", igUserId, { username: me.data.username, scopes });
   await checkFreeOnConnect(env, tenantId, igUserId, me.data.username ?? null, now);
   return { ok: true, accountId: acc.id };
