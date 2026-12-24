@@ -236,6 +236,28 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
     expect(prizeMessage({ id: "x", label: "خصم", code: "WIN-A", weight: 1, color: "#000" }, Date.UTC(2027, 0, 31, 20))).toContain("صالح لين 31 يناير");
   });
 
+  it("moves to another automation with its results; not onto one that has a wheel or belongs to someone else", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: PRIZES });
+    const { token } = await linkFor(1);
+    const other = await seedCampaign({ name: "ثانية", keywords: [{ keyword: "لف" }], require_follow: false, public_reply_enabled: false, final_url: "https://shop.example/q" });
+    expect((await call(`/api/wheels/campaign/${cid}/move`, OWNER, "POST", { to: other })).status).toBe(200);
+    expect((await call(`/api/wheels/campaign/${cid}`, OWNER)).body.wheel).toBeNull();
+    expect((await call(`/api/wheels/campaign/${other}`, OWNER)).body.wheel.prizes).toHaveLength(3);
+    expect((await call("/api/wheels", OWNER)).body.wheels[0]).toMatchObject({ campaign_id: other, sent: 1 });
+    expect((await spin(token!)).status).toBe(200); // the link already sent still works
+    // the old automation sends its own message again
+    const meta = new MockMeta();
+    await deliver(commentPayload({ text: "عجلة", commentId: "m2", from: "p2", username: "two" }), meta);
+    expect(meta.calls.find((c) => c.kind === "private_reply")!.msg!.linkButton?.title).not.toBe("🎡 لف العجلة");
+    // not onto an automation that has a wheel, nor another customer's
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: PRIZES });
+    expect((await call(`/api/wheels/campaign/${cid}/move`, OWNER, "POST", { to: other })).status).toBe(409);
+    const now = Date.now();
+    await DB.prepare("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (8, 'y', 'active', ?, ?)").bind(now, now).run();
+    const theirs = (await DB.prepare("INSERT INTO campaigns (tenant_id, name, type, status, created_at, updated_at) VALUES (8, 'o', 'comment', 'active', ?, ?) RETURNING id").bind(now, now).first<any>()).id;
+    expect((await call(`/api/wheels/campaign/${cid}/move`, OWNER, "POST", { to: theirs })).status).toBe(404);
+  });
+
   it("a customer cannot touch another customer's automation", async () => {
     const now = Date.now();
     await DB.prepare("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (7, 'x', 'active', ?, ?)").bind(now, now).run();

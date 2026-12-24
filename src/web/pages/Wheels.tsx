@@ -65,6 +65,8 @@ function WheelPreview({ prizes, size = 180 }: { prizes: Prize[]; size?: number }
 
 function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns: Array<{ id: number; name: string; status: string }>; cid: number | null; onClose: () => void; onSaved: () => void }) {
   const [cid, setCid] = useState<number | "">(initial ?? "");
+  // Editing: the wheel can move to another automation (one with no wheel); it moves when saved.
+  const [moveTo, setMoveTo] = useState<number | null>(null);
   const { data } = useAsync(() => (cid ? api<{ wheel: any; usage: Usage }>(`/api/wheels/campaign/${cid}`) : Promise.resolve({ wheel: null, usage: {} as Usage })), [cid]);
   const usage: Usage = data?.usage ?? {};
   const [form, setForm] = useState<Form | null>(null);
@@ -84,7 +86,12 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
     try {
       const ends = fromLocal(f.ends_at);
       if (ends && ends <= Date.now() && f.enabled && !(await askConfirm({ title: "تاريخ النهاية فات", message: "العجلة بتكون منتهية على طول، والأتمتة ترسل رسالتها الأصلية. تحفظ كذا؟", confirmLabel: "احفظ" }))) return;
-      const r = await api<{ codes_added: number; codes_skipped: number }>(`/api/wheels/campaign/${cid}`, {
+      let target = cid;
+      if (moveTo && moveTo !== cid) {
+        await api(`/api/wheels/campaign/${cid}/move`, { method: "POST", body: { to: moveTo } });
+        target = moveTo;
+      }
+      const r = await api<{ codes_added: number; codes_skipped: number }>(`/api/wheels/campaign/${target}`, {
         method: "PUT",
         body: {
           ...f, title: f.title || null, message: f.message || null, shop_url: f.shop_url || null, ends_at: ends, link_hours: f.link_hours ? Number(f.link_hours) : null,
@@ -93,7 +100,7 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
         },
       });
       const codes = r.codes_added ? ` · انضاف ${r.codes_added} كود${r.codes_skipped ? ` (تجاهلنا ${r.codes_skipped} مكرر أو غير صالح)` : ""}` : "";
-      toast((f.enabled ? "تم الحفظ — الأتمتة ترسل رابط العجلة بدل رسالتها الأخيرة" : "تم الحفظ — العجلة متوقفة") + codes);
+      toast((target !== cid ? `انتقلت العجلة لأتمتة «${campaigns.find((c) => c.id === target)?.name ?? ""}» · ` : "") + (f.enabled ? "تم الحفظ — الأتمتة ترسل رابط العجلة بدل رسالتها الأخيرة" : "تم الحفظ — العجلة متوقفة") + codes);
       onSaved();
     } catch (e: any) {
       toast(e.message, "bad");
@@ -104,8 +111,17 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
   return (
     <Modal open onClose={onClose} title="🎡 عجلة الحظ" center>
       <div className="max-h-[72vh] space-y-3 overflow-y-auto pe-1">
-        <Field label="الأتمتة" hint="لما يكمل الشخص خطوات الأتمتة، يوصله رابط العجلة بدل رابط المحتوى.">
-          <select className="input" value={cid} disabled={initial !== null} onChange={(e) => { setForm(null); setCid(e.target.value ? Number(e.target.value) : ""); }}>
+        <Field
+          label="الأتمتة"
+          hint={moveTo && moveTo !== cid
+            ? "بعد الحفظ تنتقل العجلة لهالأتمتة بجوائزها وأكوادها ونتائجها، وترجع الأتمتة القديمة ترسل رسالتها الأصلية. الروابط اللي انرسلت قبل تظل شغّالة."
+            : "لما يكمل الشخص خطوات الأتمتة، يوصله رابط العجلة بدل رابط المحتوى."}
+        >
+          <select className="input" value={initial !== null ? moveTo ?? cid : cid} onChange={(e) => {
+            const v = e.target.value ? Number(e.target.value) : "";
+            if (initial !== null) setMoveTo(v === "" ? null : v);
+            else { setForm(null); setCid(v); }
+          }}>
             <option value="">— اختر أتمتة إنستقرام —</option>
             {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.status !== "active" ? " (متوقفة)" : ""}</option>)}
           </select>
@@ -299,7 +315,7 @@ export function WheelsPage() {
       {!data.allowed && <Alert tone="warn">باقتك الحالية ما تشمل عجلة الحظ. رقِّ باقتك من «اشتراكي».</Alert>}
       <p className="muted text-xs">💡 رابط العجلة ينرسل بدل رسالة الأتمتة الأخيرة. لو طفّيت العجلة، ترجع الأتمتة ترسل رسالتها الأصلية على طول.</p>
       {winners && <Winners cid={winners.cid} name={winners.name} onClose={() => setWinners(null)} />}
-      {edit !== null && <WheelEditor campaigns={edit === "new" ? free : data.campaigns} cid={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {edit !== null && <WheelEditor campaigns={edit === "new" ? free : [...data.campaigns.filter((c) => c.id === edit), ...free]} cid={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
       {!data.wheels.length ? (
         <Card>
           <div className="flex flex-col items-center gap-3 py-6 text-center">

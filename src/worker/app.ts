@@ -3808,6 +3808,21 @@ export function createApp() {
     await audit(c.env.DB, T(c), c.get("session").username, "wheel.saved", `campaign:${camp.id}`, { enabled: p.data.enabled, prizes: prizes.length, codes_added: added });
     return c.json({ ok: true, codes_added: added, codes_skipped: skipped });
   });
+  // Move a wheel to another automation of the same account that has none (its prizes, codes and spins go with it;
+  // links already sent keep working). The old automation sends its own message again.
+  api.post("/wheels/campaign/:cid/move", async (c) => {
+    const camp = await wheelCampaign(c);
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    const p = await parseBody(c, z.object({ to: z.number().int().positive() }));
+    if (!p.ok) return p.res;
+    const to = await first<{ id: number }>(c.env.DB, "SELECT id FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", p.data.to, T(c));
+    if (!to) return apiError(c, 404, "not_found", "الأتمتة الجديدة غير موجودة");
+    if (await first(c.env.DB, "SELECT 1 FROM wheels WHERE campaign_id = ?", to.id)) return apiError(c, 409, "conflict", "هالأتمتة مربوطة بعجلة ثانية");
+    const moved = await c.env.DB.prepare("UPDATE wheels SET campaign_id = ?, updated_at = ? WHERE campaign_id = ? AND tenant_id = ?").bind(to.id, Date.now(), camp.id, T(c)).run();
+    if (!moved.meta.changes) return apiError(c, 404, "not_found", "ما فيه عجلة على هالأتمتة");
+    await audit(c.env.DB, T(c), c.get("session").username, "wheel.moved", `campaign:${camp.id}`, { to: to.id });
+    return c.json({ ok: true });
+  });
   // Who spun and what they got (the Instagram username only — no other personal data).
   api.get("/wheels/campaign/:cid/winners", async (c) => {
     const camp = await wheelCampaign(c);
