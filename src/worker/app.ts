@@ -3755,7 +3755,7 @@ export function createApp() {
     return c.json({ wheel: w ? { ...w, prizes: parsePrizes(w.prizes) } : null });
   });
   api.put("/wheels/campaign/:cid", async (c) => {
-    if (!(await wheelAllowed(c))) return apiError(c, 403, "plan_feature", "باقتك لا تشمل: عجلة الحظ (مع السحوبات) — رقِّ باقتك من صفحة «اشتراكي»");
+    if (!(await wheelAllowed(c))) return apiError(c, 403, "plan_feature", "باقتك لا تشمل: عجلة الحظ — رقِّ باقتك من صفحة «اشتراكي»");
     const camp = await wheelCampaign(c);
     if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const p = await parseBody(c, z.object({

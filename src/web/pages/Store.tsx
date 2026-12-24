@@ -28,8 +28,8 @@ const STATUS_AR: Record<string, string> = {
   delivered: "تم التوصيل", shipped: "تم الشحن", canceled: "ملغي", cancelled: "ملغي", refunded: "مسترجع", restored: "مسترجع", restoring: "قيد الاسترجاع",
 };
 
-/** «المتجر»: store analytics, the prize wheel and order tracking, one tab each. */
-export function StoreTabs({ active }: { active: "analytics" | "wheel" | "orders" }) {
+/** «المتجر»: store analytics and order tracking, one tab each («عجلة الحظ» lives under «السحوبات»). */
+export function StoreTabs({ active }: { active: "analytics" | "orders" }) {
   const tab = (to: string, key: typeof active, label: string) => (
     <Link to={to} className={`rounded-full px-4 py-1.5 font-semibold ${active === key ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
   );
@@ -37,7 +37,6 @@ export function StoreTabs({ active }: { active: "analytics" | "wheel" | "orders"
     <div className="surface-2 inline-flex max-w-full overflow-x-auto rounded-full p-1 text-sm">
       {tab("/store", "analytics", "📊 تحليل المتجر")}
       {!isStaff() && tab("/store/orders", "orders", "📦 تتبّع الطلبات")}
-      {tab("/store/wheel", "wheel", "🎡 عجلة الحظ")}
     </div>
   );
 }

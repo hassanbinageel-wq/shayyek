@@ -348,7 +348,7 @@ export function App() {
       case "/logs": page = <LogsPage />; break;
       case "/draws": page = <DrawsHomePage />; break;
       case "/draws/designs": page = <CardDesignsPage />; break;
-      case "/store/wheel":
+      case "/store/wheel": // old link: «عجلة الحظ» moved under «السحوبات»
       case "/draws/wheel": page = <WheelsPage />; break;
       case "/store/orders": page = <OrderTrackingPage />; break;
       case "/inbox": page = <InboxPage />; break;
@@ -384,15 +384,15 @@ export function App() {
 
   const current = NAV.find((n) => isActive(n.to));
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
-  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/templates/whatsapp" ? "قوالب واتساب" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
+  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws" ? "القرعة" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/templates/whatsapp" ? "قوالب واتساب" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
   // Sections a customer's plan does not include: the menu item shows a lock and opens the upgrade box.
   const lockedFeature = (to: string): string | null => {
     if (isOwner || !limits) return null;
-    if (to === "/draws" && limits.draws_per_month === 0) return "السحوبات";
+    // «السحوبات» holds the wheel and the draws: locked only when the plan has neither.
+    if (to === "/draws" && limits.draws_per_month === 0 && !limits.wheel) return "السحوبات";
     if (to === "/simulator" && !limits.simulator) return FEATURE_LABELS.simulator;
-    // «المتجر» holds store analytics and the prize wheel (with draws): locked only when the plan has neither.
-    if (to === "/store" && !limits.store && !limits.wheel) return FEATURE_LABELS.store;
+    if (to === "/store" && !limits.store) return FEATURE_LABELS.store;
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
     return null;
   };

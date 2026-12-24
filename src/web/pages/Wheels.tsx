@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, Toggle, toast, useAsync } from "../components/ui";
-import { StoreTabs } from "./Store";
+import { DrawsTabs } from "./CardDesigns";
 
 /**
  * «عجلة الحظ»: an Instagram automation can send each person a link to a prize wheel instead of its content link.
@@ -150,9 +150,10 @@ export function WheelsPage() {
       <PageHeader
         title="🎡 عجلة الحظ"
         subtitle="يعلّق الشخص، يوصله في الخاص رابط عجلة، يلف مرة وحدة ويربح كود خصم من متجرك. الفائز يُحسب على الخادم بشكل عادل."
-        actions={<><StoreTabs active="wheel" /><button className="btn btn-primary" disabled={!data.allowed || !free.length} onClick={() => setEdit("new")}>+ عجلة جديدة</button></>}
+        actions={<><DrawsTabs active="wheel" /><button className="btn btn-primary" disabled={!data.allowed || !free.length} onClick={() => setEdit("new")}>+ عجلة جديدة</button></>}
       />
       {!data.allowed && <Alert tone="warn">باقتك الحالية ما تشمل عجلة الحظ. رقِّ باقتك من «اشتراكي».</Alert>}
+      <p className="muted text-xs">💡 رابط العجلة ينرسل بدل رسالة الأتمتة الأخيرة. لو طفّيت العجلة، ترجع الأتمتة ترسل رسالتها الأصلية على طول.</p>
       {edit !== null && <WheelEditor campaigns={edit === "new" ? free : data.campaigns} cid={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
       {!data.wheels.length ? (
         <Card>

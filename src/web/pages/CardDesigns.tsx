@@ -7,11 +7,23 @@ import { CARD_FONTS, CARD_ICONS, CARD_LAYOUTS, CARD_SIZES, CARD_THEMES, CARD_VAR
 import { RemixIcon, remixExists, remixName } from "../components/RemixIcon";
 import { compressBackground, compressLogo, loadCardFont, renderCard } from "../lib/card";
 
-export function DrawsTabs({ active }: { active: "draws" | "designs" }) {
+/** «السحوبات»: two parts — «عجلة الحظ» and «القرعة» (its draws and the congratulation card designs). */
+export function DrawsTabs({ active }: { active: "wheel" | "draws" | "designs" }) {
+  const pill = (to: string, on: boolean, label: string) => (
+    <Link to={to} className={`rounded-full px-4 py-1.5 font-semibold ${on ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
+  );
   return (
-    <div className="surface-2 inline-flex rounded-full p-1 text-sm">
-      <Link to="/draws" className={`rounded-full px-4 py-1.5 font-semibold ${active === "draws" ? "bg-[var(--surface)] shadow" : "muted"}`}>🎁 السحوبات</Link>
-      <Link to="/draws/designs" className={`rounded-full px-4 py-1.5 font-semibold ${active === "designs" ? "bg-[var(--surface)] shadow" : "muted"}`}>🎨 تصاميم التهنئة</Link>
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="surface-2 inline-flex rounded-full p-1 text-sm">
+        {pill("/draws/wheel", active === "wheel", "🎡 عجلة الحظ")}
+        {pill("/draws", active !== "wheel", "🎲 القرعة")}
+      </div>
+      {active !== "wheel" && (
+        <div className="inline-flex rounded-full border border-[var(--border)] p-1 text-xs">
+          {pill("/draws", active === "draws", "🎁 سحب جديد")}
+          {pill("/draws/designs", active === "designs", "🎨 تصاميم التهنئة")}
+        </div>
+      )}
     </div>
   );
 }

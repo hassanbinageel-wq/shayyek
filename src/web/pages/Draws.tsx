@@ -327,7 +327,7 @@ export function DrawsHomePage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="🎁 السحوبات"
+        title="🎲 القرعة"
         subtitle="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن."
         actions={
           <>
