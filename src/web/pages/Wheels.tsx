@@ -63,7 +63,7 @@ function WheelPreview({ prizes, size = 180 }: { prizes: Prize[]; size?: number }
   );
 }
 
-function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns: Array<{ id: number; name: string; status: string }>; cid: number | null; onClose: () => void; onSaved: () => void }) {
+function WheelEditor({ campaigns, cid: initial, spun = 0, onClose, onSaved }: { campaigns: Array<{ id: number; name: string; status: string }>; cid: number | null; spun?: number; onClose: () => void; onSaved: () => void }) {
   const [cid, setCid] = useState<number | "">(initial ?? "");
   // Editing: the wheel can move to another automation (one with no wheel); it moves when saved.
   const [moveTo, setMoveTo] = useState<number | null>(null);
@@ -117,10 +117,26 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
             ? "بعد الحفظ تنتقل العجلة لهالأتمتة بجوائزها وأكوادها ونتائجها، وترجع الأتمتة القديمة ترسل رسالتها الأصلية. الروابط اللي انرسلت قبل تظل شغّالة."
             : "لما يكمل الشخص خطوات الأتمتة، يوصله رابط العجلة بدل رابط المحتوى."}
         >
-          <select className="input" value={initial !== null ? moveTo ?? cid : cid} onChange={(e) => {
+          <select className="input" value={initial !== null ? moveTo ?? cid : cid} onChange={async (e) => {
             const v = e.target.value ? Number(e.target.value) : "";
-            if (initial !== null) setMoveTo(v === "" ? null : v);
-            else { setForm(null); setCid(v); }
+            if (initial === null) {
+              setForm(null);
+              setCid(v);
+              return;
+            }
+            // Moving to another automation: explained (and confirmed) the moment it is picked, before anything changes.
+            if (v !== "" && v !== cid && v !== moveTo) {
+              const name = campaigns.find((c) => c.id === v)?.name ?? "";
+              const ok = await askConfirm({
+                title: `تنقل العجلة لأتمتة «${name}»؟`,
+                message: (spun
+                  ? `العجلة فيها ${spun === 1 ? "لفة وحدة" : spun === 2 ? "لفتين" : `${spun} ${spun <= 10 ? "لفّات" : "لفة"}`}، ونتائجها بتنتقل معها للأتمتة الجديدة. `
+                  : "") + "تنتقل بجوائزها وأكوادها، وترجع الأتمتة القديمة ترسل رسالتها الأصلية. الروابط اللي انرسلت قبل تظل شغّالة. النقل يصير لما تضغط «حفظ».",
+                confirmLabel: "أكمل",
+              });
+              if (!ok) return;
+            }
+            setMoveTo(v === "" || v === cid ? null : v);
           }}>
             <option value="">— اختر أتمتة إنستقرام —</option>
             {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.status !== "active" ? " (متوقفة)" : ""}</option>)}
@@ -315,7 +331,7 @@ export function WheelsPage() {
       {!data.allowed && <Alert tone="warn">باقتك الحالية ما تشمل عجلة الحظ. رقِّ باقتك من «اشتراكي».</Alert>}
       <p className="muted text-xs">💡 رابط العجلة ينرسل بدل رسالة الأتمتة الأخيرة. لو طفّيت العجلة، ترجع الأتمتة ترسل رسالتها الأصلية على طول.</p>
       {winners && <Winners cid={winners.cid} name={winners.name} onClose={() => setWinners(null)} />}
-      {edit !== null && <WheelEditor campaigns={edit === "new" ? free : [...data.campaigns.filter((c) => c.id === edit), ...free]} cid={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {edit !== null && <WheelEditor campaigns={edit === "new" ? free : [...data.campaigns.filter((c) => c.id === edit), ...free]} cid={edit === "new" ? null : edit} spun={edit === "new" ? 0 : data.wheels.find((w) => w.campaign_id === edit)?.spun ?? 0} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
       {!data.wheels.length ? (
         <Card>
           <div className="flex flex-col items-center gap-3 py-6 text-center">
