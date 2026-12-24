@@ -3,6 +3,7 @@ import { api } from "../api";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, Toggle, toast, useAsync } from "../components/ui";
 import { DateTimeField } from "../components/DateTimeField";
+import { labelAngle, labelLines, labelSize } from "../../shared/wheelLabel";
 import { DrawsTabs } from "./CardDesigns";
 import { isNative, openExternal } from "../platform";
 
@@ -42,14 +43,17 @@ function WheelPreview({ prizes, size = 180 }: { prizes: Prize[]; size?: number }
           const a0 = i * seg - Math.PI / 2;
           const a1 = a0 + seg;
           const am = a0 + seg / 2;
-          const x = 62 * Math.cos(am);
-          const y = 62 * Math.sin(am);
-          let deg = ((am * 180) / Math.PI + 90 + 360) % 360;
-          if (deg > 90 && deg < 270) deg += 180;
+          // Along the radius (see shared/wheelLabel): a long name gets the slice's whole length.
+          const x = 59 * Math.cos(am);
+          const y = 59 * Math.sin(am);
+          const lines = labelLines(p.label);
+          const fs = labelSize(lines) * 100;
           return (
             <g key={i}>
               <path d={`M0 0 L${100 * Math.cos(a0)} ${100 * Math.sin(a0)} A100 100 0 ${seg > Math.PI ? 1 : 0} 1 ${100 * Math.cos(a1)} ${100 * Math.sin(a1)} Z`} fill={p.color} stroke="#fff" strokeWidth="2" />
-              <text x={x} y={y} fill="#fff" fontSize={p.label.length > 10 ? 8.5 : 10.5} fontWeight={800} textAnchor="middle" dominantBaseline="middle" transform={`rotate(${deg} ${x} ${y})`}>{p.label}</text>
+              {lines.map((t, k) => (
+                <text key={k} x={x} y={y} fill="#fff" fontSize={fs} fontWeight={800} textAnchor="middle" dominantBaseline="middle" transform={`rotate(${labelAngle(am)} ${x} ${y}) translate(0 ${((k - (lines.length - 1) / 2) * fs * 1.15).toFixed(2)})`}>{t}</text>
+              ))}
             </g>
           );
         })}

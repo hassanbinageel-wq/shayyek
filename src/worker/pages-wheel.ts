@@ -1,3 +1,4 @@
+import { labelAngle, labelLines, labelSize } from "../shared/wheelLabel";
 import { esc } from "./pages";
 import type { Prize } from "./services/wheel";
 
@@ -25,13 +26,14 @@ function wheelDisc(prizes: Prize[]): string {
     const large = seg > Math.PI ? 1 : 0;
     paths.push(`<path d="M0 0 L${(R * Math.cos(a0)).toFixed(2)} ${(R * Math.sin(a0)).toFixed(2)} A${R} ${R} 0 ${large} 1 ${(R * Math.cos(a1)).toFixed(2)} ${(R * Math.sin(a1)).toFixed(2)} Z" fill="${esc(p.color)}" stroke="#fff" stroke-width="2"/>`);
     const am = a0 + seg / 2;
-    // Across the slice. Before the spin every name reads upright on screen; once it spins, each turns to read
-    // upright when its slice is under the pointer, where the wheel stops with the prize.
-    const deg = ((am * 180) / Math.PI + 90 + 360) % 360;
-    const up = deg > 90 && deg < 270 ? deg - 180 : deg;
-    const left = (50 + 33 * Math.cos(am)).toFixed(2);
-    const top = (50 + 33 * Math.sin(am)).toFixed(2);
-    labels.push(`<span class="lbl${p.label.length > 10 ? " sm" : ""}" data-win="${deg.toFixed(1)}" style="left:${left}%;top:${top}%;transform:translate(-50%,-50%) rotate(${up.toFixed(1)}deg)">${esc(p.label)}</span>`);
+    // Along the radius, so a long name has the slice's whole length (two lines and smaller type when needed).
+    // Before the spin every name reads upright on screen; once it stops, they turn again to read upright there.
+    const deg = (((am * 180) / Math.PI) % 360 + 360) % 360;
+    const up = labelAngle(am);
+    const lines = labelLines(p.label);
+    const left = (50 + 29.5 * Math.cos(am)).toFixed(2);
+    const top = (50 + 29.5 * Math.sin(am)).toFixed(2);
+    labels.push(`<span class="lbl" data-win="${deg.toFixed(1)}" style="left:${left}%;top:${top}%;font-size:calc(min(84vw,320px)*${(labelSize(lines) / 2).toFixed(4)});transform:translate(-50%,-50%) rotate(${up.toFixed(1)}deg)">${lines.map(esc).join("<br>")}</span>`);
   });
   return `<div id="wheel"><svg viewBox="-102 -102 204 204" width="100%" height="100%" aria-hidden="true">${paths.join("")}</svg>${labels.join("")}</div>`;
 }
@@ -52,6 +54,7 @@ export function wheelPage(o: {
 <title>${esc(o.title)} — ${esc(o.store)}</title>
 <style>
 *{box-sizing:border-box}
+html,body{overflow-x:hidden}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:radial-gradient(circle at 50% 0,#fde68a 0,#fff7ed 40%,#f6f5fb 75%);color:#17132b;min-height:100vh;display:grid;place-items:center;padding:16px}
 main{width:100%;max-width:420px;text-align:center}
 .store{font-weight:800;color:#3b1f6e;font-size:1rem}
@@ -60,8 +63,7 @@ h1{font-size:1.5rem;margin:6px 0 14px}
 .ptr{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-top:28px solid #17132b;z-index:2;filter:drop-shadow(0 2px 2px #0003)}
 #wheel{position:absolute;inset:0;transition:transform 5s cubic-bezier(.12,.8,.12,1);filter:drop-shadow(0 8px 18px #3b1f6e33)}
 #wheel svg{display:block}
-.lbl{transition:transform .5s ease;position:absolute;color:#fff;font-weight:800;white-space:nowrap;font-size:calc(min(84vw,320px)*.052);line-height:1;pointer-events:none;text-shadow:0 1px 2px #0003}
-.lbl.sm{font-size:calc(min(84vw,320px)*.042)}
+.lbl{transition:transform .5s ease;position:absolute;color:#fff;font-weight:800;white-space:nowrap;text-align:center;line-height:1.15;pointer-events:none;text-shadow:0 1px 2px #0003}
 .hub{position:absolute;inset:0;margin:auto;width:17%;aspect-ratio:1;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0003;display:grid;place-items:center;font-weight:800;font-size:.8rem;color:#7c3aed}
 .btn{display:block;width:100%;border:0;border-radius:16px;padding:15px;font-weight:800;font-size:1.1rem;color:#fff;background:linear-gradient(135deg,#7c3aed,#f97316);margin-top:18px;cursor:pointer;box-shadow:0 10px 22px #7c3aed44}
 .btn[disabled]{opacity:.6;cursor:wait}
