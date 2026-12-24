@@ -102,7 +102,7 @@ export function DateTimeField({
     <div className="@container surface-2 space-y-2 rounded-xl border border-[var(--border)] p-2.5" role="group" aria-label={label}>
       <div className="grid gap-1 @[19rem]:grid-cols-[3rem_minmax(0,1fr)] @[19rem]:items-center @[19rem]:gap-2">
         <span className="muted text-xs font-semibold">التاريخ</span>
-        <div className="grid grid-cols-[minmax(3.4rem,0.8fr)_minmax(5rem,1.6fr)_minmax(4.4rem,1fr)] gap-1.5">
+        <div className="grid grid-cols-[minmax(3.4rem,0.8fr)_minmax(4.8rem,1.4fr)_minmax(5rem,1.1fr)] gap-1.5">
           <select className={sel} aria-label="اليوم" value={p.d} onChange={(e) => emit({ ...p, d: +e.target.value })}>
             {Array.from({ length: daysIn(p.y, p.mo) }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
           </select>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, Toggle, toast, useAsync } from "../components/ui";
+import { DateTimeField } from "../components/DateTimeField";
 import { DrawsTabs } from "./CardDesigns";
 import { isNative, openExternal } from "../platform";
 
@@ -156,12 +157,10 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
                           {lose ? (
                             <span className="muted">🍀 بدون جائزة — يطلع له «حظ أوفر المرة الجاية»</span>
                           ) : (
-                            <label className="flex items-center gap-1.5">
-                              <span className="muted">أقصى عدد فائزين</span>
-                              <input className="input !min-h-9 !w-24 !py-1 text-center text-sm" type="number" min={1} placeholder="بلا حد" aria-label="أقصى عدد فائزين" value={p.max ?? ""} onChange={(e) => setPrize(i, { max: e.target.value ? Number(e.target.value) : null })} />
-                            </label>
+                            // The box is gone (the number of codes is the limit); a limit saved before stays until it is removed.
+                            !!p.max && <span className="muted">محدودة بـ{p.max} فائز{" "}<button type="button" className="font-semibold underline" onClick={() => setPrize(i, { max: null })}>شيل الحد</button></span>
                           )}
-                          {!lose && u.won > 0 && <span className="muted">ربحها {u.won}{p.max ? ` من ${p.max}` : ""}</span>}
+                          {!lose && u.won > 0 && <span className="muted">ربحها {u.won}</span>}
                         </div>
                       </>
                     );
@@ -174,9 +173,9 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
               </div>
             </div>
             <Alert tone="info">أنشئ أكواد الخصم في متجرك أول، واكتبها هنا بنفس الشكل. الكود يطلع للفائز في الصفحة، ويوصله في الخاص إذا راسلك خلال 24 ساعة. ولو خفت أحد ينشر كوده، اكتب أكثر من كود: كل كود ينعطى لشخص واحد بس.</Alert>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3">
               <Field label="تنتهي العجلة في (اختياري)" hint="بعدها توقف لحالها، وترجع الأتمتة ترسل رسالتها الأصلية.">
-                <input className="input" type="datetime-local" value={f.ends_at} onChange={(e) => set({ ends_at: e.target.value })} />
+                <DateTimeField label="نهاية العجلة" emptyLabel="بدون — تستمر لين توقفها" value={f.ends_at} onChange={(v) => set({ ends_at: v })} />
               </Field>
               <Field label="لازم يلف خلال (اختياري)" hint="من وقت ما يوصله الرابط. لو علّق مرة ثانية تبدأ المدة من جديد.">
                 <select className="input" value={f.link_hours} onChange={(e) => set({ link_hours: e.target.value })}>
@@ -185,7 +184,7 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
                 </select>
               </Field>
               <Field label="الكود صالح لين (اختياري)" hint="يطلع للفائز تحت الكود وفي رسالة الخاص. خلّه نفس تاريخ انتهاء الكوبون في متجرك.">
-                <input className="input" type="date" value={f.code_valid_until} onChange={(e) => set({ code_valid_until: e.target.value })} />
+                <DateTimeField dateOnly label="آخر يوم للكود" emptyLabel="بدون تاريخ" value={f.code_valid_until} onChange={(v) => set({ code_valid_until: v })} />
               </Field>
             </div>
             <Field label="رسالة الخاص" hint="تنرسل مع زر «🎡 لف العجلة»."><textarea className="input min-h-20" maxLength={600} placeholder="هلا والله 👋 شكرًا على تعليقك! عندك لفة مجانية على عجلة الحظ 🎡" value={f.message} onChange={(e) => set({ message: e.target.value })} /></Field>
