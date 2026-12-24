@@ -3,13 +3,14 @@ import { api } from "../api";
 import { askConfirm } from "../components/Confirm";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, Toggle, toast, useAsync } from "../components/ui";
 import { DrawsTabs } from "./CardDesigns";
+import { isNative, openExternal } from "../platform";
 
 /**
  * «عجلة الحظ»: an Instagram automation can send each person a link to a prize wheel instead of its content link.
  * The account holder sets the prizes (a store discount code each, or «حظ أوفر») and their chances; the server draws.
  */
 type Prize = { id?: string; label: string; code: string; weight: number; color: string; lose?: boolean; max?: number | null; unique?: boolean; new_codes?: string };
-type Form = { enabled: boolean; title: string; message: string; shop_url: string; ends_at: string; link_hours: string; prizes: Prize[] };
+type Form = { enabled: boolean; title: string; message: string; shop_url: string; ends_at: string; link_hours: string; code_valid_until: string; prizes: Prize[] };
 type Usage = Record<string, { won: number; codes: number; free: number }>;
 /** ms ↔ the value of an <input type="datetime-local"> (local time). */
 const toLocal = (ms: number | null | undefined) => {
@@ -67,7 +68,7 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
   const f: Form | null =
     form ??
     (data && loadedFor === cid
-      ? { enabled: data.wheel ? !!data.wheel.enabled : true, title: data.wheel?.title ?? "", message: data.wheel?.message ?? "", shop_url: data.wheel?.shop_url ?? "", ends_at: toLocal(data.wheel?.ends_at), link_hours: data.wheel?.link_hours ? String(data.wheel.link_hours) : "", prizes: (data.wheel?.prizes as Prize[] | undefined) ?? STARTER }
+      ? { enabled: data.wheel ? !!data.wheel.enabled : true, title: data.wheel?.title ?? "", message: data.wheel?.message ?? "", shop_url: data.wheel?.shop_url ?? "", ends_at: toLocal(data.wheel?.ends_at), link_hours: data.wheel?.link_hours ? String(data.wheel.link_hours) : "", code_valid_until: data.wheel?.code_valid_until ? toLocal(data.wheel.code_valid_until).slice(0, 10) : "", prizes: (data.wheel?.prizes as Prize[] | undefined) ?? STARTER }
       : null);
   const set = (p: Partial<Form>) => setForm({ ...(f as Form), ...p });
   const setPrize = (i: number, p: Partial<Prize>) => set({ prizes: f!.prizes.map((x, j) => (j === i ? { ...x, ...p } : x)) });
@@ -82,6 +83,7 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
         method: "PUT",
         body: {
           ...f, title: f.title || null, message: f.message || null, shop_url: f.shop_url || null, ends_at: ends, link_hours: f.link_hours ? Number(f.link_hours) : null,
+          code_valid_until: f.code_valid_until ? new Date(`${f.code_valid_until}T12:00:00`).getTime() : null, // midday: the same date in Saudi time
           prizes: f.prizes.map((p) => ({ ...p, weight: Number(p.weight) || 0, max: p.max ? Number(p.max) : null })),
         },
       });
@@ -170,6 +172,9 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
                   {[[1, "ساعة"], [6, "6 ساعات"], [24, "24 ساعة"], [48, "48 ساعة"], [72, "3 أيام"], [168, "أسبوع"]].map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
                 </select>
               </Field>
+              <Field label="الكود صالح لين (اختياري)" hint="يطلع للفائز تحت الكود وفي رسالة الخاص. خلّه نفس تاريخ انتهاء الكوبون في متجرك.">
+                <input className="input" type="date" value={f.code_valid_until} onChange={(e) => set({ code_valid_until: e.target.value })} />
+              </Field>
             </div>
             <Field label="رسالة الخاص" hint="تنرسل مع زر «🎡 لف العجلة»."><textarea className="input min-h-20" maxLength={600} placeholder="هلا والله 👋 شكرًا على تعليقك! عندك لفة مجانية على عجلة الحظ 🎡" value={f.message} onChange={(e) => set({ message: e.target.value })} /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -189,12 +194,12 @@ function WheelEditor({ campaigns, cid: initial, onClose, onSaved }: { campaigns:
 
 /** «الفائزين»: who spun, what they got and when, with a CSV export. */
 function Winners({ cid, name, onClose }: { cid: number; name: string; onClose: () => void }) {
-  const { data } = useAsync(() => api<{ rows: Array<{ username: string | null; prize: string; code: string; won: boolean; at: number }> }>(`/api/wheels/campaign/${cid}/winners`), [cid]);
+  const { data } = useAsync(() => api<{ rows: Array<{ username: string | null; prize: string; code: string; won: boolean; at: number; used: boolean | null }> }>(`/api/wheels/campaign/${cid}/winners`), [cid]);
   const [all, setAll] = useState(false);
   const rows = (data?.rows ?? []).filter((r) => all || r.won);
   const csv = () => {
     const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const text = ["الحساب,الجائزة,الكود,الوقت", ...rows.map((r) => [q(r.username ? "@" + r.username : "—"), q(r.prize), q(r.code), q(fmtDate(r.at))].join(","))].join("\n");
+    const text = ["الحساب,الجائزة,الكود,استخدمه,الوقت", ...rows.map((r) => [q(r.username ? "@" + r.username : "—"), q(r.prize), q(r.code), q(r.used === null ? "" : r.used ? "نعم" : "لا"), q(fmtDate(r.at))].join(","))].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
     a.download = `wheel-${cid}.csv`;
@@ -209,16 +214,18 @@ function Winners({ cid, name, onClose }: { cid: number; name: string; onClose: (
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />اعرض «حظ أوفر» كمان</label>
             <button className="btn btn-ghost min-h-9 text-xs" disabled={!rows.length} onClick={csv}>⬇️ تصدير CSV</button>
           </div>
+          <p className="muted text-xs">«استخدمه؟» يطلع للأكواد الفريدة بس: ✅ يعني انطلب فيه من متجرك المربوط بعد ما ربحه.</p>
           {!rows.length ? <p className="muted py-6 text-center text-sm">ما فيه فائزين بعد.</p> : (
             <div className="max-h-[60vh] overflow-auto rounded-xl border border-[var(--border)]">
               <table className="w-full text-sm">
-                <thead className="surface-2 sticky top-0 text-xs"><tr><th className="p-2 text-start">الحساب</th><th className="p-2 text-start">الجائزة</th><th className="p-2 text-start">الكود</th><th className="p-2 text-start">الوقت</th></tr></thead>
+                <thead className="surface-2 sticky top-0 text-xs"><tr><th className="p-2 text-start">الحساب</th><th className="p-2 text-start">الجائزة</th><th className="p-2 text-start">الكود</th><th className="p-2 text-start" title="للأكواد الفريدة: هل انطلب فيه من متجرك">استخدمه؟</th><th className="p-2 text-start">الوقت</th></tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={i} className="border-t border-[var(--border)]">
                       <td className="p-2" dir="ltr">{r.username ? `@${r.username}` : "—"}</td>
                       <td className="p-2">{r.won ? r.prize : <span className="muted">🍀 {r.prize}</span>}</td>
                       <td className="p-2 font-mono text-xs" dir="ltr">{r.code || "—"}</td>
+                      <td className="p-2 text-xs">{r.used === null ? <span className="muted">—</span> : r.used ? "✅ طلب" : <span className="muted">لسه</span>}</td>
                       <td className="muted p-2 text-xs">{fmtDate(r.at)}</td>
                     </tr>
                   ))}
@@ -236,7 +243,23 @@ export function WheelsPage() {
   const { data, reload } = useAsync(() => api<{ allowed: boolean; wheels: any[]; campaigns: Array<{ id: number; name: string; status: string; type: string }> }>("/api/wheels"), []);
   const [edit, setEdit] = useState<number | null | "new">(null);
   const [winners, setWinners] = useState<{ cid: number; name: string } | null>(null);
+  const [testing, setTesting] = useState<number | null>(null);
   if (!data) return <Spinner />;
+  // «جرّب العجلة»: the wheel page as a person sees it — no code from the list, counted nowhere.
+  const test = async (cid: number) => {
+    const win = isNative ? null : window.open("", "_blank"); // opened on the tap, or the browser blocks it
+    setTesting(cid);
+    try {
+      const r = await api<{ url: string }>(`/api/wheels/campaign/${cid}/test`, { method: "POST" });
+      if (win) win.location.href = r.url;
+      else await openExternal(r.url);
+    } catch (e: any) {
+      win?.close();
+      toast(e.message, "bad");
+    } finally {
+      setTesting(null);
+    }
+  };
   const used = new Set(data.wheels.map((w) => w.campaign_id));
   const free = data.campaigns.filter((c) => !used.has(c.id));
   const remove = async (w: any) => {
@@ -274,7 +297,7 @@ export function WheelsPage() {
           {data.wheels.map((w) => {
             const prizes: Prize[] = JSON.parse(w.prizes || "[]");
             return (
-              <Card key={w.id} title={<span className="flex items-center gap-2">{w.campaign_name}<span className={`chip !py-0 text-[11px] ${w.enabled && !(w.ends_at && w.ends_at <= Date.now()) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{!w.enabled ? "متوقفة" : w.ends_at && w.ends_at <= Date.now() ? "انتهت" : "شغّالة"}</span></span>} action={<div className="flex gap-1"><button className="btn btn-ghost min-h-9 text-xs" onClick={() => setWinners({ cid: w.campaign_id, name: w.campaign_name })}>🏆 الفائزين</button><button className="btn btn-ghost min-h-9 text-xs" onClick={() => setEdit(w.campaign_id)}>تعديل</button><button className="btn btn-ghost min-h-9 px-2 text-xs text-red-600" aria-label="حذف" onClick={() => remove(w)}>🗑️</button></div>}>
+              <Card key={w.id} title={<span className="flex items-center gap-2">{w.campaign_name}<span className={`chip !py-0 text-[11px] ${w.enabled && !(w.ends_at && w.ends_at <= Date.now()) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{!w.enabled ? "متوقفة" : w.ends_at && w.ends_at <= Date.now() ? "انتهت" : "شغّالة"}</span></span>} action={<div className="flex gap-1"><button className="btn btn-ghost min-h-9 text-xs" disabled={testing === w.campaign_id} title="تشوف العجلة زي ما يشوفها العميل — ما تاخذ كود ولا تنحسب" onClick={() => test(w.campaign_id)}>{testing === w.campaign_id ? "…" : "🧪 جرّب"}</button><button className="btn btn-ghost min-h-9 text-xs" onClick={() => setWinners({ cid: w.campaign_id, name: w.campaign_name })}>🏆 الفائزين</button><button className="btn btn-ghost min-h-9 text-xs" onClick={() => setEdit(w.campaign_id)}>تعديل</button><button className="btn btn-ghost min-h-9 px-2 text-xs text-red-600" aria-label="حذف" onClick={() => remove(w)}>🗑️</button></div>}>
                 <div className="flex items-center gap-4">
                   <WheelPreview prizes={prizes} size={120} />
                   <div className="grid flex-1 grid-cols-2 gap-2 text-center">
@@ -283,6 +306,12 @@ export function WheelsPage() {
                     ))}
                   </div>
                 </div>
+                {w.won > 0 && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
+                    <span>💰 مبيعات من أكواد العجلة</span>
+                    <b className="tabular-nums text-emerald-700 dark:text-emerald-300">{w.sales.orders ? `${w.sales.orders} طلب · ${w.sales.revenue.toLocaleString("en-US")} ${w.sales.currency === "SAR" || !w.sales.currency ? "ر.س" : w.sales.currency}` : "ما فيه طلبات بعد"}</b>
+                  </div>
+                )}
                 {(w.ends_at || w.link_hours) && (
                   <div className="muted mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                     {w.ends_at && <span>⏳ {w.ends_at <= Date.now() ? "انتهت" : "تنتهي"} {fmtDate(w.ends_at)}</span>}

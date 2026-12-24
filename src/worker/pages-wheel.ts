@@ -44,8 +44,10 @@ export function wheelPage(o: {
   prizes: Prize[];
   done: { index: number; label: string; code: string; won: boolean } | null;
   shopUrl: string | null;
+  test?: boolean;
+  validUntil?: string | null;
 }): string {
-  const cfg = JSON.stringify({ token: o.token, n: o.prizes.length, done: o.done, shop: o.shopUrl }).replace(/</g, "\\u003c");
+  const cfg = JSON.stringify({ token: o.token, n: o.prizes.length, done: o.done, shop: o.shopUrl, test: !!o.test, valid: o.validUntil ?? null }).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)} — ${esc(o.store)}</title>
 <style>
@@ -71,10 +73,11 @@ h1{font-size:1.5rem;margin:6px 0 14px}
 .a{border-radius:12px;padding:10px 16px;font-weight:700;text-decoration:none;font-size:.95rem;border:0;cursor:pointer}
 .p{background:#7c3aed;color:#fff}.g{background:#fff;color:#7c3aed;border:1.5px solid #7c3aed}
 .err{color:#b91c1c;margin-top:10px}
+.test{background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:12px;padding:8px 12px;font-weight:700;font-size:.85rem;margin-bottom:12px}
 .snd{position:fixed;top:12px;left:12px;border:0;background:#fff9;border-radius:50%;width:40px;height:40px;font-size:1.1rem;cursor:pointer;box-shadow:0 2px 6px #0002}
 @media (prefers-color-scheme:dark){body{background:radial-gradient(circle at 50% 0,#3b2a0a 0,#17142a 45%,#0f0d18 80%);color:#f3f1fa}.store{color:#c4b5fd}#result{background:#17142a;border-color:#2b2740}.prize{color:#ddd6fe}.small{color:#b9b4cc}.ptr{border-top-color:#f3f1fa}.g{background:#17142a}}
 </style></head><body><main>
-<div class="store" dir="ltr">${esc(o.store)}</div>
+${o.test ? `<div class="test">🧪 لفة تجربة — ما تنحسب، وما تاخذ كود من قائمة الأكواد</div>` : ""}<div class="store" dir="ltr">${esc(o.store)}</div>
 <h1>${esc(o.title)}</h1>
 <div class="wrap"><div class="ptr"></div>${wheelDisc(o.prizes)}<div class="hub">شيّك</div></div>
 <button class="snd" id="snd" type="button" aria-label="الصوت">🔊</button>
@@ -112,7 +115,8 @@ function show(r,animate){
     if(won&&r.code){var c=document.createElement("div");c.className="code";c.textContent=r.code;box.appendChild(c);
       var cp=document.createElement("button");cp.className="a p";cp.type="button";cp.textContent="📋 انسخ الكود";
       cp.onclick=function(){(navigator.clipboard?navigator.clipboard.writeText(r.code):Promise.reject()).then(function(){cp.textContent="✅ تم النسخ";},function(){cp.textContent=r.code;});};act.appendChild(cp);
-      var n=document.createElement("div");n.className="small";n.textContent=r.dm?"انسخ الكود واستخدمه في المتجر عند الدفع — ووصلك كمان في الخاص ✅":"انسخ الكود واستخدمه في المتجر عند الدفع 🛒";box.appendChild(n);}
+      if(cfg.valid){var v=document.createElement("div");v.className="small";v.textContent="⏳ الكود صالح لين "+cfg.valid;box.appendChild(v);}
+      var n=document.createElement("div");n.className="small";n.textContent=cfg.test?"🧪 هذي تجربة — العميل يشوف كوده الحقيقي هنا":r.dm?"انسخ الكود واستخدمه في المتجر عند الدفع — ووصلك كمان في الخاص ✅":"انسخ الكود واستخدمه في المتجر عند الدفع 🛒";box.appendChild(n);}
     if(cfg.shop){var s=document.createElement("a");s.className="a g";s.href=cfg.shop;s.rel="noopener";s.textContent="🛍️ تسوّق الحين";act.appendChild(s);}
   },animate?5200:0);
 }

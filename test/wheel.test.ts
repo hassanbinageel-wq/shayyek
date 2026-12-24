@@ -185,6 +185,57 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
     expect(after.meta.calls.find((c) => c.kind === "private_reply")!.msg!.linkButton?.title).not.toBe("🎡 لف العجلة");
   });
 
+  it("the account holder's test spin takes no code from the list and is counted nowhere", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: false, prizes: [{ label: "خصم", unique: true, weight: 100, max: 1, new_codes: "ONLY1" }, { label: "حظ أوفر", lose: true, weight: 0 }] });
+    const t = await call(`/api/wheels/campaign/${cid}/test`, OWNER, "POST", {});
+    expect(t.status).toBe(200);
+    const token = t.body.url.split("/w/")[1];
+    const page = await (await SELF.fetch(new Request(`${BASE}/w/${token}`))).text();
+    expect(page).toContain("لفة تجربة"); // works while the wheel is still off
+    const r = (await spin(token)).body;
+    expect(r).toMatchObject({ code: "TEST-CODE", won: true, dm: false });
+    const w = (await call(`/api/wheels/campaign/${cid}`, OWNER)).body;
+    expect(w.usage[w.wheel.prizes[0].id]).toEqual({ won: 0, codes: 1, free: 1 });
+    expect((await call("/api/wheels", OWNER)).body.wheels[0]).toMatchObject({ sent: 0, spun: 0, won: 0 });
+    expect((await call(`/api/wheels/campaign/${cid}/winners`, OWNER)).body.rows).toEqual([]);
+    // a new test replaces the last
+    await call(`/api/wheels/campaign/${cid}/test`, OWNER, "POST", {});
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM wheel_spins WHERE test = 1").first<any>()).n).toBe(1);
+  });
+
+  it("alerts once when a prize's codes come down to 10, and when a capped prize runs out", async () => {
+    const codes = Array.from({ length: 11 }, (_, i) => `K${i}`).join("\n");
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "خصم", unique: true, weight: 100, new_codes: codes }, { label: "شحن", code: "SHIP", weight: 0, max: 1 }, { label: "حظ أوفر", lose: true, weight: 0 }] });
+    const bell = () => DB.prepare("SELECT title FROM app_notifications WHERE title LIKE '%🎡%' ORDER BY id").all<{ title: string }>().then((r) => r.results.map((x) => x.title));
+    await spin((await linkFor(1)).token!);
+    expect(await bell()).toEqual(["🎡 قربت تخلص جائزة «خصم»"]);
+    await spin((await linkFor(2)).token!);
+    expect(await bell()).toHaveLength(1); // once
+    // a capped prize reaching its cap
+    const w = (await call(`/api/wheels/campaign/${cid}`, OWNER)).body.wheel;
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ ...w.prizes[0], weight: 0 }, { ...w.prizes[1], weight: 100 }, w.prizes[2]] });
+    await spin((await linkFor(3)).token!);
+    expect((await bell()).at(-1)).toBe("🎡 خلصت جائزة «شحن» في العجلة");
+  });
+
+  it("counts the store orders that used the codes people won", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "خصم", unique: true, weight: 100, new_codes: "WIN-A\nWIN-B" }, { label: "حظ أوفر", lose: true, weight: 0 }], code_valid_until: Date.UTC(2027, 0, 31, 20) });
+    const a = (await spin((await linkFor(1)).token!)).body.code;
+    await spin((await linkFor(2)).token!);
+    const now = Date.now();
+    const sid = (await DB.prepare("INSERT INTO stores (tenant_id, platform, merchant_id, connected_at, created_at, updated_at) VALUES (1, 'custom', 't1', ?, ?, ?) RETURNING id").bind(now, now, now).first<any>()).id;
+    const order = (id: string, coupon: string, status: string, total: number, at = now + 1000) => DB.prepare("INSERT INTO store_orders (store_id, order_id, status, total, currency, coupon, ordered_at, updated_at) VALUES (?, ?, ?, ?, 'SAR', ?, ?, ?)").bind(sid, id, status, total, coupon, at, at).run();
+    await order("1", a, "completed", 200);
+    await order("2", a, "canceled", 999);
+    await order("3", "OTHER", "completed", 50);
+    await order("4", a === "WIN-A" ? "WIN-B" : "WIN-A", "completed", 80, now - 86_400_000); // before it was won
+    expect((await call("/api/wheels", OWNER)).body.wheels[0].sales).toEqual({ orders: 1, revenue: 200, currency: "SAR" });
+    const rows = (await call(`/api/wheels/campaign/${cid}/winners`, OWNER)).body.rows;
+    expect(rows.find((r: any) => r.code === a).used).toBe(true);
+    expect(rows.find((r: any) => r.code !== a).used).toBe(false);
+    expect(prizeMessage({ id: "x", label: "خصم", code: "WIN-A", weight: 1, color: "#000" }, Date.UTC(2027, 0, 31, 20))).toContain("صالح لين 31 يناير");
+  });
+
   it("a customer cannot touch another customer's automation", async () => {
     const now = Date.now();
     await DB.prepare("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (7, 'x', 'active', ?, ?)").bind(now, now).run();

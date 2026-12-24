@@ -122,7 +122,7 @@ import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
 import { applyCustomEvent, customEventSchema, customStoreOf, disconnectCustomStore, hookLog, issueCustomStoreKey, logHook, setCustomStoreInfo, storeForKey } from "./services/customstore";
-import { cleanPrizes, isLose, parseCodes, parsePrizes, prizeMessage, prizeUsage, spinBlocked, spinByToken, spinOnce, wheelStats } from "./services/wheel";
+import { cleanPrizes, isLose, lowPrizeAlert, parseCodes, parsePrizes, prizeMessage, prizeUsage, spinBlocked, spinByToken, spinOnce, validDate, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
 import { AI_MODELS, AI_SETTING, aiModel, aiOpen, smartPublicReply, type AiSettings } from "./services/ai";
@@ -551,7 +551,7 @@ export function createApp() {
     const nonce = randomToken(16);
     c.header("Content-Security-Policy", wheelCsp(nonce));
     const done = v.spin.spun_at !== null && v.spin.prize_index !== null ? { index: v.spin.prize_index, label: v.prizes[v.spin.prize_index]?.label ?? "", code: v.spin.code ?? "", won: !isLose(v.prizes[v.spin.prize_index]) } : null;
-    return c.html(wheelPage({ nonce, token: c.req.param("token"), store: acc?.username ? `@${acc.username}` : "عجلة الحظ", title: v.wheel.title?.trim() || "لف وجرّب حظك!", prizes: v.prizes, done, shopUrl: v.wheel.shop_url }));
+    return c.html(wheelPage({ nonce, token: c.req.param("token"), store: acc?.username ? `@${acc.username}` : "عجلة الحظ", title: v.wheel.title?.trim() || "لف وجرّب حظك!", prizes: v.prizes, done, shopUrl: v.wheel.shop_url, test: v.spin.test === 1, validUntil: v.wheel.code_valid_until ? validDate(v.wheel.code_valid_until) : null }));
   });
   app.post("/w/:token/spin", async (c) => {
     if (!(await rateLimit(c.env.DB, `wheel:${c.req.header("CF-Connecting-IP") ?? "?"}`, 30, 3_600_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة — حاول بعد شوي");
@@ -560,9 +560,9 @@ export function createApp() {
     const r = await spinOnce(c.env.DB, v);
     if ("blocked" in r) return apiError(c, 409, r.blocked.code, r.blocked.message);
     let dm = false;
-    if (r.fresh) {
+    if (r.fresh && !v.spin.test) {
       // The prize code also goes to the person's DM (inside the 24 hours that the automation's message opened).
-      const text = prizeMessage(r.prize);
+      const text = prizeMessage(r.prize, v.wheel.code_valid_until);
       const part = text ? await first<{ account_id: number; is_demo: number; last_user_message_at: number | null }>(c.env.DB, "SELECT account_id, is_demo, last_user_message_at FROM participants WHERE id = ?", v.spin.participant_id) : null;
       // Only inside Meta's 24 hours since the person's last message (a comment alone does not open it).
       if (text && part && part.last_user_message_at && Date.now() - part.last_user_message_at < 24 * 3_600_000) {
@@ -570,6 +570,8 @@ export function createApp() {
         dm = true;
       }
       await audit(c.env.DB, v.wheel.tenant_id, "wheel", "wheel.spun", `wheel:${v.wheel.id}`, { prize: r.prize.label });
+      const alert = await lowPrizeAlert(c.env.DB, v.wheel, r.prize);
+      if (alert) await notify(c.env, v.wheel.tenant_id, "stock", alert, undefined, { link: "/draws/wheel" });
     }
     return c.json({ index: r.index, label: r.prize.label, code: r.prize.code || "", won: !isLose(r.prize), dm });
   });
@@ -3766,6 +3768,7 @@ export function createApp() {
       shop_url: z.string().trim().url("رابط المتجر غير صحيح").max(500).nullable().optional().or(z.literal("")),
       ends_at: z.number().int().positive().nullable().optional(),
       link_hours: z.number().int().min(1, "مدة الرابط من ساعة وفوق").max(720, "مدة الرابط أقصاها 30 يوم (720 ساعة)").nullable().optional(),
+      code_valid_until: z.number().int().positive().nullable().optional(),
       prizes: z.array(z.object({
         id: z.string().max(20).optional(), label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional(), lose: z.boolean().optional(),
         max: z.number().int().nullable().optional(), unique: z.boolean().optional(),
@@ -3788,10 +3791,10 @@ export function createApp() {
     }
     const w = await first<{ id: number }>(
       c.env.DB,
-      `INSERT INTO wheels (tenant_id, campaign_id, enabled, title, message, prizes, shop_url, ends_at, link_hours, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO wheels (tenant_id, campaign_id, enabled, title, message, prizes, shop_url, ends_at, link_hours, code_valid_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(campaign_id) DO UPDATE SET enabled = excluded.enabled, title = excluded.title, message = excluded.message, prizes = excluded.prizes, shop_url = excluded.shop_url,
-         ends_at = excluded.ends_at, link_hours = excluded.link_hours, updated_at = excluded.updated_at RETURNING id`,
-      T(c), camp.id, p.data.enabled ? 1 : 0, p.data.title || null, p.data.message || null, JSON.stringify(prizes), shop, p.data.ends_at ?? null, p.data.link_hours ?? null, now, now,
+         ends_at = excluded.ends_at, link_hours = excluded.link_hours, code_valid_until = excluded.code_valid_until, alerts = '', updated_at = excluded.updated_at RETURNING id`,
+      T(c), camp.id, p.data.enabled ? 1 : 0, p.data.title || null, p.data.message || null, JSON.stringify(prizes), shop, p.data.ends_at ?? null, p.data.link_hours ?? null, p.data.code_valid_until ?? null, now, now,
     );
     // Free codes of prizes that are gone or no longer unique are dropped; codes already won stay with their winners.
     const keep = prizes.filter((pr) => pr.unique).map((pr) => pr.id);
@@ -3812,13 +3815,33 @@ export function createApp() {
     const w = await first<{ id: number; prizes: string }>(c.env.DB, "SELECT id, prizes FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
     if (!w) return c.json({ rows: [] });
     const prizes = parsePrizes(w.prizes);
-    const rows = await all<{ username: string | null; prize_index: number | null; prize_label: string | null; code: string | null; spun_at: number }>(
+    // «used»: only for a unique code (its own winner) — an order in the connected store that used it after the win.
+    const rows = await all<{ username: string | null; prize_index: number | null; prize_label: string | null; code: string | null; spun_at: number; unique_code: number; used: number }>(
       c.env.DB,
-      `SELECT p.username, s.prize_index, s.prize_label, s.code, s.spun_at FROM wheel_spins s LEFT JOIN participants p ON p.id = s.participant_id
-        WHERE s.wheel_id = ? AND s.tenant_id = ? AND s.spun_at IS NOT NULL ORDER BY s.spun_at DESC LIMIT 2000`,
+      `SELECT p.username, s.prize_index, s.prize_label, s.code, s.spun_at,
+              EXISTS (SELECT 1 FROM wheel_codes k WHERE k.spin_id = s.id) AS unique_code,
+              EXISTS (SELECT 1 FROM store_orders o JOIN stores st ON st.id = o.store_id
+                       WHERE st.tenant_id = s.tenant_id AND o.deleted = 0 AND s.code IS NOT NULL AND UPPER(o.coupon) = UPPER(s.code) AND o.ordered_at >= s.spun_at) AS used
+         FROM wheel_spins s LEFT JOIN participants p ON p.id = s.participant_id
+        WHERE s.wheel_id = ? AND s.tenant_id = ? AND s.test = 0 AND s.spun_at IS NOT NULL ORDER BY s.spun_at DESC LIMIT 2000`,
       w.id, T(c),
     );
-    return c.json({ rows: rows.map((r) => ({ username: r.username, prize: r.prize_label ?? prizes[r.prize_index ?? -1]?.label ?? "—", code: r.code ?? "", won: !isLose(prizes[r.prize_index ?? -1] ?? { label: r.prize_label ?? "", code: r.code ?? "" }), at: r.spun_at })) });
+    return c.json({ rows: rows.map((r) => ({ username: r.username, prize: r.prize_label ?? prizes[r.prize_index ?? -1]?.label ?? "—", code: r.code ?? "", won: !isLose(prizes[r.prize_index ?? -1] ?? { label: r.prize_label ?? "", code: r.code ?? "" }), at: r.spun_at, used: r.unique_code ? r.used === 1 : null })) });
+  });
+  // «جرّب العجلة»: the account holder's own link (an hour), to see the wheel before posting — no code from the list,
+  // no cap, counted nowhere. Each test replaces the last.
+  api.post("/wheels/campaign/:cid/test", async (c) => {
+    if (!(await wheelAllowed(c))) return apiError(c, 403, "plan_feature", "باقتك لا تشمل: عجلة الحظ — رقِّ باقتك من صفحة «اشتراكي»");
+    const camp = await wheelCampaign(c);
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    const w = await first<{ id: number }>(c.env.DB, "SELECT id FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
+    if (!w) return apiError(c, 404, "not_found", "احفظ العجلة أول");
+    await run(c.env.DB, "DELETE FROM wheel_spins WHERE wheel_id = ? AND test = 1", w.id);
+    const token = randomToken(18);
+    // A test has no person behind it: a negative id that no participant has.
+    await run(c.env.DB, "INSERT INTO wheel_spins (wheel_id, tenant_id, participant_id, flow_id, token, created_at, test) VALUES (?, ?, ?, NULL, ?, ?, 1)", w.id, T(c), -Date.now(), token, Date.now());
+    const base = (c.env.PUBLIC_BASE_URL || new URL(c.req.url).origin).replace(/\/+$/, "");
+    return c.json({ url: `${base}/w/${token}` });
   });
   api.delete("/wheels/campaign/:cid", async (c) => {
     const camp = await wheelCampaign(c);

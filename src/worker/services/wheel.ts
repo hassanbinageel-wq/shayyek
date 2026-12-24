@@ -1,5 +1,6 @@
 import { all, first, run } from "../lib/db";
 import { randomToken } from "../lib/crypto";
+import { NOT_COUNTED } from "./store";
 
 /**
  * «عجلة الحظ»: an Instagram comment automation sends a «لف العجلة» link instead of its content link. The person opens
@@ -32,6 +33,8 @@ export interface WheelRow {
   shop_url: string | null;
   ends_at: number | null;
   link_hours: number | null;
+  code_valid_until: number | null;
+  alerts: string;
   created_at: number;
   updated_at: number;
 }
@@ -132,13 +135,13 @@ export async function wheelLink(db: D1Database, w: WheelRow, participantId: numb
 export interface SpinView {
   wheel: WheelRow;
   prizes: Prize[];
-  spin: { id: number; participant_id: number; prize_index: number | null; code: string | null; spun_at: number | null; created_at: number };
+  spin: { id: number; participant_id: number; prize_index: number | null; code: string | null; spun_at: number | null; created_at: number; test: number };
 }
 
 /** The wheel behind a link (null when the link is unknown or the wheel was turned off). */
 export async function spinByToken(db: D1Database, token: string): Promise<SpinView | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-  const spin = await first<SpinView["spin"] & { wheel_id: number }>(db, "SELECT id, wheel_id, participant_id, prize_index, code, spun_at, created_at FROM wheel_spins WHERE token = ?", token);
+  const spin = await first<SpinView["spin"] & { wheel_id: number }>(db, "SELECT id, wheel_id, participant_id, prize_index, code, spun_at, created_at, test FROM wheel_spins WHERE token = ?", token);
   if (!spin) return null;
   const wheel = await first<WheelRow>(db, "SELECT * FROM wheels WHERE id = ?", spin.wheel_id);
   if (!wheel) return null;
@@ -148,6 +151,7 @@ export async function spinByToken(db: D1Database, token: string): Promise<SpinVi
 /** Why a link that was not spun yet cannot spin (null = it can). */
 export function spinBlocked(v: SpinView, now = Date.now()): { code: string; message: string } | null {
   if (v.spin.spun_at !== null) return null;
+  if (v.spin.test) return now - v.spin.created_at > 3_600_000 ? { code: "link_expired", message: "رابط التجربة انتهى — اضغط «جرّب العجلة» مرة ثانية." } : null;
   if (!v.wheel.enabled) return { code: "wheel_off", message: "العجلة متوقفة حاليًا" };
   if (v.wheel.ends_at && now >= v.wheel.ends_at) return { code: "wheel_ended", message: "انتهت العجلة — شكرًا لمشاركتك 🌷" };
   if (v.wheel.link_hours && now - v.spin.created_at > v.wheel.link_hours * 3_600_000) return { code: "link_expired", message: `انتهت صلاحية الرابط (كان لازم تلف خلال ${v.wheel.link_hours} ساعة). علّق مرة ثانية ويوصلك رابط جديد.` };
@@ -170,6 +174,14 @@ export async function spinOnce(db: D1Database, v: SpinView, r = secureRandom(), 
   const blocked = spinBlocked(v, now);
   if (blocked) return { blocked };
   if (v.prizes.length < 2) return { blocked: { code: "wheel_off", message: "العجلة متوقفة حاليًا" } };
+  // The account holder's test: drawn the same way, but no code from the list, no cap, counted nowhere.
+  if (v.spin.test) {
+    const index = pickPrize(v.prizes, r);
+    const prize = v.prizes[index];
+    const code = isLose(prize) ? "" : prize.unique ? "TEST-CODE" : prize.code;
+    const won = await first<{ id: number }>(db, "UPDATE wheel_spins SET prize_index = ?, prize_id = ?, prize_label = ?, code = ?, spun_at = ? WHERE id = ? AND spun_at IS NULL RETURNING id", index, prize.id, prize.label, code || null, now, v.spin.id);
+    return { index, prize: { ...prize, code }, fresh: !!won };
+  }
   const out = new Set<number>();
   for (let attempt = 0; attempt <= v.prizes.length; attempt++) {
     const weights = v.prizes.map((p, i) => (out.has(i) ? { ...p, weight: 0 } : p));
@@ -195,7 +207,7 @@ export async function spinOnce(db: D1Database, v: SpinView, r = secureRandom(), 
     const won = await first<{ id: number }>(
       db,
       `UPDATE wheel_spins SET prize_index = ?, prize_id = ?, prize_label = ?, code = ?, spun_at = ? WHERE id = ? AND spun_at IS NULL
-         AND (? IS NULL OR (SELECT COUNT(*) FROM wheel_spins WHERE wheel_id = ? AND prize_id = ? AND spun_at IS NOT NULL) < ?) RETURNING id`,
+         AND (? IS NULL OR (SELECT COUNT(*) FROM wheel_spins WHERE wheel_id = ? AND prize_id = ? AND spun_at IS NOT NULL AND test = 0) < ?) RETURNING id`,
       index, prize.id, prize.label, code, now, v.spin.id, cap, v.wheel.id, prize.id, cap,
     );
     if (won) return { index, prize: { ...prize, code: code ?? "" }, fresh: true };
@@ -212,7 +224,7 @@ export async function spinOnce(db: D1Database, v: SpinView, r = secureRandom(), 
 
 /** Per prize: how many won it, and its unique codes (total and still free). */
 export async function prizeUsage(db: D1Database, wheelId: number): Promise<Record<string, { won: number; codes: number; free: number }>> {
-  const won = await all<{ prize_id: string; n: number }>(db, "SELECT prize_id, COUNT(*) AS n FROM wheel_spins WHERE wheel_id = ? AND spun_at IS NOT NULL AND prize_id IS NOT NULL GROUP BY prize_id", wheelId);
+  const won = await all<{ prize_id: string; n: number }>(db, "SELECT prize_id, COUNT(*) AS n FROM wheel_spins WHERE wheel_id = ? AND spun_at IS NOT NULL AND prize_id IS NOT NULL AND test = 0 GROUP BY prize_id", wheelId);
   const codes = await all<{ prize_id: string; n: number; free: number }>(db, "SELECT prize_id, COUNT(*) AS n, SUM(CASE WHEN spin_id IS NULL THEN 1 ELSE 0 END) AS free FROM wheel_codes WHERE wheel_id = ? GROUP BY prize_id", wheelId);
   const out: Record<string, { won: number; codes: number; free: number }> = {};
   for (const r of won) out[r.prize_id] = { won: r.n, codes: 0, free: 0 };
@@ -221,19 +233,60 @@ export async function prizeUsage(db: D1Database, wheelId: number): Promise<Recor
 }
 
 /** The DM after a win (null for «حظ أوفر»). */
-export function prizeMessage(p: Prize): string | null {
+export function prizeMessage(p: Prize, validUntil?: number | null): string | null {
   if (isLose(p)) return null;
   if (!p.code) return null;
-  return `🎉 مبروك! ربحت: ${p.label}\nكودك: ${p.code}\nاستخدمه في متجرنا 🛍️`;
+  return `🎉 مبروك! ربحت: ${p.label}\nكودك: ${p.code}${validUntil ? `\nصالح لين ${validDate(validUntil)}` : ""}\nاستخدمه في متجرنا 🛍️`;
+}
+
+/** «31 يناير» (Gregorian, Saudi time, Latin digits). */
+export const validDate = (ms: number) => new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long", timeZone: "Asia/Riyadh" }).format(ms);
+
+/**
+ * After a real win: a one-time alert when a prize's unique codes, or its winner cap, come down to 10 or run out
+ * (each alert once — saving the wheel starts them over, since codes or the cap may have changed).
+ */
+export async function lowPrizeAlert(db: D1Database, w: WheelRow, prize: Prize): Promise<string | null> {
+  if (isLose(prize)) return null;
+  const u = (await prizeUsage(db, w.id))[prize.id] ?? { won: 0, codes: 0, free: 0 };
+  const left = Math.min(prize.unique ? u.free : Infinity, prize.max ? Math.max(0, prize.max - u.won) : Infinity);
+  if (!Number.isFinite(left) || left > 10) return null;
+  const level = left === 0 ? "out" : "low";
+  const key = `|${prize.id}:${level}|`;
+  const claimed = await first<{ id: number }>(db, "UPDATE wheels SET alerts = alerts || ? WHERE id = ? AND instr(alerts, ?) = 0 RETURNING id", key, w.id, key);
+  if (!claimed) return null;
+  const what = prize.unique && u.free === left ? "أكواد" : "عدد فائزين";
+  return left === 0
+    ? `🎡 خلصت جائزة «${prize.label}» في العجلة\nما عاد تطلع لأحد. ${what === "أكواد" ? "أضف أكواد جديدة" : "زِد أقصى عدد الفائزين"} من «السحوبات» ← «عجلة الحظ» لو تبيها ترجع.`
+    : `🎡 قربت تخلص جائزة «${prize.label}»\nباقي ${left} ${what === "أكواد" ? "كود" : "فائز"} بس. ${what === "أكواد" ? "أضف أكواد" : "زِد الحد"} من «السحوبات» ← «عجلة الحظ».`;
+}
+
+/**
+ * Sales from each wheel's codes: store orders (not cancelled or refunded) that used a code a person won, placed after
+ * it was won. With one shared code per prize, anyone using that code after the first win is counted too.
+ */
+export async function wheelSales(db: D1Database, tenantId: number): Promise<Record<number, { orders: number; revenue: number; currency: string | null }>> {
+  const rows = await all<{ wheel_id: number; orders: number; revenue: number | null; currency: string | null }>(
+    db,
+    `SELECT s.wheel_id, COUNT(*) AS orders, SUM(o.total) AS revenue, MAX(o.currency) AS currency
+       FROM store_orders o JOIN stores st ON st.id = o.store_id
+       JOIN (SELECT wheel_id, UPPER(code) AS code, MIN(spun_at) AS first FROM wheel_spins
+              WHERE tenant_id = ? AND test = 0 AND code IS NOT NULL AND spun_at IS NOT NULL GROUP BY wheel_id, UPPER(code)) s
+         ON UPPER(o.coupon) = s.code AND o.ordered_at >= s.first
+      WHERE st.tenant_id = ? AND o.deleted = 0 AND LOWER(COALESCE(o.status, '')) NOT IN (${NOT_COUNTED.map(() => "?").join(",")})
+      GROUP BY s.wheel_id`,
+    tenantId, tenantId, ...NOT_COUNTED,
+  );
+  return Object.fromEntries(rows.map((r) => [r.wheel_id, { orders: r.orders, revenue: Math.round((r.revenue ?? 0) * 100) / 100, currency: r.currency }]));
 }
 
 export async function wheelStats(db: D1Database, tenantId: number) {
   const rows = await all<{ id: number; campaign_id: number; campaign_name: string; enabled: number; prizes: string; ends_at: number | null; link_hours: number | null; sent: number; opened: number; spun: number }>(
     db,
     `SELECT w.id, w.campaign_id, c.name AS campaign_name, w.enabled, w.prizes, w.ends_at, w.link_hours,
-            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id) AS sent,
-            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.opened_at IS NOT NULL) AS opened,
-            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.spun_at IS NOT NULL) AS spun
+            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.test = 0) AS sent,
+            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.test = 0 AND s.opened_at IS NOT NULL) AS opened,
+            (SELECT COUNT(*) FROM wheel_spins s WHERE s.wheel_id = w.id AND s.test = 0 AND s.spun_at IS NOT NULL) AS spun
        FROM wheels w JOIN campaigns c ON c.id = w.campaign_id
       WHERE w.tenant_id = ? AND c.deleted_at IS NULL ORDER BY w.id DESC`,
     tenantId,
@@ -241,12 +294,13 @@ export async function wheelStats(db: D1Database, tenantId: number) {
   // Winners: spins that landed on a prize slot (not «حظ أوفر»).
   const byIndex = await all<{ wheel_id: number; prize_index: number; n: number }>(
     db,
-    "SELECT wheel_id, prize_index, COUNT(*) AS n FROM wheel_spins WHERE tenant_id = ? AND spun_at IS NOT NULL AND prize_index IS NOT NULL GROUP BY wheel_id, prize_index",
+    "SELECT wheel_id, prize_index, COUNT(*) AS n FROM wheel_spins WHERE tenant_id = ? AND test = 0 AND spun_at IS NOT NULL AND prize_index IS NOT NULL GROUP BY wheel_id, prize_index",
     tenantId,
   );
+  const sales = await wheelSales(db, tenantId);
   return rows.map((r) => {
     const prizes = parsePrizes(r.prizes);
     const won = byIndex.filter((x) => x.wheel_id === r.id && !isLose(prizes[x.prize_index])).reduce((a, x) => a + x.n, 0);
-    return { ...r, won };
+    return { ...r, won, sales: sales[r.id] ?? { orders: 0, revenue: 0, currency: null } };
   });
 }
