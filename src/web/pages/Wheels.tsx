@@ -159,7 +159,7 @@ export function WheelsPage() {
         <Card>
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <WheelPreview prizes={STARTER} size={150} />
-            <b className="font-display text-lg">ما عندك عجلة بعد</b>
+            <b className="font-display text-lg">ما عندك عجلة بعد؟</b>
             <p className="muted max-w-md text-sm">اختر أتمتة إنستقرام، وحدد الجوائز وأكوادها ونسبها. لما يكمل الشخص خطوات الأتمتة، يوصله رابط العجلة بدل رابط المحتوى.</p>
             <button className="btn btn-primary" disabled={!data.allowed || !free.length} onClick={() => setEdit("new")}>+ عجلة جديدة</button>
           </div>
