@@ -43,20 +43,12 @@ describe("bell message when a plan upgrade adds scheduling", () => {
     await DB.prepare("UPDATE plans SET limits = json_set(limits, '$.scheduling', json(?)) WHERE id = 'basic'").bind("false").run();
   });
 
-  it("tells a connected customer without the permission how to re-connect; only that customer, only on the upgrade", async () => {
+  it("a plan upgrade that adds scheduling leaves no bell message (the owner removed it)", async () => {
     const a = await tenant("basic");
-    const b = await tenant("basic");
     await account(a, ["instagram_business_basic"]);
-    await account(b, ["instagram_business_basic"]);
     await withSchedulingNotice(TEST_ENV, a, setPlan(a, "max"));
-    const msgs = await bell(a);
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0].body).toContain("إعادة الاتصال");
-    expect(msgs[0].body).toContain("السماح");
-    expect(await bell(b)).toHaveLength(0);
-    // already on scheduling: renewing does not repeat it
-    await withSchedulingNotice(TEST_ENV, a, setPlan(a, "max"));
-    expect(await bell(a)).toHaveLength(1);
+    expect(await bell(a)).toHaveLength(0);
+    expect((await DB.prepare("SELECT plan_id FROM tenants WHERE id = ?").bind(a).first<any>()).plan_id).toBe("max"); // the change itself still happens
   });
 
   it("no message when the permission is already there, no account is connected, or the plan has no scheduling", async () => {

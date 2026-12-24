@@ -90,31 +90,11 @@ export async function wantsPublishScope(_db: D1Database, _tenantId: number): Pro
   return true;
 }
 /**
- * Runs a plan change and, when it newly gives the customer scheduling while their connected Instagram account
- * lacks the publishing permission, leaves a bell message with the steps to re-connect and allow it.
+ * Runs a plan change. (It used to leave a «باقتك الجديدة فيها جدولة النشر» bell message too; the owner removed it.
+ * The scheduling page itself says when the Instagram permission is missing.)
  */
-export async function withSchedulingNotice<T>(env: Env, tenantId: number, change: () => Promise<T>): Promise<T> {
-  const can = async () => {
-    const e = await getEntitlement(env.DB, tenantId);
-    return !e.owner && e.active && !!e.limits.scheduling;
-  };
-  const before = await can();
-  const out = await change();
-  try {
-    if (before || !(await can()) || !(await wantsPublishScope(env.DB, tenantId))) return out;
-    const a = await first<{ scopes: string | null }>(env.DB, "SELECT scopes FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0 AND status = 'active' ORDER BY id DESC LIMIT 1", tenantId);
-    if (!a || hasPublishScope(a.scopes)) return out;
-    await sendOwnerMessage(env, {
-      tenantId,
-      title: "🗓️ باقتك الجديدة فيها جدولة النشر",
-      body: "عشان تشتغل الجدولة، إنستقرام يحتاج موافقتك على صلاحية النشر مرة وحدة:\n1) افتح صفحة «الربط»\n2) اضغط «إعادة الاتصال»\n3) فعّل كل الصلاحيات في صفحة إنستقرام\n4) اضغط «السماح»\nبعدها تقدر تجدول منشوراتك من صفحة «الجدولة».",
-      link: "/connection",
-      days: 14,
-    });
-  } catch {
-    // The notice is a convenience; the plan change itself already happened.
-  }
-  return out;
+export async function withSchedulingNotice<T>(_env: Env, _tenantId: number, change: () => Promise<T>): Promise<T> {
+  return change();
 }
 
 /** The optional permissions to request when this customer connects. */
