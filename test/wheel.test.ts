@@ -104,6 +104,27 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
     expect((await call("/w/not-a-real-token-0000000000/spin", {}, "POST", {})).status).toBe(404);
   });
 
+  it("reaches a subscriber whose plan has the wheel without draws, and wins over the automation's menu", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: PRIZES });
+    const tA = (await call("/api/owner/tenants", OWNER, "POST", { name: "متجر أ", username: "shop_a", password: "another-strong-password" })).body.id;
+    await call(`/api/owner/tenants/${tA}/plan`, OWNER, "POST", { plan_id: "basic", days: 30 });
+    const setLimits = async (l: Record<string, unknown>) => {
+      const row = await DB.prepare("SELECT limits FROM plans WHERE id = 'basic'").first<any>();
+      await DB.prepare("UPDATE plans SET limits = ? WHERE id = 'basic'").bind(JSON.stringify({ ...JSON.parse(row.limits), ...l })).run();
+    };
+    await setLimits({ draws_per_month: 0, wheel: true });
+    for (const t of ["instagram_accounts", "campaigns", "wheels"]) await DB.prepare(`UPDATE ${t} SET tenant_id = ?`).bind(tA).run();
+    const root = { key: "root0001", label: "", text: "اختر:", link: null, style: "buttons", children: [{ key: "price001", label: "الأسعار", text: "110", link: null, style: "buttons", children: [] }, { key: "areas001", label: "التغطية", text: "تريم", link: null, style: "buttons", children: [] }] };
+    await DB.prepare("UPDATE campaigns SET send_menu = 1, menu_root = ?").bind(JSON.stringify(root)).run();
+    const meta = new MockMeta();
+    await deliver(commentPayload({ text: "عجلة", commentId: "w5", from: "u5", username: "five" }), meta);
+    expect(meta.calls.find((c) => c.kind === "private_reply")!.msg!.linkButton?.title).toBe("🎡 لف العجلة");
+    // the plan without the wheel: the automation's own message again
+    await setLimits({ draws_per_month: null, wheel: false });
+    await deliver(commentPayload({ text: "عجلة", commentId: "w6", from: "u6", username: "six" }), meta);
+    expect(meta.calls.filter((c) => c.kind === "private_reply")[1].msg!.linkButton?.title).not.toBe("🎡 لف العجلة");
+  });
+
   it("a customer cannot touch another customer's automation", async () => {
     const now = Date.now();
     await DB.prepare("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (7, 'x', 'active', ?, ?)").bind(now, now).run();
