@@ -122,7 +122,7 @@ import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
 import { applyCustomEvent, customEventSchema, customStoreOf, disconnectCustomStore, hookLog, issueCustomStoreKey, logHook, setCustomStoreInfo, storeForKey } from "./services/customstore";
-import { cleanPrizes, isLose, parsePrizes, prizeMessage, spinByToken, spinOnce, wheelStats } from "./services/wheel";
+import { cleanPrizes, isLose, parseCodes, parsePrizes, prizeMessage, prizeUsage, spinBlocked, spinByToken, spinOnce, wheelStats } from "./services/wheel";
 import { enqueue } from "./engine/jobs";
 import { wheelCsp, wheelPage } from "./pages-wheel";
 import { AI_MODELS, AI_SETTING, aiModel, aiOpen, smartPublicReply, type AiSettings } from "./services/ai";
@@ -541,9 +541,10 @@ export function createApp() {
   app.get("/w/:token", async (c) => {
     c.header("Cache-Control", "no-store");
     const v = await spinByToken(c.env.DB, c.req.param("token"));
-    if (!v || (!v.wheel.enabled && v.spin.spun_at === null)) {
+    const stop = v ? spinBlocked(v) : null;
+    if (!v || stop) {
       c.header("Content-Security-Policy", PAGE_CSP);
-      return c.html(oauthResultPage(false, "رابط العجلة غير صالح أو انتهت العجلة.", "web", c.env.APP_DEEP_LINK), 404);
+      return c.html(oauthResultPage(false, stop?.message ?? "رابط العجلة غير صالح أو انتهت العجلة.", "web", c.env.APP_DEEP_LINK), v ? 410 : 404);
     }
     if (!v.spin.spun_at) await run(c.env.DB, "UPDATE wheel_spins SET opened_at = COALESCE(opened_at, ?) WHERE id = ?", Date.now(), v.spin.id);
     const acc = await first<{ username: string | null }>(c.env.DB, "SELECT username FROM instagram_accounts WHERE tenant_id = ? ORDER BY id LIMIT 1", v.wheel.tenant_id);
@@ -557,7 +558,7 @@ export function createApp() {
     const v = await spinByToken(c.env.DB, c.req.param("token"));
     if (!v) return apiError(c, 404, "not_found", "رابط العجلة غير صالح");
     const r = await spinOnce(c.env.DB, v);
-    if (!r) return apiError(c, 409, "wheel_off", "العجلة متوقفة حاليًا");
+    if ("blocked" in r) return apiError(c, 409, r.blocked.code, r.blocked.message);
     let dm = false;
     if (r.fresh) {
       // The prize code also goes to the person's DM (inside the 24 hours that the automation's message opened).
@@ -3752,7 +3753,7 @@ export function createApp() {
   api.get("/wheels/campaign/:cid", async (c) => {
     if (!(await wheelCampaign(c))) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
     const w = await first<any>(c.env.DB, "SELECT * FROM wheels WHERE campaign_id = ? AND tenant_id = ?", Number(c.req.param("cid")), T(c));
-    return c.json({ wheel: w ? { ...w, prizes: parsePrizes(w.prizes) } : null });
+    return c.json({ wheel: w ? { ...w, prizes: parsePrizes(w.prizes) } : null, usage: w ? await prizeUsage(c.env.DB, w.id) : {} });
   });
   api.put("/wheels/campaign/:cid", async (c) => {
     if (!(await wheelAllowed(c))) return apiError(c, 403, "plan_feature", "باقتك لا تشمل: عجلة الحظ — رقِّ باقتك من صفحة «اشتراكي»");
@@ -3763,7 +3764,13 @@ export function createApp() {
       title: z.string().trim().max(60).nullable().optional(),
       message: z.string().trim().max(600).nullable().optional(),
       shop_url: z.string().trim().url("رابط المتجر غير صحيح").max(500).nullable().optional().or(z.literal("")),
-      prizes: z.array(z.object({ label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional(), lose: z.boolean().optional() })).max(8),
+      ends_at: z.number().int().positive().nullable().optional(),
+      link_hours: z.number().int().min(1, "مدة الرابط من ساعة وفوق").max(720, "مدة الرابط أقصاها 30 يوم (720 ساعة)").nullable().optional(),
+      prizes: z.array(z.object({
+        id: z.string().max(20).optional(), label: z.string().max(40), code: z.string().max(60).optional(), weight: z.number(), color: z.string().max(10).optional(), lose: z.boolean().optional(),
+        max: z.number().int().nullable().optional(), unique: z.boolean().optional(),
+        new_codes: z.string().max(200_000).optional(), // unique codes to add, one per line
+      })).max(8),
     }));
     if (!p.ok) return p.res;
     const prizes = cleanPrizes(p.data.prizes);
@@ -3771,18 +3778,52 @@ export function createApp() {
     const now = Date.now();
     const shop = p.data.shop_url || null;
     if (shop && !/^https:\/\//i.test(shop)) return apiError(c, 422, "validation", "رابط المتجر لازم يبدأ بـ https://");
-    await run(
+    // Unique codes pasted in this save, by prize (the ids cleanPrizes kept or gave).
+    const pasted = prizes.map((pr, i) => (pr.unique ? parseCodes(p.data.prizes[i].new_codes ?? "") : { codes: [], skipped: 0 }));
+    if (pasted.reduce((a, x) => a + x.codes.length, 0) > 5000) return apiError(c, 422, "validation", "أقصى شي 5000 كود في الحفظة الوحدة");
+    const old = await first<{ id: number }>(c.env.DB, "SELECT id FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
+    const usage = old ? await prizeUsage(c.env.DB, old.id) : {};
+    for (const [i, pr] of prizes.entries()) {
+      if (pr.unique && (usage[pr.id]?.free ?? 0) + pasted[i].codes.length === 0) return apiError(c, 422, "validation", `ارفع أكواد «${pr.label}» — كود لكل فائز`);
+    }
+    const w = await first<{ id: number }>(
       c.env.DB,
-      `INSERT INTO wheels (tenant_id, campaign_id, enabled, title, message, prizes, shop_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(campaign_id) DO UPDATE SET enabled = excluded.enabled, title = excluded.title, message = excluded.message, prizes = excluded.prizes, shop_url = excluded.shop_url, updated_at = excluded.updated_at`,
-      T(c), camp.id, p.data.enabled ? 1 : 0, p.data.title || null, p.data.message || null, JSON.stringify(prizes), shop, now, now,
+      `INSERT INTO wheels (tenant_id, campaign_id, enabled, title, message, prizes, shop_url, ends_at, link_hours, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(campaign_id) DO UPDATE SET enabled = excluded.enabled, title = excluded.title, message = excluded.message, prizes = excluded.prizes, shop_url = excluded.shop_url,
+         ends_at = excluded.ends_at, link_hours = excluded.link_hours, updated_at = excluded.updated_at RETURNING id`,
+      T(c), camp.id, p.data.enabled ? 1 : 0, p.data.title || null, p.data.message || null, JSON.stringify(prizes), shop, p.data.ends_at ?? null, p.data.link_hours ?? null, now, now,
     );
-    await audit(c.env.DB, T(c), c.get("session").username, "wheel.saved", `campaign:${camp.id}`, { enabled: p.data.enabled, prizes: prizes.length });
-    return c.json({ ok: true });
+    // Free codes of prizes that are gone or no longer unique are dropped; codes already won stay with their winners.
+    const keep = prizes.filter((pr) => pr.unique).map((pr) => pr.id);
+    await run(c.env.DB, `DELETE FROM wheel_codes WHERE wheel_id = ? AND spin_id IS NULL${keep.length ? ` AND prize_id NOT IN (${keep.map(() => "?").join(",")})` : ""}`, w!.id, ...keep);
+    let added = 0;
+    let skipped = pasted.reduce((a, x) => a + x.skipped, 0);
+    const inserts = prizes.flatMap((pr, i) => pasted[i].codes.map((code) => c.env.DB.prepare("INSERT INTO wheel_codes (wheel_id, tenant_id, prize_id, code, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(wheel_id, code) DO NOTHING RETURNING id").bind(w!.id, T(c), pr.id, code, now)));
+    for (let i = 0; i < inserts.length; i += 100) {
+      for (const r of await c.env.DB.batch(inserts.slice(i, i + 100))) (r.results?.length ? added++ : skipped++);
+    }
+    await audit(c.env.DB, T(c), c.get("session").username, "wheel.saved", `campaign:${camp.id}`, { enabled: p.data.enabled, prizes: prizes.length, codes_added: added });
+    return c.json({ ok: true, codes_added: added, codes_skipped: skipped });
+  });
+  // Who spun and what they got (the Instagram username only — no other personal data).
+  api.get("/wheels/campaign/:cid/winners", async (c) => {
+    const camp = await wheelCampaign(c);
+    if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    const w = await first<{ id: number; prizes: string }>(c.env.DB, "SELECT id, prizes FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
+    if (!w) return c.json({ rows: [] });
+    const prizes = parsePrizes(w.prizes);
+    const rows = await all<{ username: string | null; prize_index: number | null; prize_label: string | null; code: string | null; spun_at: number }>(
+      c.env.DB,
+      `SELECT p.username, s.prize_index, s.prize_label, s.code, s.spun_at FROM wheel_spins s LEFT JOIN participants p ON p.id = s.participant_id
+        WHERE s.wheel_id = ? AND s.tenant_id = ? AND s.spun_at IS NOT NULL ORDER BY s.spun_at DESC LIMIT 2000`,
+      w.id, T(c),
+    );
+    return c.json({ rows: rows.map((r) => ({ username: r.username, prize: r.prize_label ?? prizes[r.prize_index ?? -1]?.label ?? "—", code: r.code ?? "", won: !isLose(prizes[r.prize_index ?? -1] ?? { label: r.prize_label ?? "", code: r.code ?? "" }), at: r.spun_at })) });
   });
   api.delete("/wheels/campaign/:cid", async (c) => {
     const camp = await wheelCampaign(c);
     if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    await run(c.env.DB, "DELETE FROM wheel_codes WHERE wheel_id IN (SELECT id FROM wheels WHERE campaign_id = ? AND tenant_id = ?)", camp.id, T(c));
     await run(c.env.DB, "DELETE FROM wheel_spins WHERE wheel_id IN (SELECT id FROM wheels WHERE campaign_id = ? AND tenant_id = ?)", camp.id, T(c));
     await run(c.env.DB, "DELETE FROM wheels WHERE campaign_id = ? AND tenant_id = ?", camp.id, T(c));
     await audit(c.env.DB, T(c), c.get("session").username, "wheel.deleted", `campaign:${camp.id}`);

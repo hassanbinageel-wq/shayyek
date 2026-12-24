@@ -523,7 +523,7 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
   // the wheel — its own switch, not the draws). A wheel linked to the automation wins over its menu.
   let wheelMsg: typeof msg | null = null;
   if (isContent && ctx.publicBaseUrl) {
-    const wheel = await activeWheel(ctx.db, l.campaign.id);
+    const wheel = await activeWheel(ctx.db, l.campaign.id, ctx.now());
     const ent = wheel ? await getEntitlement(ctx.db, l.account.tenant_id, ctx.now()) : null;
     if (wheel && ent && (ent.owner || (ent.active && ent.limits.wheel) || l.flow.is_demo === 1)) {
       const url = await wheelLink(ctx.db, wheel, l.participant.id, l.flow.id, ctx.publicBaseUrl, ctx.now());

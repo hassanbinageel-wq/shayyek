@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, MockMeta, commentPayload, deliver, drain, resetDb, seedAccount, seedCampaign, setCtxExtra } from "./helpers";
-import { cleanPrizes, isLose, pickPrize, prizeMessage, type Prize } from "../src/worker/services/wheel";
+import { activeWheel, cleanPrizes, isLose, pickPrize, prizeMessage, wheelLink, type Prize } from "../src/worker/services/wheel";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -123,6 +123,66 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
     await setLimits({ draws_per_month: null, wheel: false });
     await deliver(commentPayload({ text: "عجلة", commentId: "w6", from: "u6", username: "six" }), meta);
     expect(meta.calls.filter((c) => c.kind === "private_reply")[1].msg!.linkButton?.title).not.toBe("🎡 لف العجلة");
+  });
+
+  const linkFor = async (n: number) => {
+    const meta = new MockMeta();
+    await deliver(commentPayload({ text: "عجلة", commentId: `c${n}`, from: `p${n}`, username: `user${n}` }), meta);
+    const t = await DB.prepare("SELECT s.token FROM wheel_spins s JOIN participants p ON p.id = s.participant_id WHERE p.igsid = ?").bind(`p${n}`).first<{ token: string }>();
+    return { meta, token: t?.token ?? null };
+  };
+  const spin = (token: string) => call(`/w/${token}/spin`, {}, "POST", {});
+
+  it("unique codes: each winner gets their own code, never twice; when they run out the prize leaves the draw", async () => {
+    // a unique prize needs codes
+    const none = await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "خصم", unique: true, weight: 100 }, { label: "حظ أوفر", lose: true, weight: 0 }] });
+    expect(none.status).toBe(422);
+    const save = await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "خصم", unique: true, weight: 100, new_codes: "U1\nU2\nU1\nbad!" }, { label: "حظ أوفر", lose: true, weight: 0 }] });
+    expect(save.body).toMatchObject({ codes_added: 2, codes_skipped: 2 }); // U1 twice, «bad!»
+    const got: string[] = [];
+    for (const n of [1, 2]) got.push((await spin((await linkFor(n)).token!)).body.code);
+    expect(got.sort()).toEqual(["U1", "U2"]);
+    // the third: the prize ran out and «حظ أوفر» has no chance → the wheel says the prizes are gone
+    const third = await spin((await linkFor(3)).token!);
+    expect(third.status).toBe(409);
+    expect(third.body.error.code).toBe("sold_out");
+    // more codes later (the prize keeps its id across saves)
+    const w = (await call(`/api/wheels/campaign/${cid}`, OWNER)).body;
+    expect(w.usage[w.wheel.prizes[0].id]).toEqual({ won: 2, codes: 2, free: 0 });
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ ...w.wheel.prizes[0], new_codes: "U3" }, w.wheel.prizes[1]] });
+    expect((await spin((await linkFor(4)).token!)).body.code).toBe("U3");
+    expect((await DB.prepare("SELECT COUNT(DISTINCT code) AS n, COUNT(*) AS t FROM wheel_spins WHERE code IS NOT NULL").first<any>())).toEqual({ n: 3, t: 3 });
+  });
+
+  it("a prize capped at N winners stops after N; «حظ أوفر» takes over", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "شحن مجاني", code: "SHIP", weight: 100, max: 1 }, { label: "حظ أوفر", lose: true, weight: 1 }] });
+    const a = (await spin((await linkFor(1)).token!)).body;
+    const b = (await spin((await linkFor(2)).token!)).body;
+    expect([a.won, b.won].filter(Boolean)).toHaveLength(1);
+    expect(b.won).toBe(false);
+    const winners = (await call(`/api/wheels/campaign/${cid}/winners`, OWNER)).body.rows;
+    expect(winners.find((r: any) => r.won)).toMatchObject({ username: "user1", prize: "شحن مجاني", code: "SHIP" });
+    expect(winners).toHaveLength(2);
+  });
+
+  it("after its end date the wheel stops and the automation sends its own message; a link has a time limit", async () => {
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: PRIZES, link_hours: 24 });
+    const { token } = await linkFor(1);
+    await DB.prepare("UPDATE wheel_spins SET created_at = ?").bind(Date.now() - 25 * 3_600_000).run();
+    const late = await spin(token!);
+    expect(late.status).toBe(409);
+    expect(late.body.error.code).toBe("link_expired");
+    expect((await SELF.fetch(new Request(`${BASE}/w/${token}`))).status).toBe(410);
+    // sent again (they commented again): the time starts over — same link, still one spin
+    const row = await DB.prepare("SELECT participant_id FROM wheel_spins").first<any>();
+    const url = await wheelLink(DB, (await activeWheel(DB, cid))!, row.participant_id, null, BASE);
+    expect(url).toBe(`${BASE}/w/${token}`);
+    expect((await spin(token!)).status).toBe(200);
+    // ended: no new wheel links, the automation's own message instead
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: PRIZES, ends_at: Date.now() - 1000 });
+    const after = await linkFor(2);
+    expect(after.token).toBeNull();
+    expect(after.meta.calls.find((c) => c.kind === "private_reply")!.msg!.linkButton?.title).not.toBe("🎡 لف العجلة");
   });
 
   it("a customer cannot touch another customer's automation", async () => {
