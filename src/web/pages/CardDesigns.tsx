@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link } from "../App";
@@ -8,7 +8,8 @@ import { RemixIcon, remixExists, remixName } from "../components/RemixIcon";
 import { compressBackground, compressLogo, loadCardFont, renderCard } from "../lib/card";
 
 /** «السحوبات»: two parts — «عجلة الحظ» and «القرعة» (its draws and the congratulation card designs). */
-export function DrawsTabs({ active }: { active: "wheel" | "draws" | "designs" }) {
+/** The section tabs in their own row under the page title, so they stay in the same place on every page. */
+export function DrawsTabs({ active, children }: { active: "wheel" | "draws" | "designs"; children?: ReactNode }) {
   const pill = (to: string, on: boolean, label: string) => (
     <Link to={to} className={`rounded-full px-4 py-1.5 font-semibold ${on ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
   );
@@ -20,10 +21,11 @@ export function DrawsTabs({ active }: { active: "wheel" | "draws" | "designs" })
       </div>
       {active !== "wheel" && (
         <div className="inline-flex rounded-full border border-[var(--border)] p-1 text-xs">
-          {pill("/draws", active === "draws", "🎁 سحب جديد")}
+          {pill("/draws", active === "draws", "🎁 قرعة جديدة")}
           {pill("/draws/designs", active === "designs", "🎨 تصاميم التهنئة")}
         </div>
       )}
+      {children}
     </div>
   );
 }
@@ -440,7 +442,8 @@ export function CardDesignsPage() {
   };
   return (
     <div className="space-y-4">
-      <PageHeader title="🎨 تصاميم بطاقات التهنئة" subtitle="صمّم بطاقة الفوز مرة وحدة، واختَرها في أي سحب لإرسالها للفائزين." actions={<DrawsTabs active="designs" />} />
+      <PageHeader title="🎨 تصاميم بطاقات التهنئة" subtitle="صمّم بطاقة الفوز مرة وحدة، واختَرها في أي سحب لإرسالها للفائزين." />
+      <DrawsTabs active="designs" />
       {editing ? (
         <Editor initial={editing} account={account?.username} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
       ) : (

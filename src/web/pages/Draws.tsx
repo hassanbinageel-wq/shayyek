@@ -329,24 +329,21 @@ export function DrawsHomePage() {
       <PageHeader
         title="🎲 القرعة"
         subtitle="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن."
-        actions={
-          <>
-            <DrawsTabs active="draws" />
-            <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ سحب جديد</button>
-          </>
-        }
       />
+      <DrawsTabs active="draws">
+        <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ قرعة جديدة</button>
+      </DrawsTabs>
       <PlatformChooser
         open={choose}
         onClose={() => setChoose(false)}
-        title="سحب جديد — على أي منصة؟"
+        title="قرعة جديدة — على أي منصة؟"
         instagram={{ desc: "من تعليقات منشور أو ريلز، أو ردود الستوري", onPick: () => setCreating(true) }}
         facebook={fbx.open ? { desc: "من تعليقات منشور على صفحتك", onPick: () => setFbCreate(true) } : { desc: "من تعليقات منشور على صفحتك", soon: "السحب من تعليقات صفحة فيسبوك قريبًا" }}
       />
       {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
       {fbCreate && <FbDrawModal onClose={() => setFbCreate(false)} />}
       {creating && (
-        <Modal open onClose={() => setCreating(false)} title="سحب جديد">
+        <Modal open onClose={() => setCreating(false)} title="قرعة جديدة">
           <div className="space-y-4">
             <Field label="الأتمتة المرتبطة" hint="تُستخدم لتنظيم السحوبات ولخيار «استبعاد من فاز في سحوبات سابقة بهذه الأتمتة».">
               <select className="input" value={campaignId} onChange={(e) => setCampaignId(e.target.value ? Number(e.target.value) : "")}>
@@ -368,7 +365,7 @@ export function DrawsHomePage() {
         ) : pf === "facebook" && !fbx.open ? (
           <p className="muted py-6 text-center text-sm">السحب من تعليقات صفحة فيسبوك قريبًا. سحوباتك الحالية كلها على إنستقرام.</p>
         ) : !shown.length ? (
-          <p className="muted py-6 text-center text-sm">لا توجد سحوبات بعد — اضغط «+ سحب جديد».</p>
+          <p className="muted py-6 text-center text-sm">ما عندك قرعة بعد — اضغط «+ قرعة جديدة».</p>
         ) : (
           <div className="divide-y divide-[var(--border)]">
             {shown.map((d) => (
