@@ -10,15 +10,26 @@ export const FB_DRAWS_HOLDER = "__facebook_draws__";
 const MAX_CALLS_PER_BATCH = 25;
 
 export async function fbDrawsHolder(db: D1Database, tenantId: number, now = Date.now()): Promise<number> {
-  const row = await first<{ id: number }>(db, "SELECT id FROM campaigns WHERE tenant_id = ? AND name = ? LIMIT 1", tenantId, FB_DRAWS_HOLDER);
+  return drawsHolder(db, tenantId, FB_DRAWS_HOLDER, now);
+}
+
+/** «القرعة» on Instagram picks its post, not an automation: draws on a post no automation uses live here. */
+export const IG_DRAWS_HOLDER = "__instagram_draws__";
+
+/** A hidden campaign holding draws that belong to no automation (never listed: archived and marked deleted). */
+export async function drawsHolder(db: D1Database, tenantId: number, name: string, now = Date.now()): Promise<number> {
+  const row = await first<{ id: number }>(db, "SELECT id FROM campaigns WHERE tenant_id = ? AND name = ? LIMIT 1", tenantId, name);
   if (row) return row.id;
   const r = await first<{ id: number }>(
     db,
     "INSERT INTO campaigns (tenant_id, account_id, name, type, status, final_text, deleted_at, created_at, updated_at) VALUES (?, NULL, ?, 'comment', 'archived', '', ?, ?, ?) RETURNING id",
-    tenantId, FB_DRAWS_HOLDER, now, now, now,
+    tenantId, name, now, now, now,
   );
   return r!.id;
 }
+
+/** The hidden holders are not automations: their names are never shown. */
+export const isDrawsHolder = (name: string | null | undefined) => name === FB_DRAWS_HOLDER || name === IG_DRAWS_HOLDER;
 
 /** A post of the customer's own Page (id, text, picture, link, comment count). */
 export async function fbDrawPost(env: Env, tenantId: number, postId: string, f: Fetch = (i, init) => fetch(i, init)) {

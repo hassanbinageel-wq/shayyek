@@ -30,7 +30,7 @@ export interface DrawSettings {
 export interface EligibilityContext {
   own_ids: string[]; // the connected account's ids (IG user id, app-scoped id)
   own_username: string | null;
-  previous_winner_keys: Set<string>; // identity keys of earlier winners in the same campaign (if that option is on)
+  previous_winner_keys: Set<string>; // identity keys of earlier winners on the same post (if that option is on)
 }
 
 export type ExcludeReason =
@@ -50,7 +50,7 @@ export const EXCLUDE_LABELS: Record<ExcludeReason, string> = {
   missing_keyword: "لا يحتوي الكلمة المطلوبة",
   own_account: "حسابك",
   excluded_manually: "حساب مستبعد يدويًا",
-  previous_winner: "فاز في سحب سابق بنفس الأتمتة",
+  previous_winner: "فاز في قرعة سابقة على نفس المنشور",
   unknown_author: "هوية الكاتب غير متاحة",
 };
 

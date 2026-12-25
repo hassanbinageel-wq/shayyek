@@ -433,6 +433,60 @@ describe("draw API", () => {
     await seedAccount();
   });
 
+  it("«قرعة جديدة» asks only for the post: filed under the automation that uses it, else a hidden holder", async () => {
+    await call("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }) });
+    const lr = await call("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "admin", password: "a-very-strong-password", client: "app" }) });
+    const H = { Authorization: `Bearer ${((await lr.json()) as any).token}`, "Content-Type": "application/json" };
+    const other = await seedCampaign({ name: "ثانية", type: "story_reply", match_all: true, keywords: [] });
+    const cid = await seedCampaign({ name: "أتمتة الستوري", type: "story_reply", match_all: true, keywords: [] });
+    await DB.prepare("INSERT INTO campaign_media (campaign_id, media_id) VALUES (?, 'story_X')").bind(cid).run();
+    const meta = new MockMeta();
+    for (const sid of ["story_X", "story_Y"]) await deliver(messagePayload({ from: `p_${sid}`, text: "مشاركة", storyReply: { id: sid } }), meta);
+    const make = async (media: string) => ((await (await call("/api/draws", { method: "POST", headers: H, body: JSON.stringify({ name: "قرعة", source_type: "story", media_id: media, winners_count: 1 }) })).json()) as any).id as number;
+    const a = await make("story_X");
+    const b = await make("story_Y");
+    const camp = async (id: number) => (await DB.prepare("SELECT c.id, c.name, c.deleted_at FROM draws d JOIN campaigns c ON c.id = d.campaign_id WHERE d.id = ?").bind(id).first<any>());
+    expect((await camp(a)).id).toBe(cid); // the automation that uses the post
+    expect((await camp(b)).name).toBe("__instagram_draws__"); // no automation: the hidden holder
+    expect((await camp(b)).id).not.toBe(other);
+    const list = (await (await call("/api/draws", { headers: H })).json()) as any[];
+    expect(list.find((x) => x.id === b).campaign_name).toBeNull();
+    expect(list.find((x) => x.id === a).campaign_name).toBe("أتمتة الستوري");
+    expect(((await (await call(`/api/draws/${b}`, { headers: H })).json()) as any).campaign).toBeNull();
+    // the holder is no automation in the list
+    expect(((await (await call("/api/campaigns", { headers: H })).json()) as any[]).map((x) => x.name)).not.toContain("__instagram_draws__");
+  });
+
+  it("«استبعاد من فاز سابقًا» is by post: a winner on the same post is out, on another post they can win", async () => {
+    const cid = await seedCampaign({});
+    const meta = new MockMeta();
+    meta.commentPages["reel_1"] = [[cm("c1", "A"), cm("c2", "B")]];
+    meta.commentPages["reel_2"] = [[cm("d1", "A")]];
+    const first = await newDraw(cid, { media_id: "reel_1" });
+    await fetchBatch(makeCtx(meta), first);
+    await DB.prepare("UPDATE draw_entries SET author_id = 'uA' WHERE comment_id IN ('c1', 'd1')").run();
+    const w = await pickNext(DB, first, "req_prev_1", Date.now(), () => 0); // the first eligible entry
+    const won = await DB.prepare("SELECT identity_key FROM draw_winners WHERE id = ?").bind(w.winner_id).first<any>();
+    // same post again, excluding previous winners: the winner is out
+    const again = await newDraw(cid, { media_id: "reel_1", exclude_previous_winners: true });
+    await fetchBatch(makeCtx(meta), again);
+    await DB.prepare("UPDATE draw_entries SET author_id = 'uA' WHERE draw_id = ? AND comment_id = 'c1'").bind(again).run();
+    expect(won.identity_key).toBe("id:uA");
+    const rows = (await DB.prepare("SELECT author_id, author_username FROM draw_entries WHERE draw_id = ?").bind(again).all<any>()).results;
+    const r2 = await pickNext(DB, again, "req_prev_2");
+    const reasons = (await DB.prepare("SELECT exclude_reason FROM draw_entries WHERE draw_id = ? AND eligible = 0").bind(again).all<any>()).results.map((x: any) => x.exclude_reason);
+    expect(reasons).toEqual(["previous_winner"]);
+    expect(r2.position).toBe(1);
+    expect(rows.length).toBe(2);
+    expect(won.identity_key).toBeTruthy();
+    // another post (same automation): nobody is excluded for winning elsewhere
+    const other = await newDraw(cid, { media_id: "reel_2", exclude_previous_winners: true });
+    await fetchBatch(makeCtx(meta), other);
+    await DB.prepare("UPDATE draw_entries SET author_id = 'uA' WHERE draw_id = ?").bind(other).run();
+    await pickNext(DB, other, "req_prev_3");
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ? AND eligible = 0").bind(other).first<any>()).n).toBe(0);
+  });
+
   it("story draw end to end through the API (create, fetch, preview, run, replace, list)", async () => {
     await call("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }) });
     const lr = await call("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "admin", password: "a-very-strong-password", client: "app" }) });

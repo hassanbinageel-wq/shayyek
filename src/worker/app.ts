@@ -1,6 +1,6 @@
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
-import { fbDrawPost, fbDrawsHolder, fetchFbBatch } from "./services/fbdraws";
+import { drawsHolder, fbDrawPost, fbDrawsHolder, fetchFbBatch, IG_DRAWS_HOLDER, isDrawsHolder } from "./services/fbdraws";
 import { deleteFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
 import { completeSignup, createTemplate as createWaTemplate, deleteTemplate as deleteWaTemplate, disconnectWhatsapp, listTemplates as listWaTemplates, manualConnect as waManualConnect, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
@@ -5082,7 +5082,7 @@ export function createApp() {
   api.get("/draws", async (c) => {
     const rows = await all<any>(
       c.env.DB,
-      `SELECT d.id, d.name, d.campaign_id, CASE WHEN d.platform = 'facebook' THEN NULL ELSE c.name END AS campaign_name, d.platform, d.source_type, d.media_thumb, d.media_caption, d.winners_count, d.status, d.fetch_status,
+      `SELECT d.id, d.name, d.campaign_id, CASE WHEN d.platform = 'facebook' OR c.name IN ('__facebook_draws__', '__instagram_draws__') THEN NULL ELSE c.name END AS campaign_name, d.platform, d.source_type, d.media_thumb, d.media_caption, d.winners_count, d.status, d.fetch_status,
               d.fetched_count, d.drawn_at, d.created_at,
               (SELECT COUNT(*) FROM draw_winners w WHERE w.draw_id = d.id AND w.status = 'active') AS active_winners
          FROM draws d LEFT JOIN campaigns c ON c.id = d.campaign_id WHERE d.tenant_id = ?${drawPlatformSql(c)} ORDER BY d.id DESC LIMIT 300`,
@@ -5113,10 +5113,15 @@ export function createApp() {
     );
     return c.json(rows);
   });
+  // «قرعة جديدة» picks a post: the draw is filed under the automation that uses that post, or a hidden holder.
+  api.post("/draws", async (c) => createIgDraw(c, null));
   api.post("/campaigns/:id/draws", async (c) => {
     const cid = idParam(c);
     const camp = cid && (await first(c.env.DB, "SELECT id FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", cid, T(c)));
     if (!camp) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    return createIgDraw(c, cid!);
+  });
+  const createIgDraw = async (c: C, chosen: number | null) => {
     const p = await parseBody(c, drawInputSchema);
     if (!p.ok) return p.res;
     const d = p.data;
@@ -5128,6 +5133,15 @@ export function createApp() {
     try {
       const m = await resolveDrawMedia(c, d);
       const now = Date.now();
+      const cid =
+        chosen ??
+        (await first<{ id: number }>(
+          c.env.DB,
+          `SELECT c.id FROM campaign_media cm JOIN campaigns c ON c.id = cm.campaign_id
+            WHERE cm.media_id = ? AND c.tenant_id = ? AND c.deleted_at IS NULL ORDER BY c.status = 'active' DESC, c.id DESC LIMIT 1`,
+          m.media_id, T(c),
+        ))?.id ??
+        (await drawsHolder(c.env.DB, T(c), IG_DRAWS_HOLDER, now));
       const r = await first<{ id: number }>(
         c.env.DB,
         `INSERT INTO draws (tenant_id, campaign_id, name, source_type, media_id, media_permalink, media_caption, media_thumb, media_comments_count, winners_count,
@@ -5143,7 +5157,7 @@ export function createApp() {
     } catch (e) {
       return drawError(c, e);
     }
-  });
+  };
   // Facebook draw: comments of a post on the customer's Page (owner-only until Meta approves the use).
   api.post("/facebook/draws", async (c) => {
     const blocked = await fbRulesGate(c);
@@ -5184,7 +5198,7 @@ export function createApp() {
     const [pv, winners, campaign] = await Promise.all([
       preview(c.env.DB, d),
       winnersOf(c.env.DB, d.id),
-      first<{ id: number; name: string }>(c.env.DB, "SELECT id, name FROM campaigns WHERE id = ?", d.campaign_id),
+      first<{ id: number; name: string }>(c.env.DB, "SELECT id, name FROM campaigns WHERE id = ?", d.campaign_id).then((x) => (x && isDrawsHolder(x.name) ? null : x)),
     ]);
     const { fetch_state: _fs, ...draw } = d;
     return c.json({ draw: { ...draw, excluded_accounts: settingsOf(d).excluded_accounts }, campaign, preview: pv, winners, labels: EXCLUDE_LABELS });

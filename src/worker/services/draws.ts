@@ -308,9 +308,10 @@ export async function eligibilityContext(db: D1Database, d: DrawRow, excludeDraw
   if (d.exclude_previous_winners) {
     const rows = await all<{ identity_key: string }>(
       db,
+      // Earlier draws on the same post (of this customer).
       `SELECT w.identity_key FROM draw_winners w JOIN draws x ON x.id = w.draw_id
-        WHERE x.campaign_id = ? AND w.status = 'active' ${excludeDrawId ? "AND x.id != ?" : ""}`,
-      ...(excludeDrawId ? [d.campaign_id, d.id] : [d.campaign_id]),
+        WHERE x.tenant_id = ? AND x.media_id = ? AND w.status = 'active' ${excludeDrawId ? "AND x.id != ?" : ""}`,
+      ...(excludeDrawId ? [d.tenant_id, d.media_id, d.id] : [d.tenant_id, d.media_id]),
     );
     for (const r of rows) previous.add(r.identity_key);
   }
