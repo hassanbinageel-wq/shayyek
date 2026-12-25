@@ -1853,7 +1853,7 @@ export function createApp() {
 
   // ---- Support center (owner): every customer's tickets, FAQ, canned replies, response time and incident banner.
   const WHO = `(SELECT GROUP_CONCAT(u.username, '، ') FROM admin_users u WHERE u.tenant_id = t.tenant_id AND u.role = 'owner') AS tenant_usernames,
-                (SELECT a.username FROM instagram_accounts a WHERE a.tenant_id = t.tenant_id ORDER BY a.id DESC LIMIT 1) AS ig_username,
+                (SELECT a.username FROM instagram_accounts a WHERE a.tenant_id = t.tenant_id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS ig_username,
                 (SELECT st.name FROM stores st WHERE st.tenant_id = t.tenant_id AND st.status != 'disconnected' ORDER BY st.id DESC LIMIT 1) AS store_name`;
   // The file's original name, sent by the app as an encoded header.
   const fileNameHeader = (c: C) => {
