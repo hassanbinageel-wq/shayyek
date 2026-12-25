@@ -356,6 +356,28 @@ describe("one winner at a time", () => {
     return id;
   }
 
+  it("the first pick on a big post (20,000 entries) is quick, and eligibility is frozen right", async () => {
+    const cid = await seedCampaign({});
+    const id = await newDraw(cid, { winners_count: 2 });
+    // 18,000 comments by different people, 2,000 replies (replies are excluded by the settings)
+    await DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+       INSERT INTO draw_entries (draw_id, comment_id, author_id, author_username, text, created_time, source)
+       SELECT ?, 'c' || i, 'u' || i, 'user' || i, 'تم', i, CASE WHEN i > 18000 THEN 'reply' ELSE 'comment' END FROM n`,
+    ).bind(id).run();
+    await DB.prepare("UPDATE draws SET fetch_status = 'complete', fetched_count = 20000 WHERE id = ?").bind(id).run();
+    const t0 = Date.now();
+    const p1 = await pickNext(DB, id, "req_big_1");
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(p1).toMatchObject({ position: 1, replay: false });
+    const counts = (await DB.prepare("SELECT eligible, exclude_reason AS r, COUNT(*) AS n FROM draw_entries WHERE draw_id = ? GROUP BY eligible, exclude_reason ORDER BY eligible").bind(id).all<any>()).results;
+    expect(counts).toEqual([{ eligible: 0, r: "reply_excluded", n: 2000 }, { eligible: 1, r: null, n: 18000 }]);
+    expect((await DB.prepare("SELECT eligible_count FROM draws WHERE id = ?").bind(id).first<any>()).eligible_count).toBe(18000);
+    const w = await DB.prepare("SELECT e.source FROM draw_winners w JOIN draw_entries e ON e.id = w.entry_id WHERE w.id = ?").bind(p1.winner_id).first<any>();
+    expect(w.source).toBe("comment");
+    expect(await pickNext(DB, id, "req_big_2")).toMatchObject({ position: 2, done: true });
+  });
+
   it("picks positions 1..N in order, locks settings on the first pick, a resend returns the same winner", async () => {
     const id = await ready(3, [cm("a", "A"), cm("b", "B"), cm("c", "C"), cm("d", "D"), cm("a2", "A")]);
     const p1 = await pickNext(DB, id, "req_step_1");

@@ -329,6 +329,26 @@ export async function loadEntries(db: D1Database, drawId: number): Promise<DrawE
   );
 }
 
+/**
+ * Freezes who is eligible: every entry first, then the excluded ones by reason, their ids passed as one JSON list
+ * per statement — a few statements whatever the size of the post (one per row took minutes on 20,000 comments).
+ */
+function freezeStatements(db: D1Database, drawId: number, excluded: Array<{ entry: { id: number }; reason: string }>): D1PreparedStatement[] {
+  const stmts = [db.prepare("UPDATE draw_entries SET eligible = 1, exclude_reason = NULL WHERE draw_id = ?").bind(drawId)];
+  const byReason = new Map<string, number[]>();
+  for (const x of excluded) byReason.set(x.reason, [...(byReason.get(x.reason) ?? []), x.entry.id]);
+  for (const [reason, ids] of byReason) {
+    for (let i = 0; i < ids.length; i += 5000) {
+      stmts.push(
+        db
+          .prepare("UPDATE draw_entries SET eligible = 0, exclude_reason = ? WHERE draw_id = ? AND id IN (SELECT value FROM json_each(?))")
+          .bind(reason, drawId, JSON.stringify(ids.slice(i, i + 5000))),
+      );
+    }
+  }
+  return stmts;
+}
+
 export async function preview(db: D1Database, d: DrawRow) {
   const entries = await loadEntries(db, d.id);
   if (d.status === "drawn") {
@@ -390,12 +410,8 @@ export async function runDraw(db: D1Database, drawId: number, requestId: string,
   if (!(lock.meta?.changes ?? 0)) throw new DrawFailure(409, "in_progress", "السحب قيد التنفيذ أو نُفّذ للتو");
   try {
     const winners = pickWinners(s.eligible, settings, d.winners_count, { rand32 });
-    const reasonOf = new Map(s.excluded.map((x) => [x.entry.id, x.reason]));
-    const stmts: D1PreparedStatement[] = [];
     // Freeze eligibility so the result and the audit trail never change afterwards.
-    for (const e of entries) {
-      stmts.push(db.prepare("UPDATE draw_entries SET eligible = ?, exclude_reason = ? WHERE id = ?").bind(reasonOf.has(e.id) ? 0 : 1, reasonOf.get(e.id) ?? null, e.id));
-    }
+    const stmts: D1PreparedStatement[] = freezeStatements(db, d.id, s.excluded);
     winners.forEach((w, i) =>
       stmts.push(
         db
@@ -485,8 +501,7 @@ export async function pickNext(db: D1Database, drawId: number, requestId: string
       });
     }
     // Freeze eligibility and lock the settings in one transaction (the status change is last and conditional).
-    const reasonOf = new Map(s.excluded.map((x) => [x.entry.id, x.reason]));
-    const stmts = entries.map((e) => db.prepare("UPDATE draw_entries SET eligible = ?, exclude_reason = ? WHERE id = ?").bind(reasonOf.has(e.id) ? 0 : 1, reasonOf.get(e.id) ?? null, e.id));
+    const stmts = freezeStatements(db, d.id, s.excluded);
     stmts.push(
       db
         .prepare("UPDATE draws SET status = 'drawing', eligible_count = ?, unique_people = ?, draw_request_id = ?, updated_at = ? WHERE id = ? AND status = 'draft'")
