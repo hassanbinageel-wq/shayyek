@@ -107,7 +107,7 @@ function AppVersionPill({ v }: { v?: string | null }) {
   const title = v === "old" ? "تطبيق قديم (قبل ما يصير يرسل رقم نسخته) — يحتاج تحديث" : latest ? "التطبيق على آخر نسخة" : `التطبيق على ${v}${released ? ` — آخر نسخة ${released}` : ""}`;
   return (
     <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${latest ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`} dir="ltr">
-      📱 {v === "old" ? "قديم" : v}{latest ? " ✓" : ""}
+      📱 {latest ? `${v} ✓` : v === "old" ? "يتوفر إصدار أحدث للتطبيق" : `${v} · يتوفر إصدار أحدث`}
     </span>
   );
 }
@@ -441,10 +441,7 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
       <div className="flex min-w-0 items-center gap-2.5">
         <span className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-base font-extrabold text-white ${AVATAR_GRADS[t.id % AVATAR_GRADS.length]}`}>{initial(t.name)}</span>
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <b className="font-display min-w-0 truncate">{t.name}</b>
-            <AppVersionPill v={t.app_version} />
-          </div>
+          <b className="font-display block truncate">{t.name}</b>
           <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
             <span className="muted truncate" dir="ltr">{t.username ?? ""}</span>
             <span className="muted">·</span>
@@ -459,6 +456,7 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
               <span className="muted shrink-0">لم يدخل بعد</span>
             )}
           </div>
+          {t.app_version && <div className="mt-1"><AppVersionPill v={t.app_version} /></div>}
         </div>
       </div>
       <div className="flex items-center gap-1.5 justify-self-end lg:order-last">

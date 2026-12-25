@@ -1871,16 +1871,21 @@ export function createApp() {
   };
   // Email tickets from someone without an account show the sender (name and address) instead of a customer.
   const TICKET_NAME = `CASE WHEN t.channel = 'email' AND t.tenant_id = ${OWNER_TENANT} THEN COALESCE(t.email_name, t.email_from) WHEN t.channel = 'email' THEN n.name ELSE n.name END`;
-  const MSG_COLS = "id, sender, body, created_at, att_mime, att_size, att_name, (att_key IS NOT NULL AND att_deleted_at IS NULL) AS has_att, (att_deleted_at IS NOT NULL) AS att_removed";
+  const MSG_COLS = "id, sender, body, created_at, read_at, att_mime, att_size, att_name, (att_key IS NOT NULL AND att_deleted_at IS NULL) AS has_att, (att_deleted_at IS NOT NULL) AS att_removed";
   owner.get("/support", async (c) =>
     c.json(
       await all(
         c.env.DB,
         `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.last_from, t.created_at, t.updated_at, ${WHO},
                 (t.last_from = 'customer' AND COALESCE(t.owner_read_at, 0) < t.updated_at) AS unread,
-                -- the owner's last reply: has the customer opened the ticket since? (NULL: not the owner's turn, or email)
-                CASE WHEN t.last_from = 'owner' AND t.channel != 'email'
-                     THEN COALESCE(t.customer_read_at, 0) >= (SELECT MAX(m.created_at) FROM support_messages m WHERE m.thread_id = t.id AND m.sender = 'owner') END AS reply_read,
+                -- the owner's last reply, like WhatsApp: 0 sent, 1 delivered (the customer was in the app/site since), 2 read
+                -- (NULL: not the owner's turn, or an emailed ticket)
+                CASE WHEN t.last_from = 'owner' AND t.channel != 'email' THEN (
+                  SELECT CASE WHEN m.read_at IS NOT NULL THEN 2
+                              WHEN (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.tenant_id) > m.created_at THEN 1
+                              ELSE 0 END
+                    FROM support_messages m WHERE m.thread_id = t.id AND m.sender = 'owner' ORDER BY m.id DESC LIMIT 1) END AS reply_ticks,
+                (SELECT m.read_at FROM support_messages m WHERE m.thread_id = t.id AND m.sender = 'owner' ORDER BY m.id DESC LIMIT 1) AS reply_read_at,
                 (SELECT body FROM support_messages m WHERE m.thread_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_body
            FROM support_threads t JOIN tenants n ON n.id = t.tenant_id
           ORDER BY (t.state = 'resolved'), CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC LIMIT 300`,
@@ -2096,7 +2101,8 @@ export function createApp() {
     const id = idParam(c);
     const t = await first(
       c.env.DB,
-      `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.created_at, t.customer_read_at, ${WHO}
+      `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.created_at, t.customer_read_at,
+              (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.tenant_id) AS customer_seen_at, ${WHO}
          FROM support_threads t JOIN tenants n ON n.id = t.tenant_id WHERE t.id = ?`,
       id,
     );
@@ -5886,6 +5892,8 @@ export function createApp() {
     const t = await first(c.env.DB, "SELECT id, subject, category, state, status, created_at FROM support_threads WHERE id = ? AND tenant_id = ?", id, T(c));
     if (!t) return apiError(c, 404, "not_found", "الطلب غير موجود");
     await run(c.env.DB, "UPDATE support_threads SET customer_read_at = ? WHERE id = ?", Date.now(), id);
+    // Each support reply keeps when it was first read (the owner's blue ticks).
+    await run(c.env.DB, "UPDATE support_messages SET read_at = ? WHERE thread_id = ? AND sender = 'owner' AND read_at IS NULL", Date.now(), id);
     return c.json({ thread: t, messages: await all(c.env.DB, `SELECT ${SUP_MSG_COLS} FROM support_messages WHERE thread_id = ? ORDER BY id LIMIT 500`, id), hold: await supportHold(c.env.DB, id as number) });
   });
   api.post("/support/:id/reply", async (c) => {
@@ -5900,6 +5908,7 @@ export function createApp() {
     const now = Date.now();
     const m = await first<{ id: number }>(c.env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at) VALUES (?, 'customer', ?, ?) RETURNING id", id, p.data.body, now);
     await run(c.env.DB, "UPDATE support_threads SET last_from = 'customer', customer_read_at = ? WHERE id = ?", now, id);
+    await run(c.env.DB, "UPDATE support_messages SET read_at = ? WHERE thread_id = ? AND sender = 'owner' AND read_at IS NULL", now, id);
     await setState(c.env.DB, t.id, stateAfterCustomer(t.state), now);
     const name = (await first<{ name: string }>(c.env.DB, "SELECT name FROM tenants WHERE id = ?", T(c)))?.name ?? "عميل";
     await notify(c.env, OWNER_TENANT, "support", `🎧 رد من «${name}» على الطلب رقم ${ticketNo(t.id)}${t.state === "resolved" ? " (انفتح من جديد)" : ""}: ${t.subject}\n${p.data.body.slice(0, 300)}`, undefined, { link: `/owner-support?thread=${t.id}` });

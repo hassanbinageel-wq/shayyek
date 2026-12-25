@@ -191,7 +191,7 @@ function SettingsFields({ form, set }: { form: DrawForm; set: (p: Partial<DrawFo
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="اسم القرعة">
-          <input className="input" value={form.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="سحب ريل المونتاج" />
+          <input className="input" value={form.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="مثال: مسابقة ريل الشهر" />
         </Field>
         <Field label="عدد الفائزين">
           <input className="input" type="number" min={1} max={500} value={form.winners_count} onChange={(e) => set({ winners_count: Math.max(1, Number(e.target.value) || 1) })} />

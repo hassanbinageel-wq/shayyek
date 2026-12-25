@@ -32,6 +32,24 @@ const CATEGORY_ICON: Record<string, string> = { tech: "settings", question: "msg
 
 /** The customer sees "بانتظار ردك"; the owner sees the same state as "بانتظار رد العميل". */
 const stateLabel = (s: string, mode: "customer" | "owner") => (mode === "owner" && s === "waiting" ? "بانتظار رد العميل" : (STATES as Record<string, string>)[s] ?? s);
+/**
+ * WhatsApp-style ticks on a support reply: ✓ sent, ✓✓ delivered (the customer was in the app/site since),
+ * blue ✓✓ read — with the time it was read.
+ */
+/** When it was read, short: the time today, else the day and time. */
+const readTime = (at: number) =>
+  new Date(at).toLocaleString("ar-SA-u-ca-gregory-nu-latn", new Date(at).toDateString() === new Date().toDateString() ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function Ticks({ n, at, onDark = false }: { n: number; at?: number | null; onDark?: boolean }) {
+  const label = n === 2 ? `قرأها${at ? ` ${fmtTime(at)}` : ""}` : n === 1 ? "وصلته وما قرأها بعد" : "انرسلت وما وصلته بعد";
+  const tone = n === 2 ? (onDark ? "text-sky-300" : "text-sky-500") : onDark ? "text-white/60" : "text-[var(--muted)]";
+  return (
+    <span className={`inline-flex items-center gap-1 font-bold ${tone}`} title={label} aria-label={label}>
+      <span className="tracking-[-0.35em]" dir="ltr">{n === 0 ? "✓" : "✓✓"}</span>
+      {n === 2 && at && <span className="ms-1 text-[10px] font-normal">{readTime(at)}</span>}
+    </span>
+  );
+}
+
 function StateChip({ state, mode }: { state: string; mode: "customer" | "owner" }) {
   return <span className={`chip shrink-0 !py-0 text-[10.5px] ${STATE_TONE[state] ?? "surface-2 muted"}`}>{stateLabel(state, mode)}</span>;
 }
@@ -129,7 +147,7 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
                 <span className="muted flex items-center gap-1.5 text-[11px]">
                   <Icon name={CATEGORY_ICON[t.category] ?? "msg"} size={12} />{(CATEGORIES as Record<string, string>)[t.category] ?? t.category}
                   {mode === "owner" && t.priority !== "normal" && <b className={PRIORITY_TONE[t.priority]}>· {(PRIORITIES as Record<string, string>)[t.priority]}</b>}
-                  {mode === "owner" && t.reply_read != null && (t.reply_read ? <b className="text-emerald-600">· ✓✓ قرأ ردك</b> : <span>· ✓ ما قرأ ردك بعد</span>)}
+                  {mode === "owner" && t.reply_ticks != null && <>· <Ticks n={t.reply_ticks} at={t.reply_read_at} /></>}
                 </span>
                 <span className="muted truncate text-xs">{t.last_from === "owner" ? "↩ " : ""}{t.last_body}</span>
                 <span className="muted text-[10.5px]">{fmtTime(t.updated_at)}</span>
@@ -397,9 +415,7 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
                 <span className="opacity-70">{fmtTime(m.created_at)}</span>
                 {/* The owner's reply: whether the customer opened the ticket after it (an emailed ticket cannot tell). */}
                 {mode === "owner" && m.sender === "owner" && t.channel !== "email" && (
-                  t.customer_read_at && t.customer_read_at >= m.created_at
-                    ? <span className="font-bold text-emerald-200" title={`قرأها ${fmtTime(t.customer_read_at)}`}>✓✓ قرأها</span>
-                    : <span className="opacity-70" title="العميل لسه ما فتح الطلب بعد هالرد">✓ ما قرأها بعد</span>
+                  <Ticks n={m.read_at ? 2 : t.customer_seen_at && t.customer_seen_at > m.created_at ? 1 : 0} at={m.read_at} onDark />
                 )}
               </div>
             </div>

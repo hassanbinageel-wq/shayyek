@@ -42,16 +42,21 @@ describe("support center: tickets", () => {
     const A = await customer("shop_r");
     const r = (await call("/api/support", A, "POST", { category: "question", subject: "سؤال", body: "مرحبا" })).body;
     const row = async () => (await call("/api/owner/support", OWNER)).body.find((x: any) => x.id === r.id);
-    expect((await row()).reply_read).toBeNull(); // the customer's turn: nothing to read
+    expect((await row()).reply_ticks).toBeNull(); // the customer's turn: nothing to read
     await new Promise((res) => setTimeout(res, 5));
+    await DB.prepare("UPDATE sessions SET last_seen_at = 0").run(); // nobody has been in the app since
     await call(`/api/owner/support/${r.id}/reply`, OWNER, "POST", { body: "أهلًا، كيف نخدمك؟" });
-    expect((await row()).reply_read).toBe(0);
+    expect((await row()).reply_ticks).toBe(0); // ✓ sent
+    await DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE user_id IN (SELECT id FROM admin_users WHERE username = 'shop_r')").bind(Date.now() + 1000).run();
+    expect((await row()).reply_ticks).toBe(1); // ✓✓ delivered: the customer was in the app since
     const t1 = (await call(`/api/owner/support/${r.id}`, OWNER)).body;
     const reply = t1.messages.find((m: any) => m.sender === "owner");
     expect(t1.thread.customer_read_at < reply.created_at).toBe(true);
     await new Promise((res) => setTimeout(res, 5));
     await call(`/api/support/${r.id}`, A); // the customer opens it
-    expect((await row()).reply_read).toBe(1);
+    expect((await row()).reply_ticks).toBe(2); // blue ✓✓ read, with the time
+    expect((await row()).reply_read_at).toBeGreaterThanOrEqual(reply.created_at);
+    expect((await call(`/api/owner/support/${r.id}`, OWNER)).body.messages.find((m: any) => m.sender === "owner").read_at).toBeGreaterThan(0);
     expect((await call(`/api/owner/support/${r.id}`, OWNER)).body.thread.customer_read_at >= reply.created_at).toBe(true);
   });
 
