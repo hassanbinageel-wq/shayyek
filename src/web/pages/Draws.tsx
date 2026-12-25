@@ -309,8 +309,11 @@ export function DrawsHomePage() {
     if (campaignId === "" && campaigns?.length) setCampaignId(campaigns[0].id);
   }, [campaigns, campaignId]);
 
+  // The button stays pressable: what is missing is said instead of a silent grey button.
   const create = async () => {
-    if (!campaignId) return toast("اختر الأتمتة المرتبطة بالسحب", "bad");
+    if (!campaignId) return toast("اختر الأتمتة المرتبطة بالقرعة", "bad");
+    if (!form.media_id && !form.url.trim()) return toast(form.source_type === "story" ? "اختر الستوري" : "اختر المنشور من القائمة أو الصق رابطه", "bad");
+    if (!form.name.trim()) return toast("اكتب اسم القرعة", "bad");
     setBusy(true);
     try {
       const r = await api(`/api/campaigns/${campaignId}/draws`, { body: payload(form) });
@@ -353,7 +356,7 @@ export function DrawsHomePage() {
             </Field>
             <SourcePicker form={form} set={set} locked={false} />
             <SettingsFields form={form} set={set} />
-            <button className="btn btn-primary w-full" disabled={busy || !campaignId || !form.name.trim() || (!form.media_id && !form.url.trim())} onClick={create}>
+            <button className="btn btn-primary w-full" disabled={busy} onClick={create}>
               {busy ? "جارٍ التحقق…" : "إنشاء السحب"}
             </button>
           </div>
@@ -401,6 +404,8 @@ function FbDrawModal({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<DrawForm>) => setForm((f) => ({ ...f, ...p }));
   const create = async () => {
+    if (!form.media_id) return toast("اختر المنشور", "bad");
+    if (!form.name.trim()) return toast("اكتب اسم القرعة", "bad");
     setBusy(true);
     try {
       const r = await api<{ id: number }>("/api/facebook/draws", { body: { ...payload(form), url: undefined } });
@@ -427,7 +432,7 @@ function FbDrawModal({ onClose }: { onClose: () => void }) {
           )}
         </Field>
         <SettingsFields form={form} set={set} />
-        <button className="btn btn-primary w-full !bg-[#0866FF] !bg-none" disabled={busy || !form.name.trim() || !form.media_id} onClick={create}>{busy ? "جارٍ التحقق…" : "إنشاء السحب"}</button>
+        <button className="btn btn-primary w-full !bg-[#0866FF] !bg-none" disabled={busy} onClick={create}>{busy ? "جارٍ التحقق…" : "إنشاء السحب"}</button>
       </div>
     </Modal>
   );
