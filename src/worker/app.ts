@@ -1184,6 +1184,25 @@ export function createApp() {
   });
 
 
+  // «حذف حسابي»: the account holder deletes their own account and all of its data, for good (Google Play requires
+  // this inside the app). Their password and the words «حذف حسابي» confirm it; staff cannot; the owner hears.
+  api.post("/account/delete", async (c) => {
+    const s = c.get("session");
+    if (s.is_owner) return apiError(c, 409, "owner", "حساب المالك ما ينحذف من هنا");
+    if (s.role !== "owner") return apiError(c, 403, "holder_only", "حذف الحساب لصاحب الحساب فقط");
+    if (!(await rateLimit(c.env.DB, `account_delete:${s.user_id}`, 5, 60 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة — حاول بعد ساعة");
+    const p = await parseBody(c, z.object({ password: z.string().min(1).max(256), confirm: z.string().max(40) }));
+    if (!p.ok) return p.res;
+    if (p.data.confirm.trim() !== "حذف حسابي") return apiError(c, 422, "confirm", "اكتب «حذف حسابي» للتأكيد");
+    const u = await first<{ password_hash: string }>(c.env.DB, "SELECT password_hash FROM admin_users WHERE id = ?", s.user_id);
+    if (!u || !(await verifyPassword(p.data.password, u.password_hash, c.env.PASSWORD_PEPPER))) return apiError(c, 403, "wrong_password", "كلمة المرور غير صحيحة");
+    const t = await first<{ name: string }>(c.env.DB, "SELECT name FROM tenants WHERE id = ?", s.tenant_id);
+    await wipeTenant(c, s.tenant_id, s.username);
+    await audit(c.env.DB, OWNER_TENANT, s.username, "tenant.self_deleted", String(s.tenant_id), { name: t?.name ?? "" });
+    await notify(c.env, OWNER_TENANT, "system", `🗑️ «${t?.name ?? s.username}» حذف حسابه وكل بياناته`, undefined, { link: "/owner" }).catch(() => undefined);
+    return c.json({ ok: true });
+  });
+
   // Ownership guard: any route addressing a row by id only reaches rows of the caller's tenant (404 otherwise).
   const OWNED: Record<string, string> = {
     campaigns: "SELECT 1 FROM campaigns WHERE id = ? AND tenant_id = ?",
@@ -2368,6 +2387,14 @@ export function createApp() {
     await audit(c.env.DB, T(c), c.get("session").username, "tenant.plan_set", String(t.id), { plan: p.data.plan_id, expires_at: expires });
     return c.json({ ok: true, plan_id: p.data.plan_id, expires_at: expires });
   });
+  // Everything of a customer, for good: Instagram webhooks stopped first, then files and rows.
+  const wipeTenant = async (c: C, tenantId: number, actor: string) => {
+    const accounts = await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0", tenantId);
+    for (const a of accounts) await disconnectAccount(c.env, a.id, { purge: true, actor }).catch(() => undefined);
+    await deleteTenantSupportFiles(c.env, tenantId);
+    await deleteTenantCardFonts(c.env, tenantId);
+    await deleteTenantData(c.env.DB, tenantId);
+  };
   // Deletes a customer and all of its data (irreversible; the customer's exact name must be typed).
   owner.delete("/tenants/:tid", async (c) => {
     const t = await tenantParam(c);
@@ -2376,12 +2403,7 @@ export function createApp() {
     const p = await parseBody(c, z.object({ confirm: z.string() }));
     if (!p.ok) return p.res;
     if (p.data.confirm.trim() !== t.name.trim()) return apiError(c, 422, "confirm", "اكتب اسم العميل كما هو للتأكيد");
-    // Stop Instagram webhooks for the customer's account(s) first, then remove everything.
-    const accounts = await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0", t.id);
-    for (const a of accounts) await disconnectAccount(c.env, a.id, { purge: true, actor: c.get("session").username }).catch(() => undefined);
-    await deleteTenantSupportFiles(c.env, t.id);
-    await deleteTenantCardFonts(c.env, t.id);
-    await deleteTenantData(c.env.DB, t.id);
+    await wipeTenant(c, t.id, c.get("session").username);
     await audit(c.env.DB, T(c), c.get("session").username, "tenant.deleted", String(t.id), { name: t.name });
     return c.json({ ok: true });
   });

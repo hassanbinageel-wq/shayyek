@@ -97,7 +97,15 @@ export async function watchNetwork(cb: (online: boolean) => void): Promise<void>
 }
 
 /** In the Android app, «تنزيل آخر تحديث» opens the latest APK in the browser straight away (no page in between). */
+/** The app's page on Google Play (where the Play version updates). */
+export const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=sa.shayyek.app";
+
 export async function openAppDownload(): Promise<boolean> {
+  // Google Play version: updates only through the store, never an APK download.
+  if (PLAY_BUILD) {
+    await openExternal(PLAY_STORE_URL);
+    return true;
+  }
   try {
     const r = await fetch(`${API_BASE}/api/app/version`).then((x) => x.json() as Promise<{ apk_url?: string | null }>);
     if (!r.apk_url) return false;

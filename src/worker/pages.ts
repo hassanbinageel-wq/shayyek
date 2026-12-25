@@ -251,7 +251,7 @@ export function dataDeletionPage(lang: Lang = "ar"): string {
       "Data Deletion",
       `<h1>Data deletion instructions</h1>
 <ol><li>If you messaged or commented on an account that uses Shayyek: send the account a message asking to delete your data, or remove the permissions from Instagram › Settings › Apps and websites — Meta then sends us the deletion request automatically.</li>
-<li>Account owners (our customers) can delete all their data from inside the app: Settings › Delete data, or delete the whole account.</li>
+<li><b>Deleting your Shayyek account</b> (our customers): in the app or on the website, open Settings › Account &amp; security › «Delete my account», enter your password and confirm. The account and all of its data — connected accounts, automations, messages, draws, store data, staff logins and support tickets — are deleted at once and for good. Payment records required by law may be kept for the period the law requires. You can also delete only some data there (Settings › Delete data).</li>
 <li>Or email us at <a href="mailto:${OPERATOR.email}">${OPERATOR.email}</a> with your Instagram username, and we will delete the related data and confirm.</li></ol>`,
       "",
       lang,
@@ -261,7 +261,7 @@ export function dataDeletionPage(lang: Lang = "ar"): string {
     "حذف البيانات",
     `<h1>تعليمات حذف البيانات</h1>
 <ol><li>إذا كنت مستخدمًا راسلت أو علّقت على حساب يستخدم شيّك: أرسل رسالة للحساب تطلب حذف بياناتك، أو أزل الأذونات من إعدادات إنستقرام › التطبيقات والمواقع، وسيصلنا طلب الحذف تلقائيًا من Meta.</li>
-<li>صاحب الحساب (عميل الخدمة) يستطيع حذف كل البيانات من داخل التطبيق: الإعدادات › حذف البيانات، أو حذف الحساب كاملًا.</li>
+<li><b>حذف حسابك في شيّك</b> (لعملاء الخدمة): من التطبيق أو الموقع، افتح الإعدادات › الحساب والأمان › «حذف حسابي»، واكتب كلمة المرور وأكّد. ينحذف الحساب وكل بياناته على طول ونهائيًا: الحسابات المربوطة، والأتمتة، والرسائل، والسحوبات، وبيانات المتجر، وحسابات الموظفين، وطلبات الدعم. سجلات الدفع اللي يلزمنا القانون فيها ممكن نحتفظ فيها المدة اللي يحددها القانون. وتقدر تحذف جزء من البيانات بس من نفس المكان (الإعدادات › حذف البيانات).</li>
 <li>أو راسلنا على <a href="mailto:${OPERATOR.email}">${OPERATOR.email}</a> مع اسم مستخدمك في إنستقرام، ونحذف البيانات المرتبطة ونؤكد لك.</li></ol>`,
     "",
     lang,

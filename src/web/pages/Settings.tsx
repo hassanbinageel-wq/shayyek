@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { TwoFactorCard } from "../components/TwoFactor";
 import { AccountEmailCard } from "../components/AccountEmail";
 import { ChangePasswordCard } from "../components/ChangePassword";
-import { isStaff } from "../lib/me";
+import { isStaff, me } from "../lib/me";
 import { askText } from "../components/Confirm";
 import { api } from "../api";
 import { APP_VERSION, isNative, PLAY_BUILD } from "../platform";
@@ -218,6 +218,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
                 {!PLAY_BUILD && <Link to="/download" className="mr-2 font-semibold text-violet-600 underline dark:text-violet-300">تنزيل أحدث APK</Link>}
               </div>
             </Card>
+            {!me.is_owner && <DeleteAccountCard onDeleted={onLogout} />}
             {/* The privacy policy, terms and Meta's data-deletion page promise this from the settings. */}
             <Card title="حذف البيانات" className="h-full">
               <Alert tone="warn">الحذف نهائي ولا يمكن استرجاعه من السجل. مفاتيح منع التكرار للإجراءات المعلّقة تبقى لحماية الناس من الرسائل المكررة.</Alert>
@@ -240,6 +241,43 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/** «حذف حسابي»: the account and all of its data, for good (Google Play requires it inside the app). */
+function DeleteAccountCard({ onDeleted }: { onDeleted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await api("/api/account/delete", { body: { password, confirm } });
+      toast("انحذف حسابك وكل بياناته");
+      onDeleted();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="حذف حسابي" className="h-full">
+      <p className="muted text-sm">ينحذف حسابك وكل بياناته نهائيًا: الحسابات المربوطة، والأتمتة، والرسائل، والسحوبات، وبيانات المتجر، والموظفين، وطلبات الدعم. ما يمكن التراجع، والأيام المتبقية من اشتراكك تروح.</p>
+      {!open ? (
+        <button className="btn btn-danger mt-3 text-sm" onClick={() => setOpen(true)}>حذف حسابي نهائيًا</button>
+      ) : (
+        <div className="mt-3 space-y-2">
+          <Field label="كلمة المرور"><input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <Field label="للتأكيد اكتب: حذف حسابي"><input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="حذف حسابي" /></Field>
+          <div className="flex gap-2">
+            <button className="btn btn-danger text-sm" disabled={busy || !password || confirm.trim() !== "حذف حسابي"} onClick={go}>{busy ? "…" : "احذف حسابي"}</button>
+            <button className="btn btn-ghost text-sm" onClick={() => { setOpen(false); setPassword(""); setConfirm(""); }}>إلغاء</button>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
