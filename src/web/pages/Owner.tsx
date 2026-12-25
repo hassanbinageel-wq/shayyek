@@ -94,6 +94,24 @@ const CLIENTS: Record<string, [string, string]> = {
   "web-desktop": ["💻 كمبيوتر", "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"],
   web: ["🌐 الموقع", "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300"],
 };
+/** The released version (the server's, not this page's build number), read once. */
+let releasedVersion: Promise<string | null> | null = null;
+const getReleased = () => (releasedVersion ??= api<{ version: string }>("/api/app/version").then((r) => r.version ?? null).catch(() => null));
+
+/** The customer's phone app version: green when it is the latest, amber when it needs updating. */
+function AppVersionPill({ v }: { v?: string | null }) {
+  const [released, setReleased] = useState<string | null>(null);
+  useEffect(() => void getReleased().then(setReleased), []);
+  if (!v) return null;
+  const latest = !!released && v === released;
+  const title = v === "old" ? "تطبيق قديم (قبل ما يصير يرسل رقم نسخته) — يحتاج تحديث" : latest ? "التطبيق على آخر نسخة" : `التطبيق على ${v}${released ? ` — آخر نسخة ${released}` : ""}`;
+  return (
+    <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${latest ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`} dir="ltr">
+      📱 {v === "old" ? "قديم" : v}{latest ? " ✓" : ""}
+    </span>
+  );
+}
+
 function ClientPill({ client }: { client?: string | null }) {
   const c = client ? CLIENTS[client] : null;
   return c ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${c[1]}`}>{c[0]}</span> : null;
@@ -112,7 +130,7 @@ function ago(at: number): string {
 function CustomersTab() {
   const { data: full, loading, error, reload } = useAsync(() => api<any[]>("/api/owner/tenants"), []);
   // Who is online changes by the minute: only that part refreshes (one light query), not the whole list.
-  const [presence, setPresence] = useState<Record<number, { last_seen_at: number | null; last_seen_kind: string | null; online_kind: string | null }>>({});
+  const [presence, setPresence] = useState<Record<number, { last_seen_at: number | null; last_seen_kind: string | null; online_kind: string | null; app_version: string | null }>>({});
   useEffect(() => {
     const load = () => !document.hidden && api<any[]>("/api/owner/presence").then((rows) => setPresence(Object.fromEntries(rows.map((r) => [r.id, r])))).catch(() => undefined);
     const t = setInterval(load, 60_000);
@@ -423,7 +441,10 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
       <div className="flex min-w-0 items-center gap-2.5">
         <span className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-base font-extrabold text-white ${AVATAR_GRADS[t.id % AVATAR_GRADS.length]}`}>{initial(t.name)}</span>
         <div className="min-w-0">
-          <b className="font-display block truncate">{t.name}</b>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <b className="font-display min-w-0 truncate">{t.name}</b>
+            <AppVersionPill v={t.app_version} />
+          </div>
           <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
             <span className="muted truncate" dir="ltr">{t.username ?? ""}</span>
             <span className="muted">·</span>

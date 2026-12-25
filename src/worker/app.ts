@@ -1236,7 +1236,7 @@ export function createApp() {
   // Presence: the open app/site says it is in front of the customer (about once a minute while visible), or that it
   // was closed / sent to the background. At most one write a minute per session.
   api.post("/presence", async (c) => {
-    const p = await parseBody(c, z.object({ state: z.enum(["here", "left"]) }));
+    const p = await parseBody(c, z.object({ state: z.enum(["here", "left"]), version: z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,4}$/).optional() }));
     if (!p.ok) return p.res;
     const now = Date.now();
     const id = c.get("session").id;
@@ -1244,7 +1244,8 @@ export function createApp() {
     const client = clientOf(c.get("session").kind, c.req.header("User-Agent") ?? "");
     if (p.data.state === "left") await run(c.env.DB, "UPDATE sessions SET left_at = ? WHERE id = ? AND left_at IS NULL", now, id);
     // In use = stays signed in: the expiry slides forward with presence too.
-    else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ?, expires_at = MAX(expires_at, ?) WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ?)", now, client, now + sessionTtl(c.get("session").is_owner), id, now - 45_000, client);
+    // The app's version (the phone app's own build): kept so the owner knows who still runs an old one.
+    else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ?, app_version = COALESCE(?, app_version), expires_at = MAX(expires_at, ?) WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ? OR (? IS NOT NULL AND app_version IS NOT ?))", now, client, p.data.version ?? null, now + sessionTtl(c.get("session").is_owner), id, now - 45_000, client, p.data.version ?? null, p.data.version ?? null);
     return c.json({ ok: true });
   });
   api.get("/auth/me", (c) => {
@@ -1877,6 +1878,9 @@ export function createApp() {
         c.env.DB,
         `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.last_from, t.created_at, t.updated_at, ${WHO},
                 (t.last_from = 'customer' AND COALESCE(t.owner_read_at, 0) < t.updated_at) AS unread,
+                -- the owner's last reply: has the customer opened the ticket since? (NULL: not the owner's turn, or email)
+                CASE WHEN t.last_from = 'owner' AND t.channel != 'email'
+                     THEN COALESCE(t.customer_read_at, 0) >= (SELECT MAX(m.created_at) FROM support_messages m WHERE m.thread_id = t.id AND m.sender = 'owner') END AS reply_read,
                 (SELECT body FROM support_messages m WHERE m.thread_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_body
            FROM support_threads t JOIN tenants n ON n.id = t.tenant_id
           ORDER BY (t.state = 'resolved'), CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC LIMIT 300`,
@@ -2092,7 +2096,7 @@ export function createApp() {
     const id = idParam(c);
     const t = await first(
       c.env.DB,
-      `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.created_at, ${WHO}
+      `SELECT t.id, t.tenant_id, ${TICKET_NAME} AS tenant_name, t.channel, t.email_from, t.subject, t.category, t.state, t.priority, t.status, t.created_at, t.customer_read_at, ${WHO}
          FROM support_threads t JOIN tenants n ON n.id = t.tenant_id WHERE t.id = ?`,
       id,
     );
@@ -2180,7 +2184,12 @@ export function createApp() {
               (SELECT COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id ORDER BY s.last_seen_at DESC LIMIT 1) AS last_seen_kind,
               (SELECT COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) FROM sessions s JOIN admin_users u ON u.id = s.user_id
                 WHERE u.tenant_id = t.id AND s.revoked_at IS NULL AND s.last_seen_at > ? AND (s.left_at IS NULL OR s.left_at < s.last_seen_at)
-                ORDER BY s.last_seen_at DESC LIMIT 1) AS online_kind
+                ORDER BY s.last_seen_at DESC LIMIT 1) AS online_kind,
+              -- the phone app's version on its latest session in 30 days («old»: from before apps reported one)
+              (SELECT COALESCE(s.app_version, 'old') FROM sessions s JOIN admin_users u ON u.id = s.user_id
+                WHERE u.tenant_id = t.id AND COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) = 'app'
+                  AND s.last_seen_at > (CAST(strftime('%s','now') AS INTEGER) - 30 * 86400) * 1000
+                ORDER BY s.last_seen_at DESC LIMIT 1) AS app_version
          FROM tenants t ORDER BY t.is_owner DESC, t.id DESC`,
       Date.now(),
       Date.now(),
@@ -2194,9 +2203,9 @@ export function createApp() {
   // Who is online / last seen, for the customer list's refresh every minute: sessions only, nothing else.
   owner.get("/presence", async (c) => {
     const now = Date.now();
-    const rows = await all<{ id: number; last_seen_at: number; client: string | null; kind: string; online: number }>(
+    const rows = await all<{ id: number; last_seen_at: number; client: string | null; kind: string; online: number; app_version: string | null }>(
       c.env.DB,
-      `SELECT u.tenant_id AS id, s.last_seen_at, s.client, s.kind,
+      `SELECT u.tenant_id AS id, s.last_seen_at, s.client, s.kind, s.app_version,
               (s.revoked_at IS NULL AND s.last_seen_at > ? AND (s.left_at IS NULL OR s.left_at < s.last_seen_at)) AS online
          FROM sessions s JOIN admin_users u ON u.id = s.user_id
         WHERE s.last_seen_at > ?
@@ -2204,12 +2213,17 @@ export function createApp() {
       now - ONLINE_MS,
       now - 30 * 86_400_000,
     );
-    const out = new Map<number, { id: number; last_seen_at: number; last_seen_kind: string; online_kind: string | null }>();
+    // app_version: the phone app's version on its latest session ("old" = an app from before it reported one).
+    const out = new Map<number, { id: number; last_seen_at: number; last_seen_kind: string; online_kind: string | null; app_version: string | null }>();
     for (const r of rows) {
       const kind = r.client ?? (r.kind === "device" ? "app" : "web");
       const cur = out.get(r.id);
-      if (!cur) out.set(r.id, { id: r.id, last_seen_at: r.last_seen_at, last_seen_kind: kind, online_kind: r.online ? kind : null });
-      else if (!cur.online_kind && r.online) cur.online_kind = kind;
+      const appV = kind === "app" ? r.app_version ?? "old" : null;
+      if (!cur) out.set(r.id, { id: r.id, last_seen_at: r.last_seen_at, last_seen_kind: kind, online_kind: r.online ? kind : null, app_version: appV });
+      else {
+        if (!cur.online_kind && r.online) cur.online_kind = kind;
+        if (!cur.app_version && appV) cur.app_version = appV;
+      }
     }
     return c.json([...out.values()]);
   });

@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { APP_VERSION, isNative } from "../platform";
 
 /**
  * Tells the server the app is open in front of the customer: «here» right away and about once a minute while
@@ -13,7 +14,8 @@ const HIDDEN_GRACE_MS = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgen
 export function startPresence(): () => void {
   let beat: ReturnType<typeof setInterval> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
-  const send = (state: "here" | "left") => void api("/api/presence", { body: { state }, keepalive: state === "left" }).catch(() => undefined);
+  // The phone app also says which version it is (the site is always the latest).
+  const send = (state: "here" | "left") => void api("/api/presence", { body: { state, ...(isNative ? { version: APP_VERSION } : {}) }, keepalive: state === "left" }).catch(() => undefined);
   const visible = () => {
     if (leaving) clearTimeout(leaving);
     leaving = null;

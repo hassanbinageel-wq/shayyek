@@ -129,6 +129,7 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
                 <span className="muted flex items-center gap-1.5 text-[11px]">
                   <Icon name={CATEGORY_ICON[t.category] ?? "msg"} size={12} />{(CATEGORIES as Record<string, string>)[t.category] ?? t.category}
                   {mode === "owner" && t.priority !== "normal" && <b className={PRIORITY_TONE[t.priority]}>· {(PRIORITIES as Record<string, string>)[t.priority]}</b>}
+                  {mode === "owner" && t.reply_read != null && (t.reply_read ? <b className="text-emerald-600">· ✓✓ قرأ ردك</b> : <span>· ✓ ما قرأ ردك بعد</span>)}
                 </span>
                 <span className="muted truncate text-xs">{t.last_from === "owner" ? "↩ " : ""}{t.last_body}</span>
                 <span className="muted text-[10.5px]">{fmtTime(t.updated_at)}</span>
@@ -392,7 +393,15 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
               <div className="mb-0.5 text-[10.5px] opacity-75">{m.sender === "owner" ? "🎧 الدعم" : mode === "owner" ? t.tenant_name : "أنت"}</div>
               <div className="whitespace-pre-wrap break-words">{m.body}</div>
               <Attachment m={m} mode={mode} />
-              <div className="mt-1 text-[10.5px] opacity-70">{fmtTime(m.created_at)}</div>
+              <div className="mt-1 flex items-center gap-2 text-[10.5px]">
+                <span className="opacity-70">{fmtTime(m.created_at)}</span>
+                {/* The owner's reply: whether the customer opened the ticket after it (an emailed ticket cannot tell). */}
+                {mode === "owner" && m.sender === "owner" && t.channel !== "email" && (
+                  t.customer_read_at && t.customer_read_at >= m.created_at
+                    ? <span className="font-bold text-emerald-200" title={`قرأها ${fmtTime(t.customer_read_at)}`}>✓✓ قرأها</span>
+                    : <span className="opacity-70" title="العميل لسه ما فتح الطلب بعد هالرد">✓ ما قرأها بعد</span>
+                )}
+              </div>
             </div>
           </div>
         ))}

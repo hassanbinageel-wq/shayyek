@@ -38,6 +38,23 @@ const bell = (tid: number, kind: string) => DB.prepare("SELECT title FROM app_no
 const tidOf = async (username: string) => (await DB.prepare("SELECT tenant_id FROM admin_users WHERE username = ?").bind(username).first<any>()).tenant_id as number;
 
 describe("support center: tickets", () => {
+  it("the owner sees whether the customer read the reply", async () => {
+    const A = await customer("shop_r");
+    const r = (await call("/api/support", A, "POST", { category: "question", subject: "سؤال", body: "مرحبا" })).body;
+    const row = async () => (await call("/api/owner/support", OWNER)).body.find((x: any) => x.id === r.id);
+    expect((await row()).reply_read).toBeNull(); // the customer's turn: nothing to read
+    await new Promise((res) => setTimeout(res, 5));
+    await call(`/api/owner/support/${r.id}/reply`, OWNER, "POST", { body: "أهلًا، كيف نخدمك؟" });
+    expect((await row()).reply_read).toBe(0);
+    const t1 = (await call(`/api/owner/support/${r.id}`, OWNER)).body;
+    const reply = t1.messages.find((m: any) => m.sender === "owner");
+    expect(t1.thread.customer_read_at < reply.created_at).toBe(true);
+    await new Promise((res) => setTimeout(res, 5));
+    await call(`/api/support/${r.id}`, A); // the customer opens it
+    expect((await row()).reply_read).toBe(1);
+    expect((await call(`/api/owner/support/${r.id}`, OWNER)).body.thread.customer_read_at >= reply.created_at).toBe(true);
+  });
+
   it("support messages never count against the plan, from either side", async () => {
     const A = await customer("shop_a");
     const tid = await tidOf("shop_a");

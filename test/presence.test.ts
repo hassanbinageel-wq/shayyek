@@ -55,6 +55,20 @@ describe("who is online now", () => {
     expect((await call("/api/owner/presence", A)).status).toBe(403);
   });
 
+  it("the owner sees the customer's app version; an app from before it reported one shows as old", async () => {
+    const pres = async (id: number) => ((await call("/api/owner/presence", OWNER)).body as any[]).find((r) => r.id === id);
+    await call("/api/presence", A, "POST", { state: "here" }); // an old app: no version
+    expect((await pres(tA)).app_version).toBe("old");
+    await call("/api/presence", A, "POST", { state: "here", version: "2.84.4" }); // recorded at once, even inside the minute
+    expect((await pres(tA)).app_version).toBe("2.84.4");
+    expect((await row(tA)).app_version).toBe("2.84.4"); // the full list has it too (before the first light refresh)
+    expect((await call("/api/presence", A, "POST", { state: "here", version: "x<script>" })).status).toBe(422);
+    // the site (a web session) has no app version
+    const W = { Authorization: `Bearer ${(await call("/api/auth/login", {}, "POST", { username: "shop_b", password: "another-strong-password", client: "web" })).body.token ?? ""}` };
+    expect((await pres(tB))?.app_version ?? null).toBeNull();
+    expect(W).toBeTruthy();
+  });
+
   it("at most one write a minute per session while it stays in front", async () => {
     await call("/api/presence", A, "POST", { state: "here" });
     const seen = async () => (await DB.prepare("SELECT last_seen_at FROM sessions WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_a')").first<any>()).last_seen_at;
