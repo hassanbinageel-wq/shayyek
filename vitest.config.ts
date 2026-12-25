@@ -38,7 +38,8 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
-      include: ["test/**/*.test.ts"],
+      // `npm run test:scale` runs only the slow big-post checks (test/*.scale.ts).
+      include: process.env.SCALE ? ["test/**/*.scale.ts"] : ["test/**/*.test.ts"],
       setupFiles: ["./test/setup.ts"],
       // Each test boots the Workers runtime with D1 and runs whole request flows; shared CI runners are slower
       // than a laptop, so the 5 s default cut off tests that were passing.
