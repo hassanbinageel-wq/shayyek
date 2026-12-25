@@ -228,6 +228,24 @@ describe("fetching participations", () => {
     expect(d.fetched_count).toBe(6); // 4 comments + 2 replies (replies are stored; the setting decides eligibility)
   });
 
+  it("finishes a big post when Meta keeps handing out pages with nothing new at the end", async () => {
+    const cid = await seedCampaign({});
+    const id = await newDraw(cid);
+    const meta = new MockMeta();
+    // 3 real pages, then Meta keeps giving "next" pages that only repeat the last comments (fresh cursors each time)
+    meta.commentPages["reel_1"] = [[cm("c1", "A"), cm("c2", "B")], [cm("c3", "C")], [cm("c4", "D")], ...Array.from({ length: 200 }, () => [cm("c4", "D")])];
+    const ctx = makeCtx(meta);
+    let d = await fetchBatch(ctx, id);
+    for (let i = 0; i < 10 && d.fetch_status === "partial"; i++) d = await fetchBatch(ctx, id);
+    expect(d.fetch_status).toBe("complete");
+    expect(d.fetched_count).toBe(4);
+    // an empty page or the same cursor again also ends it at once
+    const id2 = await newDraw(cid);
+    meta.commentPages["reel_1"] = [[cm("c1", "A")], [], [cm("c9", "Z")]];
+    d = await fetchBatch(ctx, id2);
+    expect(d).toMatchObject({ fetch_status: "complete", fetched_count: 1 });
+  });
+
   it("stories: only replies linked to that story, never mentions or other DMs", async () => {
     const cid = await seedCampaign({ type: "story_reply", match_all: true, keywords: [] });
     const meta = new MockMeta();

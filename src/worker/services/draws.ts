@@ -101,7 +101,12 @@ interface FetchState {
   after?: string | null;
   replyQueue: Array<{ commentId: string; after: string }>;
   pages: number;
+  /** Full batches in a row that added nothing new (Meta can keep handing out "next" pages at the end of a big post). */
+  stalls?: number;
 }
+
+/** After this many full batches with nothing new, the comments are taken as all fetched. */
+const MAX_STALLS = 2;
 
 const MAX_CALLS_PER_BATCH = 30;
 
@@ -173,6 +178,7 @@ export async function fetchBatch(ctx: EngineContext, drawId: number, opts: { res
   let calls = 0;
   let error: string | null = null;
   let status: DrawRow["fetch_status"] = "partial";
+  const before = (await first<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ?", d.id))?.n ?? 0;
 
   while (calls < MAX_CALLS_PER_BATCH && state.phase !== "done") {
     let r;
@@ -209,21 +215,27 @@ export async function fetchBatch(ctx: EngineContext, drawId: number, opts: { res
         if (more) state.replyQueue.push({ commentId: c.id, after: more });
       }
       const next = page.paging?.next ? page.paging?.cursors?.after : null;
-      if (next) state.after = next;
+      // The end: no next page, an empty page, or the same cursor again.
+      if (next && next !== state.after && (page.data ?? []).length) state.after = next;
       else state.phase = state.replyQueue.length ? "replies" : "done";
     } else {
       const head = state.replyQueue[0];
       for (const rep of page.data ?? []) rows.push(toEntry(rep, "reply", head.commentId));
       const next = page.paging?.next ? page.paging?.cursors?.after : null;
-      if (next) head.after = next;
+      if (next && next !== head.after && (page.data ?? []).length) head.after = next;
       else state.replyQueue.shift();
       if (!state.replyQueue.length) state.phase = "done";
     }
     await insertEntries(ctx.db, d.id, rows);
   }
+  const count = await first<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ?", d.id);
+  // A full batch that found nothing new: Meta is only repeating pages. Twice in a row, and what is left is skipped.
+  if (!error && state.phase !== "done" && calls >= MAX_CALLS_PER_BATCH) {
+    state.stalls = (count?.n ?? 0) > before ? 0 : (state.stalls ?? 0) + 1;
+    if (state.stalls >= MAX_STALLS) state.phase = "done";
+  }
   if (!error && state.phase === "done") status = "complete";
 
-  const count = await first<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ?", d.id);
   await run(
     ctx.db,
     "UPDATE draws SET fetch_status = ?, fetch_state = ?, fetch_error = ?, fetched_count = ?, fetch_updated_at = ?, updated_at = ? WHERE id = ?",
