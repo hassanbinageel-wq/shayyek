@@ -487,6 +487,53 @@ describe("draw API", () => {
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ? AND eligible = 0").bind(other).first<any>()).n).toBe(0);
   });
 
+  it("the entries come page by page from the server, with filter and search; the eligibility follows the settings", async () => {
+    await call("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }) });
+    const lr = await call("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "admin", password: "a-very-strong-password", client: "app" }) });
+    const H = { Authorization: `Bearer ${((await lr.json()) as any).token}`, "Content-Type": "application/json" };
+    const cid = await seedCampaign({});
+    const id = await newDraw(cid, { winners_count: 1 });
+    // 120 comments by 60 people; every 3rd one is a reply (excluded by default)
+    await DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+       INSERT INTO draw_entries (draw_id, comment_id, author_id, author_username, text, created_time, source)
+       SELECT ?, 'c' || i, 'u' || (i % 60), 'user' || (i % 60), 'تعليق ' || i, 1000 + i, CASE WHEN i % 3 = 0 THEN 'reply' ELSE 'comment' END FROM n`,
+    ).bind(id).run();
+    await DB.prepare("UPDATE draws SET fetch_status = 'complete', fetched_count = 120 WHERE id = ?").bind(id).run();
+
+    const g = (await (await call(`/api/draws/${id}`, { headers: H })).json()) as any;
+    expect(g.preview).toMatchObject({ preparing: false, total: 120, eligible_count: 80, reasons: { reply_excluded: 40 } });
+    expect(g.preview.entries).toBeUndefined(); // no longer sent all at once
+    expect(g.preview.names.length).toBeGreaterThan(0);
+
+    const p1 = (await (await call(`/api/draws/${id}/entries`, { headers: H })).json()) as any;
+    expect(p1.items).toHaveLength(50);
+    expect(p1.count).toBe(120);
+    expect(p1.items[0]).toMatchObject({ comment_id: "c1", eligible: true });
+    const p2 = (await (await call(`/api/draws/${id}/entries?after=${encodeURIComponent(p1.next)}`, { headers: H })).json()) as any;
+    const p3 = (await (await call(`/api/draws/${id}/entries?after=${encodeURIComponent(p2.next)}`, { headers: H })).json()) as any;
+    expect(p3.next).toBeNull();
+    const all = [...p1.items, ...p2.items, ...p3.items].map((e: any) => e.comment_id);
+    expect(new Set(all).size).toBe(120); // every entry once, in order
+    expect(all.slice(0, 3)).toEqual(["c1", "c2", "c3"]);
+
+    const ex = (await (await call(`/api/draws/${id}/entries?filter=excluded`, { headers: H })).json()) as any;
+    expect(ex.count).toBe(40);
+    expect(ex.items.every((e: any) => !e.eligible && e.reason === "reply_excluded")).toBe(true);
+    const found = (await (await call(`/api/draws/${id}/entries?q=${encodeURIComponent("@USER7")}`, { headers: H })).json()) as any;
+    expect(found.items.map((e: any) => e.author_username).every((u: string) => u.startsWith("user7"))).toBe(true);
+    const byText = (await (await call(`/api/draws/${id}/entries?q=${encodeURIComponent("تعليق 119")}`, { headers: H })).json()) as any;
+    expect(byText.items.map((e: any) => e.comment_id)).toEqual(["c119"]);
+
+    // A changed setting works the eligibility out again (replies now count).
+    const d0 = (await DB.prepare("SELECT * FROM draws WHERE id = ?").bind(id).first<any>())!;
+    await call(`/api/draws/${id}`, { method: "PUT", headers: H, body: JSON.stringify({ name: d0.name, source_type: "media", media_id: d0.media_id, winners_count: 1, include_replies: true }) });
+    const g2 = (await (await call(`/api/draws/${id}`, { headers: H })).json()) as any;
+    expect(g2.preview).toMatchObject({ total: 120, eligible_count: 120, unique_people: 60, reasons: {} });
+    const pr = (await (await call(`/api/draws/${id}/prepare`, { method: "POST", headers: H, body: "{}" })).json()) as any;
+    expect(pr).toEqual({ done: true, processed: 120, total: 120 });
+  });
+
   it("story draw end to end through the API (create, fetch, preview, run, replace, list)", async () => {
     await call("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }) });
     const lr = await call("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "admin", password: "a-very-strong-password", client: "app" }) });

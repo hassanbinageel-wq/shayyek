@@ -89,7 +89,7 @@ import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, rulePosts, typ
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
-import { deleteDraws, DrawFailure, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
+import { deleteDraws, DrawFailure, entriesPage, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, prepareEligibility, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
 import { instagramShortcode } from "../shared/draw";
 import { cardDesignInputSchema } from "../shared/card";
 import { cardByToken, planFor, publicReplyToWinner, sendCard, storeCard } from "./services/cards";
@@ -5245,6 +5245,22 @@ export function createApp() {
     const { fetch_state: _fs, ...draw } = d;
     return c.json({ draw: { ...draw, excluded_accounts: settingsOf(d).excluded_accounts }, campaign, preview: pv, winners, labels: EXCLUDE_LABELS });
   });
+  // The entries of a draw, a page at a time (filter: all | eligible | excluded; q searches the account and the text).
+  api.get("/draws/:id/entries", async (c) => {
+    const id = idParam(c);
+    const d = id && (await loadDraw(c.env.DB, id));
+    if (!d) return apiError(c, 404, "not_found", "السحب غير موجود");
+    const filter = c.req.query("filter");
+    return c.json(await entriesPage(c.env.DB, d, { filter: filter === "eligible" || filter === "excluded" ? filter : "all", q: (c.req.query("q") ?? "").slice(0, 100), after: c.req.query("after") ?? null }));
+  });
+  // Big draws: works out the eligibility a batch at a time (the page calls it until done).
+  api.post("/draws/:id/prepare", async (c) => {
+    const id = idParam(c);
+    const d = id && (await loadDraw(c.env.DB, id));
+    if (!d) return apiError(c, 404, "not_found", "السحب غير موجود");
+    const r = await prepareEligibility(c.env.DB, d, 10_000);
+    return c.json({ done: r.done, processed: r.processed, total: r.total });
+  });
   api.put("/draws/:id", async (c) => {
     const id = idParam(c);
     const d = id && (await loadDraw(c.env.DB, id));
@@ -5311,7 +5327,7 @@ export function createApp() {
     if (!d) return apiError(c, 404, "not_found", "السحب غير موجود");
     const snap = await drawSnapshots(c.env.DB, [d.id]);
     await deleteDraws(c.env.DB, [d.id]);
-    await recordUndo(c.env.DB, T(c), c.get("session").username, "draw.delete", `draw:${d.id}`, `حذف السحب «${d.name}»`, { draws: snap });
+    await recordUndo(c.env.DB, T(c), c.get("session").username, "draw.delete", `draw:${d.id}`, `حذف السحب «${d.name}»`, snap ? { draws: snap } : undefined);
     await audit(c.env.DB, T(c), c.get("session").username, "draw.deleted", String(d.id), { name: d.name, status: d.status });
     return c.json({ ok: true });
   });
@@ -5322,7 +5338,7 @@ export function createApp() {
     const ids = (await all<{ id: number }>(c.env.DB, `SELECT d.id FROM draws d WHERE d.tenant_id = ?${drawPlatformSql(c)}`, T(c))).map((r) => r.id);
     const snap = await drawSnapshots(c.env.DB, ids);
     await deleteDraws(c.env.DB, ids);
-    if (ids.length) await recordUndo(c.env.DB, T(c), c.get("session").username, "draw.clear", "draws:all", `مسح سجل السحوبات (${ids.length})`, { draws: snap });
+    if (ids.length) await recordUndo(c.env.DB, T(c), c.get("session").username, "draw.clear", "draws:all", `مسح سجل السحوبات (${ids.length})`, snap ? { draws: snap } : undefined);
     await audit(c.env.DB, T(c), c.get("session").username, "draw.cleared", undefined, { count: ids.length });
     return c.json({ ok: true, deleted: ids.length });
   });

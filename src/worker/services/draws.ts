@@ -2,15 +2,16 @@ import {
   DrawError,
   effectiveAllowRepeat,
   EXCLUDE_LABELS,
+  exclusionReason,
   identityKey,
-  pickWinners,
-  summarize,
+  secureRandomInt,
   type DrawEntry,
   type DrawSettings,
   type EligibilityContext,
 } from "../../shared/draw";
 import type { AccountRow, EngineContext } from "../engine/context";
 import { all, first, run } from "../lib/db";
+import { sha256Hex } from "../lib/crypto";
 import type { CommentItem } from "../meta/types";
 
 export interface DrawRow {
@@ -51,6 +52,8 @@ export interface DrawRow {
   created_at: number;
   updated_at: number;
   card_design_id?: number | null;
+  elig_sig?: string | null;
+  elig_cursor?: number | null;
 }
 
 export class DrawFailure extends Error {
@@ -157,10 +160,8 @@ export async function fetchBatch(ctx: EngineContext, drawId: number, opts: { res
   if (d.status !== "draft") throw new DrawFailure(409, "locked", "تم تنفيذ السحب — المشاركات مجمّدة ولا يمكن إعادة جلبها");
   const now = ctx.now();
   if (opts.restart) {
-    await ctx.db.batch([
-      ctx.db.prepare("DELETE FROM draw_entries WHERE draw_id = ?").bind(drawId),
-      ctx.db.prepare("UPDATE draws SET fetch_status = 'idle', fetch_state = NULL, fetch_error = NULL, fetched_count = 0, updated_at = ? WHERE id = ?").bind(now, drawId),
-    ]);
+    await deleteEntries(ctx.db, drawId);
+    await run(ctx.db, "UPDATE draws SET fetch_status = 'idle', fetch_state = NULL, fetch_error = NULL, fetched_count = 0, elig_sig = NULL, elig_cursor = 0, updated_at = ? WHERE id = ?", now, drawId);
     d.fetch_status = "idle";
     d.fetch_state = null;
   }
@@ -293,7 +294,7 @@ async function fetchStoryReplies(ctx: EngineContext, d: DrawRow): Promise<DrawRo
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Eligibility / preview
+// Eligibility, worked out in the database in batches (a post can have millions of comments: nothing loads them all)
 // ---------------------------------------------------------------------------------------------------------------
 
 export async function eligibilityContext(db: D1Database, d: DrawRow, excludeDrawId = true): Promise<EligibilityContext> {
@@ -322,6 +323,7 @@ export async function eligibilityContext(db: D1Database, d: DrawRow, excludeDraw
   };
 }
 
+/** Every entry of a draw, in memory. Only for small draws and checks — the draw itself never loads them all. */
 export async function loadEntries(db: D1Database, drawId: number): Promise<DrawEntry[]> {
   return all<DrawEntry>(
     db,
@@ -330,61 +332,258 @@ export async function loadEntries(db: D1Database, drawId: number): Promise<DrawE
   );
 }
 
-/**
- * Freezes who is eligible: every entry first, then the excluded ones by reason, their ids passed as one JSON list
- * per statement — a few statements whatever the size of the post (one per row took minutes on 20,000 comments).
- */
-function freezeStatements(db: D1Database, drawId: number, excluded: Array<{ entry: { id: number }; reason: string }>): D1PreparedStatement[] {
-  const stmts = [db.prepare("UPDATE draw_entries SET eligible = 1, exclude_reason = NULL WHERE draw_id = ?").bind(drawId)];
-  const byReason = new Map<string, number[]>();
-  for (const x of excluded) byReason.set(x.reason, [...(byReason.get(x.reason) ?? []), x.entry.id]);
-  for (const [reason, ids] of byReason) {
-    for (let i = 0; i < ids.length; i += 5000) {
-      stmts.push(
-        db
-          .prepare("UPDATE draw_entries SET eligible = 0, exclude_reason = ? WHERE draw_id = ? AND id IN (SELECT value FROM json_each(?))")
-          .bind(reason, drawId, JSON.stringify(ids.slice(i, i + 5000))),
-      );
-    }
-  }
-  return stmts;
+/** Entries worked out per database round trip (their ids, results and person keys travel as one JSON list). */
+const ELIG_CHUNK = 5000;
+const COLS = "id, comment_id, author_id, author_username, text, created_time, source";
+/** person_key of an entry without any identity (never eligible: «هوية الكاتب غير متاحة»). */
+const NO_KEY = "";
+
+export interface Preparation {
+  done: boolean;
+  processed: number;
+  total: number;
+  /** The settings the stored eligibility belongs to (draft draws). */
+  sig: string | null;
 }
 
-export async function preview(db: D1Database, d: DrawRow) {
-  const entries = await loadEntries(db, d.id);
-  if (d.status === "drawn") {
-    const frozen = await all<{ id: number; eligible: number; exclude_reason: string | null }>(db, "SELECT id, eligible, exclude_reason FROM draw_entries WHERE draw_id = ?", d.id);
-    const byId = new Map(frozen.map((f) => [f.id, f]));
-    const reasons: Record<string, number> = {};
-    for (const f of frozen) if (!f.eligible && f.exclude_reason) reasons[f.exclude_reason] = (reasons[f.exclude_reason] ?? 0) + 1;
-    return {
-      total: entries.length,
-      eligible_count: d.eligible_count ?? 0,
-      unique_people: d.unique_people ?? 0,
-      reasons,
-      max_winners: null,
-      identity_reliable: entries.every((e) => !!e.author_id),
-      entries: entries.map((e) => ({ ...e, eligible: !!byId.get(e.id)?.eligible, reason: byId.get(e.id)?.exclude_reason ?? null })),
-      frozen: true,
-    };
+async function eligibilitySig(db: D1Database, d: DrawRow): Promise<{ sig: string; ctx: EligibilityContext }> {
+  const ctx = await eligibilityContext(db, d);
+  const s = settingsOf(d);
+  // Only what decides whether one entry is eligible (the entry mode and repeat rule act at picking time).
+  const sig = await sha256Hex(
+    JSON.stringify([s.starts_at, s.ends_at, s.include_replies, s.keyword ?? null, s.exclude_own, s.excluded_accounts, ctx.own_ids, ctx.own_username, [...ctx.previous_winner_keys].sort()]),
+  );
+  return { sig, ctx };
+}
+
+/**
+ * Brings the stored eligibility of every entry up to date with the draw's settings, a batch at a time, and stops when
+ * `budgetMs` is used up (call again to continue — it resumes from where it stopped). A changed setting starts over.
+ * Frozen draws (from the first pick) keep their eligibility; only the person keys of older entries are filled in.
+ */
+export async function prepareEligibility(db: D1Database, d: DrawRow, budgetMs = 8000): Promise<Preparation> {
+  const start = Date.now();
+  const total = (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ?", d.id))?.n ?? 0;
+  if (d.status !== "draft") {
+    for (;;) {
+      const rows = await all<Pick<DrawEntry, "id" | "author_id" | "author_username">>(
+        db,
+        "SELECT id, author_id, author_username FROM draw_entries WHERE draw_id = ? AND person_key IS NULL LIMIT ?",
+        d.id,
+        ELIG_CHUNK,
+      );
+      if (!rows.length) return { done: true, processed: total, total, sig: null };
+      await run(
+        db,
+        // The ids come from this draw's own rows just read; matching on id alone keeps the primary key in use
+        // (adding draw_id here made SQLite scan the table: 36 s instead of 20 ms for 5,000 rows).
+        "UPDATE draw_entries SET person_key = j.value->>1 FROM json_each(?) AS j WHERE draw_entries.id = j.value->>0",
+        JSON.stringify(rows.map((r) => [r.id, identityKey(r) ?? NO_KEY])),
+      );
+      if (Date.now() - start > budgetMs) {
+        const left = (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ? AND person_key IS NULL", d.id))?.n ?? 0;
+        if (left) return { done: false, processed: total - left, total, sig: null };
+      }
+    }
   }
-  const s = summarize(entries, settingsOf(d), await eligibilityContext(db, d));
-  const reasonOf = new Map(s.excluded.map((x) => [x.entry.id, x.reason]));
+  const { sig, ctx } = await eligibilitySig(db, d);
+  let cursor = d.elig_sig === sig ? d.elig_cursor ?? 0 : 0;
+  if (d.elig_sig !== sig) await run(db, "UPDATE draws SET elig_sig = ?, elig_cursor = 0 WHERE id = ?", sig, d.id);
+  const s = settingsOf(d);
+  for (;;) {
+    const rows = await all<DrawEntry>(db, `SELECT ${COLS} FROM draw_entries WHERE draw_id = ? AND id > ? ORDER BY id LIMIT ?`, d.id, cursor, ELIG_CHUNK);
+    if (!rows.length) break;
+    const data = rows.map((e) => {
+      const r = exclusionReason(e, s, ctx);
+      return [e.id, r ? 0 : 1, r, identityKey(e) ?? NO_KEY];
+    });
+    cursor = rows[rows.length - 1].id;
+    await db.batch([
+      db
+        .prepare(
+          // ids from this draw's rows just read; matched on the primary key only (see above)
+          `UPDATE draw_entries SET eligible = j.value->>1, exclude_reason = j.value->>2, person_key = j.value->>3
+             FROM json_each(?) AS j WHERE draw_entries.id = j.value->>0`,
+        )
+        .bind(JSON.stringify(data)),
+      db.prepare("UPDATE draws SET elig_cursor = ? WHERE id = ? AND elig_sig = ?").bind(cursor, d.id, sig),
+    ]);
+    if (rows.length < ELIG_CHUNK) break;
+    if (Date.now() - start > budgetMs) {
+      const done = (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ? AND id <= ?", d.id, cursor))?.n ?? 0;
+      if (done < total) return { done: false, processed: done, total, sig };
+    }
+  }
+  return { done: true, processed: total, total, sig };
+}
+
+interface Counts {
+  total: number;
+  eligible: number;
+  people: number;
+  unknown: number;
+  reasons: Record<string, number>;
+}
+
+async function countsOf(db: D1Database, drawId: number): Promise<Counts> {
+  const c = await first<{ total: number; eligible: number | null; people: number; unknown: number | null }>(
+    db,
+    `SELECT COUNT(*) AS total, SUM(eligible = 1) AS eligible, COUNT(DISTINCT CASE WHEN eligible = 1 THEN person_key END) AS people,
+            SUM(eligible = 1 AND author_id IS NULL) AS unknown
+       FROM draw_entries WHERE draw_id = ?`,
+    drawId,
+  );
+  const rows = await all<{ r: string; n: number }>(
+    db,
+    "SELECT exclude_reason AS r, COUNT(*) AS n FROM draw_entries WHERE draw_id = ? AND eligible = 0 AND exclude_reason IS NOT NULL GROUP BY exclude_reason",
+    drawId,
+  );
+  return { total: c?.total ?? 0, eligible: c?.eligible ?? 0, people: c?.people ?? 0, unknown: c?.unknown ?? 0, reasons: Object.fromEntries(rows.map((x) => [x.r, x.n])) };
+}
+
+function maxWinners(d: DrawRow, c: Counts): number {
+  return effectiveAllowRepeat(settingsOf(d)) ? c.eligible : c.people;
+}
+
+/**
+ * The draw page's summary: counts only (the entries come page by page from `entriesPage`), plus up to 400 eligible
+ * names for the picking animation. While a big draw is still being worked out it answers `preparing` with progress.
+ */
+export async function preview(db: D1Database, d: DrawRow, budgetMs = 3000) {
+  const prep = await prepareEligibility(db, d, budgetMs);
+  if (!prep.done) {
+    return { preparing: true, processed: prep.processed, total: prep.total, eligible_count: 0, unique_people: 0, reasons: {}, max_winners: null, identity_reliable: true, frozen: d.status !== "draft", names: [] as string[] };
+  }
+  const c = await countsOf(db, d.id);
+  const frozen = d.status !== "draft";
+  const names = (
+    await all<{ u: string }>(
+      db,
+      "SELECT MIN(author_username) AS u FROM draw_entries WHERE draw_id = ? AND eligible = 1 AND author_username IS NOT NULL GROUP BY person_key LIMIT 400",
+      d.id,
+    )
+  ).map((r) => r.u);
   return {
-    total: s.total,
-    eligible_count: s.eligible.length,
-    unique_people: s.unique_people,
-    reasons: s.reasons,
-    max_winners: s.max_winners,
-    identity_reliable: s.identity_reliable,
-    entries: entries.map((e) => ({ ...e, eligible: !reasonOf.has(e.id), reason: reasonOf.get(e.id) ?? null })),
-    frozen: false,
+    preparing: false,
+    processed: c.total,
+    total: c.total,
+    eligible_count: frozen ? d.eligible_count ?? c.eligible : c.eligible,
+    unique_people: frozen ? d.unique_people ?? c.people : c.people,
+    reasons: c.reasons,
+    max_winners: frozen ? null : maxWinners(d, c),
+    identity_reliable: c.unknown === 0,
+    frozen,
+    names,
+  };
+}
+
+export const ENTRIES_PAGE = 50;
+
+/**
+ * One page of a draw's entries (oldest first), filtered and searched in the database. `after` is the cursor the
+ * previous page returned. The first page also says how many entries match in all.
+ */
+export async function entriesPage(db: D1Database, d: DrawRow, o: { filter?: string; q?: string; after?: string | null; limit?: number }) {
+  const limit = Math.min(Math.max(o.limit ?? ENTRIES_PAGE, 1), 200);
+  const where = ["draw_id = ?"];
+  const args: unknown[] = [d.id];
+  if (o.filter === "eligible") where.push("eligible = 1");
+  else if (o.filter === "excluded") where.push("eligible = 0");
+  const k = (o.q ?? "").trim().toLowerCase().replace(/^@/, "");
+  if (k) {
+    where.push("(instr(lower(COALESCE(author_username, '')), ?) > 0 OR instr(lower(COALESCE(text, '')), ?) > 0)");
+    args.push(k, k);
+  }
+  const base = where.join(" AND ");
+  let keyset = "";
+  const keyArgs: unknown[] = [];
+  const m = o.after?.match(/^(-?\d+):(\d+)$/);
+  if (m) {
+    keyset = " AND (COALESCE(created_time, 0), id) > (?, ?)";
+    keyArgs.push(Number(m[1]), Number(m[2]));
+  }
+  const rows = await all<DrawEntry & { eligible: number | null; exclude_reason: string | null }>(
+    db,
+    `SELECT ${COLS}, eligible, exclude_reason FROM draw_entries WHERE ${base}${keyset} ORDER BY COALESCE(created_time, 0), id LIMIT ?`,
+    ...args,
+    ...keyArgs,
+    limit + 1,
+  );
+  const more = rows.length > limit;
+  const items = rows.slice(0, limit);
+  const last = items[items.length - 1];
+  const count = m ? null : (await first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM draw_entries WHERE ${base}`, ...args))?.n ?? 0;
+  return {
+    items: items.map(({ eligible, exclude_reason, ...e }) => ({ ...e, eligible: eligible === 1, reason: eligible === 1 ? null : exclude_reason })),
+    next: more && last ? `${last.created_time ?? 0}:${last.id}` : null,
+    count,
   };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Running the draw (once) and replacing a winner
+// Picking in the database: count what can still win, draw a secure random position, read only that entry
 // ---------------------------------------------------------------------------------------------------------------
+
+/** Entries and people that can no longer win (current and replaced winners, per the repeat rules). */
+interface Blocked {
+  ids: number[];
+  keys: string[];
+}
+
+async function blockedOf(db: D1Database, d: DrawRow, extraKey?: string): Promise<Blocked> {
+  const history = await all<{ identity_key: string; entry_id: number; status: string }>(db, "SELECT identity_key, entry_id, status FROM draw_winners WHERE draw_id = ?", d.id);
+  const repeat = effectiveAllowRepeat(settingsOf(d));
+  const keys = new Set<string>(extraKey ? [extraKey] : []);
+  for (const h of history) if (h.status === "replaced" || !repeat) keys.add(h.identity_key);
+  return { ids: history.map((h) => h.entry_id), keys: [...keys] }; // no comment ever wins twice
+}
+
+/**
+ * One winner among the eligible entries that are not blocked. «One chance per person»: a person is drawn first (each
+ * equally likely), then one of their comments. «Each comment a chance»: a comment is drawn. `order` fixes the order the
+ * random position counts in ("id", or "time" = by comment time) so a given random value always means the same entry.
+ */
+async function pickOne(db: D1Database, d: DrawRow, b: Blocked, order: "id" | "time", rand32?: () => number): Promise<DrawEntry> {
+  const s = settingsOf(d);
+  const repeat = effectiveAllowRepeat(s);
+  const ord = order === "id" ? "id" : "created_time, id";
+  const perPerson = s.entry_mode === "per_person";
+  const w = `draw_id = ? AND eligible = 1 AND id NOT IN (SELECT value FROM json_each(?))${perPerson || !repeat ? " AND person_key NOT IN (SELECT value FROM json_each(?))" : ""}`;
+  const args: unknown[] = [d.id, JSON.stringify(b.ids), ...(perPerson || !repeat ? [JSON.stringify(b.keys)] : [])];
+  if (perPerson) {
+    const n = (await first<{ n: number }>(db, `SELECT COUNT(DISTINCT person_key) AS n FROM draw_entries WHERE ${w}`, ...args))?.n ?? 0;
+    if (!n) throw new DrawError("not_enough", 0);
+    const k = secureRandomInt(n, rand32);
+    // People in the order of their first eligible comment.
+    const person = await first<{ p: string }>(
+      db,
+      order === "id"
+        ? `SELECT person_key AS p FROM draw_entries WHERE ${w} GROUP BY person_key ORDER BY MIN(id) LIMIT 1 OFFSET ?`
+        : `SELECT person_key AS p FROM (SELECT person_key, ROW_NUMBER() OVER (ORDER BY created_time, id) AS rn FROM draw_entries WHERE ${w}) GROUP BY person_key ORDER BY MIN(rn) LIMIT 1 OFFSET ?`,
+      ...args,
+      k,
+    );
+    const m = (await first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM draw_entries WHERE ${w} AND person_key = ?`, ...args, person!.p))?.n ?? 0;
+    const j = secureRandomInt(m, rand32);
+    return (await first<DrawEntry>(db, `SELECT ${COLS} FROM draw_entries WHERE ${w} AND person_key = ? ORDER BY ${ord} LIMIT 1 OFFSET ?`, ...args, person!.p, j))!;
+  }
+  const n = (await first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM draw_entries WHERE ${w}`, ...args))?.n ?? 0;
+  if (!n) throw new DrawError("not_enough", 0);
+  const idx = secureRandomInt(n, rand32);
+  return (await first<DrawEntry>(db, `SELECT ${COLS} FROM draw_entries WHERE ${w} ORDER BY ${ord} LIMIT 1 OFFSET ?`, ...args, idx))!;
+}
+
+/** Makes sure the draw's eligibility is current before it is frozen; a very big draw may need another press. */
+async function readyToFreeze(db: D1Database, d: DrawRow): Promise<{ sig: string | null; counts: Counts }> {
+  const prep = await prepareEligibility(db, d, 20_000);
+  if (!prep.done) {
+    throw new DrawFailure(409, "preparing", `جارٍ تجهيز المشاركات (${prep.processed.toLocaleString("en")} من ${prep.total.toLocaleString("en")}) — اضغط مرة ثانية بعد لحظات`, {
+      processed: prep.processed,
+      total: prep.total,
+    });
+  }
+  return { sig: prep.sig, counts: await countsOf(db, d.id) };
+}
 
 export async function runDraw(db: D1Database, drawId: number, requestId: string, now = Date.now(), rand32?: () => number): Promise<{ replay: boolean }> {
   const d = await loadDraw(db, drawId);
@@ -398,32 +597,32 @@ export async function runDraw(db: D1Database, drawId: number, requestId: string,
   if (d.fetch_status !== "complete") {
     throw new DrawFailure(409, "incomplete_fetch", "جلب المشاركات لم يكتمل — أكمل الجلب أولًا حتى لا يُسحب من بيانات ناقصة");
   }
-  const entries = await loadEntries(db, d.id);
-  const settings = settingsOf(d);
-  const s = summarize(entries, settings, await eligibilityContext(db, d));
-  if (d.winners_count > s.max_winners) {
-    throw new DrawFailure(422, "not_enough", `عدد الفائزين المطلوب (${d.winners_count}) أكبر من الممكن وفق إعداداتك (${s.max_winners}). عدّل العدد أو الإعدادات.`, {
-      possible: s.max_winners,
-    });
+  const { sig, counts } = await readyToFreeze(db, d);
+  const max = maxWinners(d, counts);
+  if (d.winners_count > max) {
+    throw new DrawFailure(422, "not_enough", `عدد الفائزين المطلوب (${d.winners_count}) أكبر من الممكن وفق إعداداتك (${max}). عدّل العدد أو الإعدادات.`, { possible: max });
   }
-  // Only one request can move the draw from draft to drawing.
-  const lock = await run(db, "UPDATE draws SET status = 'drawing', draw_request_id = ?, updated_at = ? WHERE id = ? AND status = 'draft'", requestId, now, d.id);
+  // Only one request can move the draw from draft to drawing, and only with the eligibility just worked out.
+  const lock = await run(db, "UPDATE draws SET status = 'drawing', draw_request_id = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND elig_sig IS ?", requestId, now, d.id, sig);
   if (!(lock.meta?.changes ?? 0)) throw new DrawFailure(409, "in_progress", "السحب قيد التنفيذ أو نُفّذ للتو");
   try {
-    const winners = pickWinners(s.eligible, settings, d.winners_count, { rand32 });
-    // Freeze eligibility so the result and the audit trail never change afterwards.
-    const stmts: D1PreparedStatement[] = freezeStatements(db, d.id, s.excluded);
-    winners.forEach((w, i) =>
-      stmts.push(
-        db
-          .prepare("INSERT INTO draw_winners (draw_id, position, entry_id, identity_key, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)")
-          .bind(d.id, i + 1, w.id, identityKey(w)!, now),
-      ),
+    const s = settingsOf(d);
+    const repeat = effectiveAllowRepeat(s);
+    const b: Blocked = { ids: [], keys: [] };
+    const winners: DrawEntry[] = [];
+    for (let i = 0; i < d.winners_count; i++) {
+      const w = await pickOne(db, d, b, "time", rand32);
+      winners.push(w);
+      b.ids.push(w.id);
+      if (s.entry_mode === "per_person" || !repeat) b.keys.push(identityKey(w)!);
+    }
+    const stmts: D1PreparedStatement[] = winners.map((w, i) =>
+      db.prepare("INSERT INTO draw_winners (draw_id, position, entry_id, identity_key, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)").bind(d.id, i + 1, w.id, identityKey(w)!, now),
     );
     stmts.push(
       db
         .prepare("UPDATE draws SET status = 'drawn', drawn_at = ?, eligible_count = ?, unique_people = ?, updated_at = ? WHERE id = ? AND status = 'drawing'")
-        .bind(now, s.eligible.length, s.unique_people, now, d.id),
+        .bind(now, counts.eligible, counts.people, now, d.id),
     );
     for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
     return { replay: false };
@@ -445,12 +644,11 @@ export async function replaceWinner(db: D1Database, drawId: number, winnerId: nu
   if (!w) throw new DrawFailure(404, "not_found", "الفائز غير موجود");
   if (w.status !== "active") throw new DrawFailure(409, "already_replaced", "تم استبدال هذا الفائز مسبقًا");
 
-  const settings = settingsOf(d);
+  await readyToFreeze(db, d); // older draws: fills the person keys the picking reads
   const replacedKey = (await first<{ identity_key: string }>(db, "SELECT identity_key FROM draw_winners WHERE id = ?", winnerId))!.identity_key;
-  const pool = await remainingPool(db, d, replacedKey); // the replaced person is out of this draw
   let pick: DrawEntry;
   try {
-    [pick] = pickWinners(pool, settings, 1, { rand32 });
+    pick = await pickOne(db, d, await blockedOf(db, d, replacedKey), "id", rand32); // the replaced person is out of this draw
   } catch (err) {
     if (err instanceof DrawError) throw new DrawFailure(422, "no_substitute", "لا توجد مشاركة مؤهلة متبقية لاختيار بديل وفق قواعد السحب");
     throw err;
@@ -494,22 +692,26 @@ export async function pickNext(db: D1Database, drawId: number, requestId: string
     if (d.fetch_status !== "complete") {
       throw new DrawFailure(409, "incomplete_fetch", "جلب المشاركات لم يكتمل — أكمل الجلب أولًا حتى لا يُسحب من بيانات ناقصة");
     }
-    const entries = await loadEntries(db, d.id);
-    const s = summarize(entries, settingsOf(d), await eligibilityContext(db, d));
-    if (d.winners_count > s.max_winners) {
-      throw new DrawFailure(422, "not_enough", `عدد الفائزين المطلوب (${d.winners_count}) أكبر من الممكن وفق إعداداتك (${s.max_winners}). عدّل العدد أو الإعدادات.`, {
-        possible: s.max_winners,
-      });
+    const { sig, counts } = await readyToFreeze(db, d);
+    const max = maxWinners(d, counts);
+    if (d.winners_count > max) {
+      throw new DrawFailure(422, "not_enough", `عدد الفائزين المطلوب (${d.winners_count}) أكبر من الممكن وفق إعداداتك (${max}). عدّل العدد أو الإعدادات.`, { possible: max });
     }
-    // Freeze eligibility and lock the settings in one transaction (the status change is last and conditional).
-    const stmts = freezeStatements(db, d.id, s.excluded);
-    stmts.push(
-      db
-        .prepare("UPDATE draws SET status = 'drawing', eligible_count = ?, unique_people = ?, draw_request_id = ?, updated_at = ? WHERE id = ? AND status = 'draft'")
-        .bind(s.eligible.length, s.unique_people, requestId, now, d.id),
+    // The stored eligibility becomes final and the settings lock (only if nothing changed since it was worked out).
+    await run(
+      db,
+      "UPDATE draws SET status = 'drawing', eligible_count = ?, unique_people = ?, draw_request_id = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND elig_sig IS ?",
+      counts.eligible,
+      counts.people,
+      requestId,
+      now,
+      d.id,
+      sig,
     );
-    for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
     d = (await loadDraw(db, d.id))!;
+    if (d.status === "draft") throw new DrawFailure(409, "changed", "تغيّرت إعدادات السحب للتو — اضغط مرة ثانية");
+  } else {
+    await readyToFreeze(db, d); // older draws: fills the person keys the picking reads
   }
 
   const active = await all<{ position: number }>(db, "SELECT position FROM draw_winners WHERE draw_id = ? AND status = 'active'", d.id);
@@ -521,10 +723,9 @@ export async function pickNext(db: D1Database, drawId: number, requestId: string
     throw new DrawFailure(409, "already_drawn", "اكتمل اختيار جميع الفائزين");
   }
 
-  const pool = await remainingPool(db, d);
   let pick: DrawEntry;
   try {
-    [pick] = pickWinners(pool, settingsOf(d), 1, { rand32 });
+    pick = await pickOne(db, d, await blockedOf(db, d), "id", rand32);
   } catch (err) {
     if (err instanceof DrawError) throw new DrawFailure(422, "not_enough", "لا توجد مشاركات مؤهلة متبقية وفق قواعد السحب", { possible: 0 });
     throw err;
@@ -552,23 +753,12 @@ export async function pickNext(db: D1Database, drawId: number, requestId: string
   return { winner_id: ins!.id, position, replay: false, done };
 }
 
-/** Eligible entries still able to win, applying the repeat rules against current and replaced winners. */
-async function remainingPool(db: D1Database, d: DrawRow, extraBlockedKey?: string): Promise<DrawEntry[]> {
-  const eligible = await all<DrawEntry>(
-    db,
-    "SELECT id, comment_id, author_id, author_username, text, created_time, source FROM draw_entries WHERE draw_id = ? AND eligible = 1",
-    d.id,
-  );
-  const history = await all<{ identity_key: string; comment_id: string; status: string }>(
-    db,
-    "SELECT w.identity_key, e.comment_id, w.status FROM draw_winners w JOIN draw_entries e ON e.id = w.entry_id WHERE w.draw_id = ?",
-    d.id,
-  );
-  const repeat = effectiveAllowRepeat(settingsOf(d));
-  const blockedComments = new Set(history.map((h) => h.comment_id)); // no comment ever wins twice
-  const blockedKeys = new Set<string>(extraBlockedKey ? [extraBlockedKey] : []);
-  for (const h of history) if (h.status === "replaced" || !repeat) blockedKeys.add(h.identity_key);
-  return eligible.filter((e) => !blockedKeys.has(identityKey(e)!) && !blockedComments.has(e.comment_id));
+/** Deletes a draw's entries a slice at a time (one statement over millions of rows can run past the database limit). */
+export async function deleteEntries(db: D1Database, drawId: number): Promise<void> {
+  for (;;) {
+    const r = await run(db, "DELETE FROM draw_entries WHERE id IN (SELECT id FROM draw_entries WHERE draw_id = ? LIMIT 20000)", drawId);
+    if (!(r.meta?.changes ?? 0)) return;
+  }
 }
 
 export async function winnersOf(db: D1Database, drawId: number) {
@@ -593,8 +783,8 @@ export async function deleteDraws(db: D1Database, ids: number[]): Promise<void> 
     await db.batch([
       db.prepare(`DELETE FROM draw_cards WHERE winner_id IN (SELECT id FROM draw_winners WHERE draw_id IN (${q}))`).bind(...chunk),
       db.prepare(`DELETE FROM draw_winners WHERE draw_id IN (${q})`).bind(...chunk),
-      db.prepare(`DELETE FROM draw_entries WHERE draw_id IN (${q})`).bind(...chunk),
-      db.prepare(`DELETE FROM draws WHERE id IN (${q})`).bind(...chunk),
     ]);
+    for (const id of chunk) await deleteEntries(db, id); // after the winners that point at them
+    await run(db, `DELETE FROM draws WHERE id IN (${q})`, ...chunk);
   }
 }

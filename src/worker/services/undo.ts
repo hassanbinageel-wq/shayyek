@@ -25,8 +25,8 @@ export class UndoError extends Error {
 }
 
 export async function recordUndo(db: D1Database, tenantId: number, actor: string, kind: UndoKind, target: string, label: string, payload: unknown): Promise<void> {
-  let json: string | null = JSON.stringify(payload);
-  if (json.length > MAX_PAYLOAD) json = null;
+  let json: string | null = payload === undefined ? null : JSON.stringify(payload);
+  if (json && json.length > MAX_PAYLOAD) json = null;
   await db.batch([
     db.prepare("INSERT INTO undo_ops (tenant_id, at, actor, kind, target, label, payload) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(tenantId, Date.now(), actor, kind, target, label, json),
     db
@@ -106,8 +106,17 @@ export interface DrawSnapshot {
   winners: Record<string, unknown>[];
 }
 
-export async function drawSnapshots(db: D1Database, ids: number[]): Promise<DrawSnapshot[]> {
+/** Entries above which a draw is not copied for undo (its copy would pass the 2 MB row limit anyway). */
+const SNAPSHOT_MAX_ENTRIES = 8000;
+
+/** Copies of the draws for «تراجع», or null when they are too big to keep (the delete is then not revertible). */
+export async function drawSnapshots(db: D1Database, ids: number[]): Promise<DrawSnapshot[] | null> {
   const out: DrawSnapshot[] = [];
+  let entriesTotal = 0;
+  for (const id of ids) {
+    entriesTotal += (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM draw_entries WHERE draw_id = ?", id))?.n ?? 0;
+    if (entriesTotal > SNAPSHOT_MAX_ENTRIES) return null;
+  }
   for (const id of ids) {
     const draw = await first<Record<string, unknown>>(db, "SELECT * FROM draws WHERE id = ?", id);
     if (!draw) continue;

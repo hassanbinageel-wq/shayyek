@@ -185,6 +185,8 @@ describe("customers (tenants) are isolated", () => {
     ).bind(a.body.id, now, now).first<{ id: number }>();
     expect((await call("/api/draws", B)).body).toEqual([]);
     expect((await call(`/api/draws/${d!.id}`, B)).status).toBe(404);
+    expect((await call(`/api/draws/${d!.id}/entries`, B)).status).toBe(404);
+    expect((await call(`/api/draws/${d!.id}/prepare`, B, "POST", {})).status).toBe(404);
     expect((await call(`/api/draws/${d!.id}`, B, "DELETE")).status).toBe(404);
     expect((await call("/api/draws/clear", B, "POST", { confirm: "مسح" })).body.deleted).toBe(0);
     expect(await DB.prepare("SELECT 1 FROM draws WHERE id = ?").bind(d!.id).first()).toBeTruthy();

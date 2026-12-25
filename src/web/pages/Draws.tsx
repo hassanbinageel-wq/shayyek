@@ -674,15 +674,62 @@ export function DrawPage({ id }: { id: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d?.id, d?.updated_at]);
 
-  const entries: any[] = data?.preview?.entries ?? [];
-  const list = useMemo(() => {
-    const k = q.trim().toLowerCase().replace(/^@/, "");
-    return entries.filter(
-      (e) =>
-        (filter === "all" || (filter === "eligible" ? e.eligible : !e.eligible)) &&
-        (!k || (e.author_username ?? "").toLowerCase().includes(k) || (e.text ?? "").toLowerCase().includes(k)),
-    );
-  }, [entries, q, filter]);
+  // The entries come from the server a page at a time (a post can have millions of comments).
+  const [page, setPage] = useState<{ items: any[]; next: string | null; count: number; loading: boolean }>({ items: [], next: null, count: 0, loading: false });
+  const [qDebounced, setQDebounced] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQDebounced(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const listKey = useRef(0);
+  const pvSig = data?.preview ? `${data.preview.preparing ? "p" : "r"}:${data.preview.total}:${data.preview.eligible_count}:${data?.draw?.updated_at}:${data?.draw?.status}` : "";
+  const loadEntries = async (more = false) => {
+    const key = more ? listKey.current : ++listKey.current;
+    setPage((p) => ({ ...(more ? p : { items: [], next: null, count: 0 }), loading: true }));
+    try {
+      const qs = new URLSearchParams({ filter, q: qDebounced.trim() });
+      if (more && page.next) qs.set("after", page.next);
+      const r = await api<{ items: any[]; next: string | null; count: number | null }>(`/api/draws/${id}/entries?${qs}`);
+      if (key !== listKey.current) return; // a newer search started meanwhile
+      setPage((p) => ({ items: more ? [...p.items, ...r.items] : r.items, next: r.next, count: r.count ?? p.count, loading: false }));
+    } catch (e: any) {
+      if (key === listKey.current) setPage((p) => ({ ...p, loading: false }));
+      toast(e.message, "bad");
+    }
+  };
+  useEffect(() => {
+    if (!data?.preview || data.preview.preparing) return;
+    loadEntries(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, filter, qDebounced, pvSig]);
+  // Big draws: the server works out the eligibility a batch at a time; keep asking until it is done.
+  const [prep, setPrep] = useState<{ processed: number; total: number } | null>(null);
+  const preparing = !!data?.preview?.preparing;
+  useEffect(() => {
+    if (!preparing) return;
+    let stop = false;
+    (async () => {
+      setPrep({ processed: data.preview.processed, total: data.preview.total });
+      try {
+        for (let i = 0; i < 500 && !stop; i++) {
+          const r = await api<{ done: boolean; processed: number; total: number }>(`/api/draws/${id}/prepare`, { body: {} });
+          if (stop) return;
+          setPrep({ processed: r.processed, total: r.total });
+          if (r.done) break;
+        }
+      } catch (e: any) {
+        toast(e.message, "bad");
+      }
+      if (!stop) {
+        setPrep(null);
+        reload();
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preparing, id, data?.draw?.updated_at]);
 
   if (loading && !data) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
@@ -821,7 +868,7 @@ export function DrawPage({ id }: { id: number }) {
   return (
     <div className="space-y-4">
       {anim && (() => {
-        const names = Array.from(new Set(entries.filter((e) => e.eligible && e.author_username).map((e) => e.author_username as string)));
+        const names: string[] = pv.names ?? [];
         return (
           <DrawStage
             title={anim.title}
@@ -912,6 +959,17 @@ export function DrawPage({ id }: { id: number }) {
       </div>
 
       <Card title="3) المعاينة قبل السحب">
+        {pv.preparing ? (
+          <div className="space-y-2 py-2" role="status">
+            <p className="text-sm font-semibold">جارٍ تجهيز المشاركات حسب شروط السحب…</p>
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
+              <div className="grad h-full transition-all" style={{ width: `${Math.round((100 * (prep?.processed ?? pv.processed)) / Math.max(1, prep?.total ?? pv.total))}%` }} />
+            </div>
+            <p className="muted text-xs">
+              {(prep?.processed ?? pv.processed).toLocaleString("en")} من {(prep?.total ?? pv.total).toLocaleString("en")} — المنشورات الكبيرة تاخذ ثواني، خلّ الصفحة مفتوحة.
+            </p>
+          </div>
+        ) : (<>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total}</div><div className="muted flex items-center justify-center gap-1 text-xs">مشاركات مجلوبة<InfoDot text={`كل التعليقات والردود اللي جبناها من ${PLAT} مباشرة على المنشور (مع المكرر وتعليقات حسابك).`} /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold text-emerald-600">{pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مؤهلة<InfoDot text="التعليقات اللي تنطبق عليها شروط السحب وتدخل القرعة." /></div></div>
@@ -941,10 +999,16 @@ export function DrawPage({ id }: { id: number }) {
               {{ all: "الكل", eligible: "المؤهلة", excluded: "المستبعدة" }[k]}
             </button>
           ))}
-          <span className="muted text-xs">{list.length} نتيجة</span>
+          <span className="muted text-xs">{page.count.toLocaleString("en")} نتيجة</span>
         </div>
-        <div className="mt-2 max-h-96 divide-y divide-[var(--border)] overflow-y-auto">
-          {list.slice(0, 600).map((e) => (
+        <div
+          className="mt-2 max-h-96 divide-y divide-[var(--border)] overflow-y-auto"
+          onScroll={(ev) => {
+            const el = ev.currentTarget;
+            if (page.next && !page.loading && el.scrollTop + el.clientHeight > el.scrollHeight - 200) loadEntries(true);
+          }}
+        >
+          {page.items.map((e) => (
             <div key={e.id} className="flex items-start gap-2 py-2 text-sm">
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${e.eligible ? "bg-emerald-500" : "bg-slate-400"}`} />
               <div className="min-w-0 flex-1">
@@ -959,8 +1023,13 @@ export function DrawPage({ id }: { id: number }) {
               )}
             </div>
           ))}
-          {list.length > 600 && <p className="muted py-2 text-center text-xs">يُعرض أول 600 — استخدم البحث.</p>}
+          {page.loading && <p className="muted py-2 text-center text-xs">جارٍ التحميل…</p>}
+          {!page.loading && page.next && (
+            <button className="muted w-full py-2 text-center text-xs underline" onClick={() => loadEntries(true)}>عرض المزيد</button>
+          )}
+          {!page.loading && !page.items.length && <p className="muted py-4 text-center text-xs">لا توجد مشاركات مطابقة.</p>}
         </div>
+        </>)}
       </Card>
 
       <Card title="🎨 بطاقة التهنئة">

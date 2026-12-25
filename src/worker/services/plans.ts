@@ -265,6 +265,16 @@ export async function deleteTenantData(db: D1Database, tenantId: number): Promis
   const DRAWS = "(SELECT id FROM draws WHERE tenant_id = ?)";
   const PART = `(SELECT id FROM participants WHERE account_id IN ${ACC})`;
   const t = tenantId;
+  // Draw entries can be millions of rows: removed a slice at a time (after the winners that point at them) before
+  // the rest goes in one batch.
+  await db.batch([
+    db.prepare(`DELETE FROM draw_cards WHERE winner_id IN (SELECT id FROM draw_winners WHERE draw_id IN ${DRAWS})`).bind(t),
+    db.prepare(`DELETE FROM draw_winners WHERE draw_id IN ${DRAWS}`).bind(t),
+  ]);
+  for (;;) {
+    const r = await run(db, "DELETE FROM draw_entries WHERE id IN (SELECT e.id FROM draw_entries e JOIN draws d ON d.id = e.draw_id WHERE d.tenant_id = ? LIMIT 20000)", t);
+    if (!(r.meta?.changes ?? 0)) break;
+  }
   await db.batch([
     // Keep who used each code (name and username) before the customer's rows disappear.
     db

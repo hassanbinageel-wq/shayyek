@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { first, run } from "../lib/db";
 import { pageToken } from "./facebook";
-import { DrawFailure, loadDraw, type DrawRow } from "./draws";
+import { deleteEntries, DrawFailure, loadDraw, type DrawRow } from "./draws";
 
 type Fetch = typeof fetch;
 const graph = (env: Env) => `https://graph.facebook.com/${env.META_API_VERSION || "v26.0"}`;
@@ -54,10 +54,8 @@ export async function fetchFbBatch(env: Env, drawId: number, opts: { restart?: b
   if (!d) throw new DrawFailure(404, "not_found", "السحب غير موجود");
   if (d.status !== "draft") throw new DrawFailure(409, "locked", "تم تنفيذ السحب — المشاركات مجمّدة ولا يمكن إعادة جلبها");
   if (opts.restart) {
-    await db.batch([
-      db.prepare("DELETE FROM draw_entries WHERE draw_id = ?").bind(drawId),
-      db.prepare("UPDATE draws SET fetch_status = 'idle', fetch_state = NULL, fetch_error = NULL, fetched_count = 0, updated_at = ? WHERE id = ?").bind(now, drawId),
-    ]);
+    await deleteEntries(db, drawId);
+    await db.prepare("UPDATE draws SET fetch_status = 'idle', fetch_state = NULL, fetch_error = NULL, fetched_count = 0, elig_sig = NULL, elig_cursor = 0, updated_at = ? WHERE id = ?").bind(now, drawId).run();
     d.fetch_status = "idle";
     d.fetch_state = null;
   }
