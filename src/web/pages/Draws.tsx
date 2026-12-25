@@ -462,7 +462,7 @@ const SEND_LABEL: Record<string, [string, string]> = {
 let drawFb = false;
 const nm = (u: string | null | undefined, empty = "—") => (u ? (drawFb ? u : `@${u}`) : empty);
 
-function WinnerCard({ w, onReplace, onCard }: { w: any; onReplace?: () => void; onCard?: () => void }) {
+function WinnerCard({ w, onReplace, onCard, onReplay }: { w: any; onReplace?: () => void; onCard?: () => void; onReplay?: () => void }) {
   return (
     <div className="card count-pop flex items-start gap-3 p-4">
       <div
@@ -493,6 +493,7 @@ function WinnerCard({ w, onReplace, onCard }: { w: any; onReplace?: () => void; 
         {w.public_reply_status === "sent" && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] text-sky-800 dark:bg-sky-900/40 dark:text-sky-300">💬 تم الرد العام</span>}
         {(w.public_reply_status === "uncertain" || w.public_reply_status === "failed") && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">💬 الرد العام {w.public_reply_status === "failed" ? "فشل" : "غير مؤكد"}</span>}
         {onCard && <button className="btn btn-primary min-h-9 px-3 text-xs" onClick={onCard}><Icon name="image" size={15} />البطاقة</button>}
+        {onReplay && <button className="btn btn-ghost min-h-9 px-3 text-xs" title="نفس الفائز المحفوظ، بفيديو بمقاس الستوري — ما يختار فائز جديد" onClick={onReplay}>🎬 اعرض الاختيار</button>}
         {onReplace && <button className="btn btn-ghost min-h-9 px-3 text-xs" onClick={onReplace}><Icon name="refresh" size={15} />استبدال</button>}
       </div>
     </div>
@@ -637,7 +638,7 @@ export function DrawPage({ id }: { id: number }) {
   const [form, setForm] = useState<DrawForm | null>(null);
   const [fetching, setFetching] = useState(false);
   const [running, setRunning] = useState(false);
-  const [anim, setAnim] = useState<{ title: string; winner: any } | null>(null);
+  const [anim, setAnim] = useState<{ title: string; winner: any; replayOf?: number } | null>(null);
   const [recordVideo, setRecordVideo] = useState(() => {
     try {
       return localStorage.getItem("hsn_draw_record") !== "0";
@@ -837,7 +838,8 @@ export function DrawPage({ id }: { id: number }) {
             total={Math.max(names.length, 1)}
             winner={anim.winner}
             style={styleFor(anim.winner.position, d.id)}
-            record={recordVideo}
+            record={anim.replayOf ? true : recordVideo}
+            replayOf={anim.replayOf ?? null}
             onVideo={(blob, name) => setLastVideo({ blob, name })}
             onClose={animDone}
           />
@@ -1010,7 +1012,7 @@ export function DrawPage({ id }: { id: number }) {
           <div className="space-y-2">
             {Array.from({ length: d.winners_count }, (_, i) => i + 1).map((pos) => {
               const w = byPosition.get(pos);
-              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={drawFb ? undefined : () => setCardFor(w)} />;
+              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={drawFb ? undefined : () => setCardFor(w)} onReplay={() => setAnim({ title: `الفائز ${ordinal(w.position)}`, winner: w, replayOf: w.created_at })} />;
               if (pos === nextPosition)
                 return (
                   <button key={pos} className="btn btn-primary w-full py-4 text-lg" disabled={running || !firstPickOk} onClick={() => pickNextWinner(pos)}>

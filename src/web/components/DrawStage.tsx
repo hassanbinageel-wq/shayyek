@@ -112,6 +112,7 @@ export function DrawStage({
   winner,
   style,
   record,
+  replayOf = null,
   onClose,
   onVideo,
 }: {
@@ -123,6 +124,8 @@ export function DrawStage({
   winner: StageWinner;
   style: ReelStyle;
   record: boolean;
+  /** Showing again a winner picked before (the time it was picked): the video says so, so it is never taken for a new draw. */
+  replayOf?: number | null;
   onClose: () => void;
   onVideo?: (blob: Blob, filename: string) => void;
 }) {
@@ -154,7 +157,9 @@ export function DrawStage({
     const fw = new Fireworks(W, H, 1.6);
     fw.onBurst = (p) => sfx.boom(p);
     const bokeh = Array.from({ length: 36 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 6 + Math.random() * 26, s: 4 + Math.random() * 10, h: [270, 300, 45, 200][Math.floor(Math.random() * 4)] }));
-    const date = new Date().toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const date = replayOf
+      ? `إعادة عرض لاختيار تم في ${new Date(replayOf).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long", year: "numeric" })}`
+      : new Date().toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const shows = [0, 0.25, 0.7, 1.1, 1.5, 1.9, 2.4, 2.8, 3.3, 3.8, 4.4];
 
     // ---------- recording ----------
@@ -419,6 +424,7 @@ export function DrawStage({
       ctx.direction = "rtl";
       ctx.fillStyle = "rgba(255,255,255,0.55)";
       ctx.font = `400 34px ${FONT}`;
+      fitText(ctx, date, 400, 34, W - 120, 22);
       ctx.fillText(date, W / 2, L.dateY);
       if (account) {
         ctx.fillStyle = "rgba(255,255,255,0.8)";
