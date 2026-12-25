@@ -78,6 +78,24 @@ describe("owner diagnosis of a customer", () => {
     expect((await call(`/api/owner/tenants/1/diagnose`, OWNER)).status).toBe(404);
   });
 
+  it("shows the customer's latest draws: how far the fetch got and whether they drew", async () => {
+    const a = await register("shop_d");
+    const now = Date.now();
+    const cid = (await DB.prepare("INSERT INTO campaigns (tenant_id, name, type, status, created_at, updated_at) VALUES (?, 'ريل', 'comment', 'active', ?, ?) RETURNING id").bind(a.tid, now, now).first<any>()).id;
+    const draw = (name: string, status: string, fetch: string, n: number, extra = "") =>
+      DB.prepare(`INSERT INTO draws (tenant_id, campaign_id, name, source_type, media_id, media_comments_count, winners_count, status, fetch_status, fetched_count, fetch_updated_at, drawn_at, created_at, updated_at) VALUES (?, ?, ?, 'media', 'm1', 20687, 1, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+        .bind(a.tid, cid, name, status, fetch, n, now, status === "drawn" ? now : null, now, now).first<any>();
+    await draw("ايفون", "draft", "partial", 20546);
+    await draw("سامسونج", "drawn", "complete", 20600);
+    const r = await call(`/api/owner/tenants/${a.tid}/diagnose`, OWNER);
+    const t = r.body.checks.filter((c: any) => c.area === "القرعة").map((c: any) => c.title).join("\n");
+    expect(t).toContain("«ايفون»");
+    expect(t).toContain("الجلب ناقص");
+    expect(t).toContain("جُلب 20,546 من 20,687");
+    expect(t).toContain("«سامسونج»");
+    expect(t).toContain("تم السحب");
+  });
+
   it("cleans long opaque strings from errors", () => {
     expect(cleanError("bad " + "a".repeat(40) + " end")).toBe("bad […] end");
     expect(cleanError(null)).toBeNull();

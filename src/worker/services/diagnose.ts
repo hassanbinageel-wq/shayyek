@@ -158,6 +158,26 @@ export async function diagnoseTenant(db: D1Database, tenantId: number, appVersio
     if (store.last_error) add("المتجر", "info", `آخر خطأ: ${cleanError(store.last_error)}`);
   }
 
+  // ---- draws («القرعة»): the latest ones, with how far their fetch got and whether they were drawn (counts only)
+  const draws = await all<{ id: number; name: string; status: string; fetch_status: string; fetched_count: number; media_comments_count: number | null; fetch_error: string | null; fetch_updated_at: number | null; drawn_at: number | null; winners: number }>(
+    db,
+    `SELECT d.id, d.name, d.status, d.fetch_status, d.fetched_count, d.media_comments_count, d.fetch_error, d.fetch_updated_at, d.drawn_at,
+            (SELECT COUNT(*) FROM draw_winners w WHERE w.draw_id = d.id AND w.status = 'active') AS winners
+       FROM draws d WHERE d.tenant_id = ? AND d.updated_at >= ? ORDER BY d.updated_at DESC LIMIT 3`,
+    tenantId,
+    now - 30 * DAY,
+  );
+  const when = (x: number | null) => (x ? new Date(x).toLocaleString("ar-SA-u-ca-gregory-nu-latn", { timeZone: "Asia/Riyadh", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
+  for (const d of draws) {
+    const nm = `«${d.name}» (#${d.id})`;
+    const got = `جُلب ${d.fetched_count.toLocaleString("en-US")}${d.media_comments_count != null ? ` من ${d.media_comments_count.toLocaleString("en-US")}` : ""}`;
+    if (d.status === "drawn") add("القرعة", "ok", `${nm}: تم السحب ${when(d.drawn_at)} — ${d.winners} فائز · ${got}`);
+    else if (d.fetch_status === "error") add("القرعة", "bad", `${nm}: خطأ في الجلب — ${cleanError(d.fetch_error) ?? ""} · ${got}`, "يضغط «متابعة الجلب»، ولو تكرر يعيد ربط إنستقرام.");
+    else if (d.fetch_status === "complete") add("القرعة", "info", `${nm}: الجلب مكتمل ولسه ما سحب · ${got}`);
+    else if (d.fetch_status === "partial") add("القرعة", d.fetch_error ? "warn" : "info", `${nm}: الجلب ناقص (آخر تحديث ${when(d.fetch_updated_at)})${d.fetch_error ? ` — ${cleanError(d.fetch_error)}` : ""} · ${got}`, "يفتح القرعة ويضغط «متابعة الجلب».");
+    else add("القرعة", "info", `${nm}: لسه ما بدأ الجلب`);
+  }
+
   // ---- logins
   const sessions = await all<{ kind: string; device_label: string | null; last_seen_at: number }>(
     db,
