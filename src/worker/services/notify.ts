@@ -150,6 +150,7 @@ const IN_APP: Partial<Record<NotifyKind, string>> = {
   support_reply: "/support",
   referral: "/subscription",
   system: "/owner?tab=health",
+  security: "/settings?tab=security",
 };
 
 /** Saves an important notification for the in-app bell (first line = title, the rest = body). */
@@ -205,6 +206,7 @@ export async function notify(env: Env, tenantId: number, kind: NotifyKind, text:
       support: true,
       support_reply: true,
       referral: true,
+      security: true,
       system: true,
     };
     if (!on[kind]) return;

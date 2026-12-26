@@ -9,7 +9,7 @@ import { isNative, openAppDownload } from "../platform";
 import { consumeOpenedNotice } from "../lib/push";
 
 /** Important notifications (stock, disconnected account, failures, subscription, story suggestions) behind the bell. */
-const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧" };
+const KIND_ICON: Record<string, string> = { stock: "📦", story: "📣", reauth: "🔌", failures: "⚠️", spike: "🔥", expiry: "⏳", usage: "📊", domain: "🌐", plan: "📨", service: "🛠️", message: "✉️", support: "🎧", support_reply: "🎧", security: "🔐" };
 
 /**
  * The service owner's bell is split into sections. A notification's section comes from its kind, and for the
@@ -28,6 +28,7 @@ type Section = (typeof OWNER_SECTIONS)[number][0];
 export function ownerSection(n: { kind: string; title: string }): Exclude<Section, "all"> {
   const t = n.title.trim();
   if (n.kind === "support" || n.kind === "support_reply") return "support";
+  if (n.kind === "security") return "mine"; // a new login to the owner's own account
   if (/^(💳|⚠️ دفعة|⚠️ ترقية)/u.test(t)) return "payments";
   if (/^(🎟️|🤖)/u.test(t)) return "codes";
   if (/^(📭|🔐|🔒|⏳|⛔)/u.test(t)) return "customers";
@@ -36,7 +37,7 @@ export function ownerSection(n: { kind: string; title: string }): Exclude<Sectio
 }
 
 /** Kinds that ring: a message from the owner, a service notice, support messages. */
-const RING = new Set(["message", "service", "support", "support_reply"]);
+const RING = new Set(["message", "service", "support", "support_reply", "security"]);
 const SEEN_KEY = "hsn_last_ring";
 
 /** A short two-note chime, synthesized (no audio file). Browsers may stay silent until the page was tapped once. */

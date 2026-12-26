@@ -22,7 +22,7 @@ export interface EngineContext {
   smartReply?: (tenantId: number, input: { comment: string; username?: string | null; examples: string[]; dmSent: boolean; platform: "instagram" | "facebook" }) => Promise<string | null>;
 }
 
-export type NotifyKind = "new_follower" | "delivery" | "reauth" | "failures" | "spike" | "usage" | "report" | "test" | "expiry" | "domain" | "stock" | "story" | "plan" | "service" | "message" | "support" | "support_reply" | "referral" | "system";
+export type NotifyKind = "new_follower" | "delivery" | "reauth" | "failures" | "spike" | "usage" | "report" | "test" | "expiry" | "domain" | "stock" | "story" | "plan" | "service" | "message" | "support" | "support_reply" | "referral" | "system" | "security";
 
 export interface AccountRow {
   id: number;

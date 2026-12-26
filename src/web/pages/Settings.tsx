@@ -10,7 +10,7 @@ import { Link } from "../App";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { PushCard } from "../components/PushCard";
 import { Icon } from "../components/Icon";
-import { Alert, Card, Field, InfoDot, PageHeader, Spinner, Toggle, setTz, toast, useAsync } from "../components/ui";
+import { Alert, Card, Field, InfoDot, PageHeader, Spinner, Toggle, fmtTime, setTz, toast, useAsync } from "../components/ui";
 import { bioUser, disableBio } from "../lib/biometric";
 import { RecoveredList } from "../components/UsageCard";
 
@@ -213,6 +213,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
                 <button className="btn btn-ghost" onClick={onLogout}><Icon name="logout" size={17} />تسجيل الخروج</button>
               </div>
               {isNative && <BiometricRow />}
+              <KnownDevices />
               <div className="muted mt-4 border-t border-[var(--border)] pt-4 text-sm">
                 الإصدار: واجهة <b>{APP_VERSION}</b> ({isNative ? "Android" : "ويب/PWA"}) · خادم <b>{data.app_version}</b>
                 {!PLAY_BUILD && <Link to="/download" className="mr-2 font-semibold text-violet-600 underline dark:text-violet-300">تنزيل أحدث APK</Link>}
@@ -347,5 +348,27 @@ function AiRepliesCard() {
         <p className="muted text-xs">يرسل لـ Anthropic نص التعليق ووصف نشاطك فقط، عشان يكتب الرد.</p>
       </div>
     </Card>
+  );
+}
+
+const COUNTRY_AR: Record<string, string> = { SA: "السعودية", YE: "اليمن", AE: "الإمارات", KW: "الكويت", QA: "قطر", BH: "البحرين", OM: "عُمان", EG: "مصر", JO: "الأردن", IQ: "العراق", TR: "تركيا", US: "أمريكا", GB: "بريطانيا" };
+
+/** The devices this login has used; a login from a new one sends «دخول جديد» to the bell (and the confirmed email). */
+function KnownDevices() {
+  const { data } = useAsync(() => api<Array<{ label: string; country: string | null; first_seen_at: number; last_seen_at: number }>>("/api/auth/devices").catch(() => []), []);
+  if (!data?.length) return null;
+  return (
+    <div className="mt-4 border-t border-[var(--border)] pt-4">
+      <div className="mb-2 text-sm font-bold">الأجهزة اللي دخلت منها</div>
+      <ul className="space-y-1.5 text-sm">
+        {data.map((d, i) => (
+          <li key={i} className="flex flex-wrap items-center justify-between gap-2">
+            <span>{d.label}{d.country ? <span className="muted"> · {COUNTRY_AR[d.country] ?? d.country}</span> : null}</span>
+            <span className="muted text-xs">آخر دخول {fmtTime(d.last_seen_at)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted mt-2 text-xs">🔐 أي دخول من جهاز جديد يوصلك عنه إشعار (وإيميل لو إيميلك مؤكَّد). إذا شفت جهاز ما تعرفه: غيّر كلمة المرور واضغط «إنهاء الجلسات الأخرى».</p>
+    </div>
   );
 }

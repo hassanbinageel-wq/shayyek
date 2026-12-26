@@ -108,6 +108,7 @@ import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp }
 import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
+import { knownDevices, noteLogin } from "./services/logins";
 import { parseFaqText } from "../shared/support";
 import { emptyMenu, extrasProblem, findNode, keywordsProblem, menuParts, menuProblem, parseMenuRoot, type DmMenu, type MenuNode } from "../shared/menu";
 import { syncMenuProfile } from "./services/menuProfile";
@@ -1000,6 +1001,8 @@ export function createApp() {
     const ownerTenant = !!(await first<{ is_owner: number }>(c.env.DB, "SELECT is_owner FROM tenants WHERE id = ?", user.tenant_id))?.is_owner;
     const s = await createSession(c.env.DB, user.id, kind, p.data.device_label, ownerTenant);
     await audit(c.env.DB, user.tenant_id, user.username, "auth.login", kind);
+    // «دخول من جهاز جديد»: remembers the device and tells the account when it is a new one.
+    await noteLogin(c.env, user as any, kind, c.req.header("User-Agent"), ((c.req.raw as any).cf?.country as string | undefined) ?? null, now);
     if (kind === "web") {
       setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, secure: true, sameSite: "Strict", path: "/", maxAge: WEB_COOKIE_MAX_AGE });
       return c.json({ ok: true, username: user.username, csrf_token: s.csrf });
@@ -1283,6 +1286,8 @@ export function createApp() {
     return c.json({ ok: true });
   });
 
+  // The devices this login has used (browser or app + system, and the country of the first login from each).
+  api.get("/auth/devices", async (c) => c.json(await knownDevices(c.env.DB, c.get("session").user_id)));
   api.get("/auth/sessions", async (c) =>
     c.json(await all(c.env.DB, "SELECT substr(id,1,12) AS id, kind, device_label, created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", c.get("session").user_id, Date.now())),
   );
