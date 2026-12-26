@@ -181,21 +181,29 @@ export function SubscriptionPage() {
       ) : daysLeft !== null && daysLeft <= 3 ? (
         <Alert tone="warn">اشتراكك ينتهي خلال {daysLeft} {daysLeft === 1 ? "يوم" : "أيام"}{PLAY_BUILD ? "." : " — جدّده حتى لا تتوقف الردود. الأيام المتبقية تُضاف للتجديد."}</Alert>
       ) : null}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="باقتك" action={data.active ? <span className="chip bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />فعّال</span> : <span className="chip bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">غير فعّال</span>}>
-          <div className="font-display text-2xl font-extrabold">{data.plan?.name ?? "—"}</div>
-          <p className="muted mt-1 text-sm">{data.expires_at ? `صالح حتى ${fmtTime(data.expires_at)}${daysLeft !== null && daysLeft > 0 ? ` (${daysLeft} يوم)` : ""}` : "لم يُفعَّل بعد"}</p>
-          {data.active && (
-            <div className="mt-4 space-y-3">
+      {/* Two slim strips (the plan, the invitation): a tap opens the details. */}
+      <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
+        <Strip
+          icon="⭐"
+          title={data.plan?.name ?? "—"}
+          sub={data.expires_at ? `صالح حتى ${fmtTime(data.expires_at)}${daysLeft !== null && daysLeft > 0 ? ` (${daysLeft} يوم)` : ""}` : "لم يُفعَّل بعد"}
+          badge={data.active ? <span className="chip shrink-0 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />فعّال</span> : <span className="chip shrink-0 bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">غير فعّال</span>}
+          label="تفاصيل باقتك"
+        >
+          {data.active ? (
+            <div className="space-y-3">
               <MessagesMeter label={<span className="inline-flex items-center gap-1">الرسائل <InfoDot text="كل رسالة يرسلها النظام تلقائيًا وتقبلها إنستقرام تنحسب وحدة: الرد العلني على التعليق، والرد الخاص على التعليق، والرسائل في الخاص (مثل رسالة الرابط والمتابعة). ما تنحسب: تجارب المحاكاة، والردود اللي ترسلها بيدك من صندوق الرسائل. العدّاد يتجدد كل 30 يوم من تاريخ تفعيل اشتراكك وما دام الاشتراك فعّال — وإذا انتهى الاشتراك يتجدد مع التجديد." /></span>} used={data.usage.messages} max={data.limits.monthly_messages} extra={data.extra_messages ?? 0} />
               <p className="muted -mt-1 text-xs">{data.usage.resets_at ? `يتجدد عدّاد الرسائل والسحوبات في ${fmtDate(data.usage.resets_at)}` : "يتجدد عدّاد الرسائل والسحوبات مع تجديد اشتراكك"}</p>
               <Meter label="الأتمتة النشطة" used={data.usage.active_campaigns} max={data.limits.active_campaigns} />
               {data.limits.draws_per_month !== 0 && <Meter label="سحوبات الدورة الحالية" used={data.usage.draws_this_month} max={data.limits.draws_per_month} />}
             </div>
+          ) : (
+            <p className="muted text-sm">ما فيه اشتراك فعّال الحين — اختر باقة من تحت.</p>
           )}
-        </Card>
-        {canUpgrade && !PLAY_BUILD ? <div id="upgrade" className="scroll-mt-20"><UpgradeCard data={data} onPay={goPay} /></div> : <ReferralCard />}
+        </Strip>
+        <ReferralCard />
       </div>
+      {canUpgrade && !PLAY_BUILD && <div id="upgrade" className="scroll-mt-20"><UpgradeCard data={data} onPay={goPay} /></div>}
       {PLAY_BUILD ? (
         // Google Play build: no purchases in the app — only the free plan can be started here.
         hasFree && !data.active && !isStaff() ? (
@@ -209,8 +217,6 @@ export function SubscriptionPage() {
           </>
         ) : null
       ) : <>
-      {data.active && !isStaff() && <TopupCard />}
-      {canUpgrade && <ReferralCard />}
       <h2 id="plans" className="font-display scroll-mt-20 pt-2 text-lg font-extrabold">الباقات وطرق الدفع</h2>
       {freeNeedsEmail && (
         <div id="free-email" className="scroll-mt-20">
@@ -218,6 +224,8 @@ export function SubscriptionPage() {
         </div>
       )}
       <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} />
+      {/* Extra messages under the plans. */}
+      {data.active && !isStaff() && <TopupCard />}
       </>}
     </div>
   );
@@ -262,14 +270,33 @@ function ReferralCard() {
     }
   };
   return (
-    <Card title={data.messages_per_referral && !d ? "🎁 ادعُ صديق واكسب رسائل مجانية" : "🎁 ادعُ صديق واكسب أيام مجانية"}>
+    <Strip icon="🎁" title={data.messages_per_referral && !d ? "ادعُ صديق واكسب رسائل مجانية" : "ادعُ صديق واكسب أيام مجانية"} sub={`${gift} لك وله`} label="تفاصيل الدعوة">
       <p className="muted text-sm">إذا اشترك أحد من رابطك، تاخذ أنت <b>{gift}</b> إضافية على اشتراكك، وهو بعد ياخذ {gift} هدية.</p>
       <div className="mt-3 flex gap-2">
         <input className="input text-xs" dir="ltr" readOnly value={link} onFocus={(e) => e.target.select()} aria-label="رابط الدعوة" />
         <button className="btn btn-primary shrink-0" onClick={share}><Icon name="send" size={16} />مشاركة</button>
       </div>
       <p className="muted mt-2 text-xs">سجّل من رابطك: <b>{data.referred}</b> · اشترك: <b>{data.rewarded}</b> · كسبت: <b>{data.days_won}</b> يوم{data.messages_won ? <> و<b>{Number(data.messages_won).toLocaleString("en-US")}</b> رسالة</> : null}</p>
-    </Card>
+    </Strip>
+  );
+}
+
+/** A slim strip (icon, title, a short line, a badge); a tap opens what is under it. */
+function Strip({ icon, title, sub, badge, label, children }: { icon: string; title: React.ReactNode; sub?: React.ReactNode; badge?: React.ReactNode; label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="card overflow-hidden p-0">
+      <button type="button" className="flex w-full items-center gap-3 p-3 text-start sm:p-3.5" aria-expanded={open} aria-label={label} onClick={() => setOpen((v) => !v)}>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-lg" aria-hidden>{icon}</span>
+        <span className="min-w-0 flex-1">
+          <b className="font-display block truncate text-base font-extrabold">{title}</b>
+          {sub && <span className="muted block truncate text-xs">{sub}</span>}
+        </span>
+        {badge}
+        <Icon name="chev" size={18} className={`shrink-0 text-violet-600 transition dark:text-violet-300 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="border-t border-[var(--border)] p-4">{children}</div>}
+    </section>
   );
 }
 
