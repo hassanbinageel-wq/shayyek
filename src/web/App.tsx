@@ -455,7 +455,11 @@ export function App() {
             .filter((g) => g.items.length > 0)
             .map((g) => (
             <div key={g.title}>
-              <div className="muted px-2.5 pb-1.5 pt-3 text-[11px] font-semibold">{g.title}</div>
+              {/* Group title: bold, with a thin line after it, so the sections stand apart. */}
+              <div className="flex items-center gap-2 px-2.5 pb-1.5 pt-4">
+                <b className="font-display shrink-0 text-[13px] font-black text-[var(--text)]">{g.title}</b>
+                <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />
+              </div>
               {g.items.map((n) => (
                 <NavLink key={n.to} to={n.to} className={`nav-link mb-0.5 ${isActive(n.to) ? "on" : ""}`}>
                   <Icon name={n.icon} size={19} />
