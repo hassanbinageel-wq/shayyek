@@ -39,7 +39,7 @@ export function Features({ limits, order, hideMissing = false, hidden = [] }: { 
     if (k === "active_campaigns") return row(k, true, `الأتمتة النشطة: ${n(limits.active_campaigns)}`, LIMIT_HINTS.active_campaigns);
     if (k === "monthly_messages") return row(k, true, `الرسائل شهريًا: ${n(limits.monthly_messages)}`, LIMIT_HINTS.monthly_messages);
     if (k === "draws_per_month") return row(k, limits.draws_per_month !== 0, `السحوبات: ${limits.draws_per_month === null ? "غير محدودة" : `${limits.draws_per_month} شهريًا`}`, LIMIT_HINTS.draws_per_month);
-    if (k === "staff") return row(k, (limits.staff ?? 0) !== 0, `الموظفين: ${limits.staff === null ? "حتى 10" : limits.staff ? `${limits.staff} ${limits.staff === 1 ? "موظف" : "موظفين"}` : "بدون"}`, LIMIT_HINTS.staff);
+    if (k === "staff") return row(k, (limits.staff ?? 0) !== 0, `المستخدمين: ${limits.staff === null ? "حتى 10" : limits.staff ? `${limits.staff} ${limits.staff === 1 ? "مستخدم" : "مستخدمين"}` : "بدون"}`, LIMIT_HINTS.staff);
     return row(k, !!(limits as any)[k], FEATURE_LABELS[k], FEATURE_HINTS[k]);
   };
   const keys = orderFeatures(order).filter((k) => !hidden.includes(k));

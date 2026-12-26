@@ -33,15 +33,15 @@ export function StaffPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="الموظفين"
-        subtitle="أضف موظف يدخل بحسابه الخاص، وحدد له الأقسام اللي يشتغل عليها بس — ما يشوف الإعدادات ولا الربط ولا الاشتراك."
-        actions={<button className="btn btn-primary" disabled={data.staff.length >= data.max} onClick={() => setEditing("new")}><Icon name="plus" size={17} />موظف جديد</button>}
+        title="المستخدمين"
+        subtitle="أضف مستخدم يدخل بحسابه الخاص، وحدد له الأقسام اللي يشتغل عليها بس — ما يشوف الإعدادات ولا الربط ولا الاشتراك."
+        actions={<button className="btn btn-primary" disabled={data.staff.length >= data.max} onClick={() => setEditing("new")}><Icon name="plus" size={17} />مستخدم جديد</button>}
       />
       {data.max === 0 && (
-        <Alert tone="info">إضافة الموظفين متاحة في الباقات الأعلى — <a href="#/subscription" className="font-bold underline">شوف الباقات من «اشتراكي»</a>.</Alert>
+        <Alert tone="info">إضافة المستخدمين متاحة في الباقات الأعلى — <a href="#/subscription" className="font-bold underline">شوف الباقات من «اشتراكي»</a>.</Alert>
       )}
       {!data.staff.length ? (
-        <Empty title="ما فيه موظفين بعد">مثلًا: موظف يرد على الرسائل بس، أو مسوّق يجهّز الأتمتة والجدولة.</Empty>
+        <Empty title="ما فيه مستخدمين بعد">مثلًا: مستخدم يرد على الرسائل بس، أو مسوّق يجهّز الأتمتة والجدولة.</Empty>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {data.staff.map((s) => (
@@ -71,7 +71,7 @@ export function StaffPage() {
           ))}
         </div>
       )}
-      <p className="muted text-xs">{data.max ? `باقتك تسمح بـ ${data.max} ${data.max === 1 ? "موظف" : "موظفين"} (عندك ${data.staff.length}).` : ""} كل اللي يسويه الموظف يتسجل باسمه في «السجل».</p>
+      <p className="muted text-xs">{data.max ? `باقتك تسمح بـ ${data.max} ${data.max === 1 ? "مستخدم" : "مستخدمين"} (عندك ${data.staff.length}).` : ""} كل اللي يسويه المستخدم يتسجل باسمه في «السجل».</p>
       {editing && <StaffModal row={editing === "new" ? null : editing} available={data.available} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />}
     </div>
   );
@@ -95,7 +95,7 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
       } else {
         const password = genPassword();
         await api("/api/staff", { body: { username, display_name: name, password, perms, platforms } });
-        await showCopy({ title: "تم إضافة الموظف ✅", message: `أرسل له بيانات الدخول. كلمة المرور ما راح تظهر مرة ثانية، ويقدر يغيّرها بعدين من «نسيت كلمة المرور» بعد ما يضيف إيميله.`, text: `اسم الدخول: ${username}\nكلمة المرور: ${password}\nالرابط: ${location.origin}` });
+        await showCopy({ title: "تم إضافة المستخدم ✅", message: `أرسل له بيانات الدخول. كلمة المرور ما راح تظهر مرة ثانية، ويقدر يغيّرها بعدين من «نسيت كلمة المرور» بعد ما يضيف إيميله.`, text: `اسم الدخول: ${username}\nكلمة المرور: ${password}\nالرابط: ${location.origin}` });
         onDone();
       }
     } catch (e: any) {
@@ -122,9 +122,9 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
     </label>
   );
   return (
-    <Modal open onClose={onClose} title={row ? `تعديل «${row.display_name ?? row.username}»` : "موظف جديد"} center>
+    <Modal open onClose={onClose} title={row ? `تعديل «${row.display_name ?? row.username}»` : "مستخدم جديد"} center>
       <div className="max-h-[70vh] space-y-3 overflow-y-auto pe-1">
-        <Field label="اسم الموظف" hint="يظهر في التطبيق وفي السجل"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></Field>
+        <Field label="الاسم" hint="يظهر في التطبيق وفي السجل، مثل: سارة — الدعم"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></Field>
         {!row && (
           <Field label="اسم الدخول" hint="بالإنجليزي بدون مسافات، مثل: sara.support — يدخل فيه من نفس صفحة الدخول">
             <input className="input" dir="ltr" value={username} onChange={(e) => setUsername(e.target.value.replace(/\s/g, ""))} maxLength={64} placeholder="sara.support" />
@@ -132,7 +132,7 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
         )}
         <div>
           <div className="mb-1 text-sm font-bold">المنصات</div>
-          <div className="muted mb-2 text-xs">الموظف يشوف ويشتغل على المنصات المختارة بس — الباقي ما يظهر له.</div>
+          <div className="muted mb-2 text-xs">المستخدم يشوف ويشتغل على المنصات المختارة بس — الباقي ما يظهر له.</div>
           <div className="grid grid-cols-3 gap-2">
             {STAFF_PLATFORMS.map((p) => {
               const on = platforms.includes(p.key);
@@ -156,20 +156,20 @@ function StaffModal({ row, available, onClose, onDone }: { row: StaffRow | null;
             </>
           )}
         </div>
-        <Alert tone="info">ما يقدر أي موظف يدخل الإعدادات أو الربط أو الاشتراك أو يضيف موظفين — هذي لك بس.</Alert>
+        <Alert tone="info">ما يقدر أي مستخدم يدخل الإعدادات أو الربط أو الاشتراك أو يضيف مستخدمين — هذي لك بس.</Alert>
         {row && (
           <div className="space-y-2 border-t border-[var(--border)] pt-3">
-            <Toggle checked={!row.disabled_at} onChange={(v) => act(() => api(`/api/staff/${row.id}`, { method: "PUT", body: { disabled: !v } }), v ? "تم تفعيل الموظف" : "تم إيقاف الموظف وتسجيل خروجه")} label={row.disabled_at ? "موقوف" : "فعّال"} description="الإيقاف يسجّل خروجه فورًا ويمنعه من الدخول" />
+            <Toggle checked={!row.disabled_at} onChange={(v) => act(() => api(`/api/staff/${row.id}`, { method: "PUT", body: { disabled: !v } }), v ? "تم تفعيل المستخدم" : "تم إيقاف المستخدم وتسجيل خروجه")} label={row.disabled_at ? "موقوف" : "فعّال"} description="الإيقاف يسجّل خروجه فورًا ويمنعه من الدخول" />
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-ghost text-xs" onClick={async () => {
                 if (!(await askConfirm({ title: "كلمة مرور جديدة؟", message: "يُسجَّل خروجه من كل الأجهزة.", confirmLabel: "تعيين" }))) return;
                 const pw = genPassword();
-                act(() => api(`/api/staff/${row.id}/password`, { body: { password: pw } }).then(() => showCopy({ title: "كلمة المرور الجديدة", message: "أرسلها للموظف — ما راح تظهر مرة ثانية.", text: pw })), "تم تعيين كلمة مرور جديدة");
+                act(() => api(`/api/staff/${row.id}/password`, { body: { password: pw } }).then(() => showCopy({ title: "كلمة المرور الجديدة", message: "أرسلها للمستخدم — ما راح تظهر مرة ثانية.", text: pw })), "تم تعيين كلمة مرور جديدة");
               }}><Icon name="lock" size={15} />كلمة مرور جديدة</button>
               <button className="btn btn-ghost text-xs text-red-600" onClick={async () => {
                 if (await askConfirm({ title: `حذف «${row.display_name ?? row.username}»؟`, message: "ينحذف حسابه ويطلع من كل الأجهزة. سجل عملياته يبقى.", confirmLabel: "حذف", danger: true }))
-                  act(() => api(`/api/staff/${row.id}`, { method: "DELETE" }), "تم حذف الموظف");
-              }}>حذف الموظف</button>
+                  act(() => api(`/api/staff/${row.id}`, { method: "DELETE" }), "تم حذف المستخدم");
+              }}>حذف المستخدم</button>
             </div>
           </div>
         )}

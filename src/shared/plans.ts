@@ -88,7 +88,7 @@ export const LIMIT_ROW_LABELS: Record<string, string> = {
   active_campaigns: "عدد الأتمتة النشطة",
   monthly_messages: "الرسائل شهريًا",
   draws_per_month: "السحوبات",
-  staff: "الموظفين",
+  staff: "المستخدمين",
 };
 
 /** Default display order of every plan point: the essentials, then from the strongest feature to the lightest. */
@@ -150,7 +150,7 @@ export const LIMIT_HINTS: Record<string, string> = {
   active_campaigns: "عدد الأتمتة اللي تقدر تشغّلها بنفس الوقت. الأتمتة الموقوفة والمسودات ما تنحسب.",
   monthly_messages: "مجموع الرسائل والردود اللي يرسلها النظام نيابةً عنك خلال 30 يوم. يتجدد كل 30 يوم من تاريخ تفعيل الاشتراك ما دام فعّالًا.",
   draws_per_month: "عدد السحوبات اللي تقدر تسويها على متفاعلين أتمتتك كل 30 يوم من اشتراكك، مع شاشة السحب الحيّة.",
-  staff: "حسابات دخول لموظفيك، كل واحد بالأقسام اللي تحددها له بس (مثل الرد على الرسائل).",
+  staff: "حسابات دخول للمستخدمين اللي تضيفهم، كل واحد بالأقسام اللي تحددها له بس (مثل الرد على الرسائل).",
 };
 
 export const EVENT_LABELS: Record<string, string> = { comment: "تعليقات", story_reply: "ردود الستوري", story_mention: "منشن الستوري" };

@@ -86,7 +86,7 @@ export function PlanFinder({ catalog, onPick }: { catalog: Catalog; onPick: (pla
               <Stops icon="💬" label="الرسائل اللي يرسلها النظام شهريًا" steps={MESSAGE_STEPS} i={mi} set={setMi} unit={(v) => `تقريبًا ${fmt(v)}`} />
               <Stops icon="🎯" label="الأتمتة الشغالة بنفس الوقت" steps={CAMPAIGN_STEPS} i={ci} set={setCi} unit={(v) => fmt(v)} />
               {needs.includes("draws") && <Stops icon="🎲" label="السحوبات في الشهر" steps={DRAW_STEPS} i={di} set={setDi} unit={(v) => fmt(v)} />}
-              {needs.includes("staff") && <Stops icon="👥" label="عدد الموظفين" steps={STAFF_STEPS} i={si} set={setSi} unit={(v) => fmt(v)} />}
+              {needs.includes("staff") && <Stops icon="👥" label="عدد المستخدمين" steps={STAFF_STEPS} i={si} set={setSi} unit={(v) => fmt(v)} />}
             </div>
           </div>
         </div>

@@ -16,7 +16,7 @@ export const NEEDS: Array<{ key: NeedKey; icon: string; label: string; hint: str
   { key: "scheduling", icon: "🗓️", label: "جدولة النشر", hint: "تجهّز المنشور أو الريلز وينزل في وقته تلقائيًا" },
   { key: "facebook", icon: "📘", label: "صفحة فيسبوك", hint: "ردود تلقائية على تعليقات الصفحة وماسنجر" },
   { key: "whatsapp", icon: "🟢", label: "واتساب للأعمال", hint: "ردود تلقائية ورسائل واتساب من نفس اللوحة" },
-  { key: "staff", icon: "👥", label: "فريق عمل (موظفين)", hint: "دخول خاص لكل موظف بصلاحيات تحددها" },
+  { key: "staff", icon: "👥", label: "فريق عمل (مستخدمين)", hint: "دخول خاص لكل مستخدم بصلاحيات تحددها" },
 ];
 
 /** Slider stops (the visitor picks a stop, not a free number). */
@@ -93,7 +93,7 @@ function byPrice<P extends FinderPlan>(plans: P[], rates: ExchangeRates): Array<
 function reasonFor(need: NeedKey, x: FinderInput): string {
   const label = NEEDS.find((n) => n.key === need)!.label;
   if (need === "draws") return x.draws === 1 ? "سحب في الشهر" : x.draws === 2 ? "سحبين في الشهر" : `${x.draws} سحوبات في الشهر`;
-  if (need === "staff") return `${x.staff} ${x.staff === 1 ? "موظف" : "موظفين"}`;
+  if (need === "staff") return `${x.staff} ${x.staff === 1 ? "مستخدم" : "مستخدمين"}`;
   return label;
 }
 

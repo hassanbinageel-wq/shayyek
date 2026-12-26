@@ -107,10 +107,10 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: strin
     { to: "/", label: "الرئيسية", icon: "home" },
     { to: "/campaigns", label: "الأتمتة", icon: "target" },
     { to: "/schedule", label: "الجدولة", icon: "calendar" },
-    { to: "/analytics", label: "التحليلات", icon: "chart" },
-    { to: "/store", label: "المتجر", icon: "bag" },
-    { to: "/inbox", label: "الرسائل", icon: "inbox" },
     { to: "/draws", label: "السحوبات", icon: "gift" },
+    { to: "/inbox", label: "الرسائل", icon: "inbox" },
+    { to: "/store", label: "المتجر", icon: "bag" },
+    { to: "/analytics", label: "التحليلات", icon: "chart" },
   ] },
   { title: "الأدوات", items: [
     { to: "/templates", label: "القوالب", icon: "puzzle" },
@@ -120,7 +120,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: strin
   { title: "الحساب", items: [
     { to: "/connection", label: "الربط", icon: "link" },
     { to: "/settings", label: "الإعدادات", icon: "settings" },
-    { to: "/staff", label: "الموظفين", icon: "users" },
+    { to: "/staff", label: "المستخدمين", icon: "users" },
     // Not in the Google Play app (Play does not allow pointing to app downloads outside the store).
     ...(PLAY_BUILD ? [] : [{ to: "/download", label: "تنزيل التطبيق", icon: "smartphone" }]),
   ] },

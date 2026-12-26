@@ -44,7 +44,7 @@ export function SettingsPage(props: SettingsProps) {
 function StaffSettings({ onLogout, username }: SettingsProps) {
   return (
     <div className="space-y-5">
-      <PageHeader title="حسابي" subtitle={`أنت داخل كموظف (${username}) — إعدادات الحساب الكاملة عند صاحب الحساب.`} />
+      <PageHeader title="حسابي" subtitle={`أنت داخل كمستخدم مضاف (${username}) — إعدادات الحساب الكاملة عند صاحب الحساب.`} />
       <div className="grid gap-4 lg:grid-cols-2">
         <PushCard />
         <AccountEmailCard />
@@ -264,7 +264,7 @@ function DeleteAccountCard({ onDeleted }: { onDeleted: () => void }) {
   };
   return (
     <Card title="حذف حسابي" className="h-full">
-      <p className="muted text-sm">ينحذف حسابك وكل بياناته نهائيًا: الحسابات المربوطة، والأتمتة، والرسائل، والسحوبات، وبيانات المتجر، والموظفين، وطلبات الدعم. ما يمكن التراجع، والأيام المتبقية من اشتراكك تروح.</p>
+      <p className="muted text-sm">ينحذف حسابك وكل بياناته نهائيًا: الحسابات المربوطة، والأتمتة، والرسائل، والسحوبات، وبيانات المتجر، والمستخدمين، وطلبات الدعم. ما يمكن التراجع، والأيام المتبقية من اشتراكك تروح.</p>
       {!open ? (
         <button className="btn btn-danger mt-3 text-sm" onClick={() => setOpen(true)}>حذف حسابي نهائيًا</button>
       ) : (

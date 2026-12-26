@@ -1288,9 +1288,9 @@ export function createApp() {
   );
 
   // ---- Staff: the account holder adds logins limited to chosen sections (enforced in requireAuth).
-  const holderOnly = (c: C) => (c.get("session").role !== "owner" ? apiError(c, 403, "holder_only", "إدارة الموظفين لصاحب الحساب فقط") : null);
+  const holderOnly = (c: C) => (c.get("session").role !== "owner" ? apiError(c, 403, "holder_only", "إدارة المستخدمين لصاحب الحساب فقط") : null);
   const staffSchema = z.object({
-    display_name: z.string().trim().min(2, "اكتب اسم الموظف").max(60),
+    display_name: z.string().trim().min(2, "اكتب الاسم").max(60),
     perms: z.array(z.string().max(30)).max(20),
     platforms: z.array(z.enum(["instagram", "facebook", "whatsapp"])).max(3).nullable().optional(),
   });
@@ -1330,8 +1330,8 @@ export function createApp() {
     if (!p.ok) return p.res;
     const n = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM admin_users WHERE tenant_id = ? AND role = 'staff'", T(c));
     const limit = await staffLimit(c);
-    if (limit === 0) return apiError(c, 403, "plan_feature", "إضافة الموظفين غير متاحة في باقتك — رقّ باقتك من «اشتراكي»");
-    if ((n?.n ?? 0) >= limit) return apiError(c, 403, "plan_feature", `باقتك تسمح بـ ${limit} ${limit === 1 ? "موظف" : "موظفين"} — رقّ باقتك من «اشتراكي» لإضافة المزيد`);
+    if (limit === 0) return apiError(c, 403, "plan_feature", "إضافة المستخدمين غير متاحة في باقتك — رقّ باقتك من «اشتراكي»");
+    if ((n?.n ?? 0) >= limit) return apiError(c, 403, "plan_feature", `باقتك تسمح بـ ${limit} ${limit === 1 ? "مستخدم" : "مستخدمين"} — رقّ باقتك من «اشتراكي» لإضافة المزيد`);
     if (await first(c.env.DB, "SELECT 1 FROM admin_users WHERE username = ? COLLATE NOCASE", p.data.username)) return apiError(c, 409, "username_taken", "اسم الدخول هذا مستخدم — اختر غيره");
     const perms = cleanPerms(c, p.data.perms);
     if (!perms.length) return apiError(c, 422, "no_perms", "اختر قسم واحد على الأقل");
@@ -1350,7 +1350,7 @@ export function createApp() {
     const bad = holderOnly(c);
     if (bad) return bad;
     const u = await staffRow(c);
-    if (!u) return apiError(c, 404, "not_found", "الموظف غير موجود");
+    if (!u) return apiError(c, 404, "not_found", "المستخدم غير موجود");
     const p = await parseBody(c, staffSchema.partial().extend({ disabled: z.boolean().optional() }));
     if (!p.ok) return p.res;
     const now = Date.now();
@@ -1378,7 +1378,7 @@ export function createApp() {
     const bad = holderOnly(c);
     if (bad) return bad;
     const u = await staffRow(c);
-    if (!u) return apiError(c, 404, "not_found", "الموظف غير موجود");
+    if (!u) return apiError(c, 404, "not_found", "المستخدم غير موجود");
     const p = await parseBody(c, z.object({ password: z.string().min(12, "كلمة المرور 12 حرفًا على الأقل").max(256) }));
     if (!p.ok) return p.res;
     const now = Date.now();
@@ -1394,7 +1394,7 @@ export function createApp() {
     const bad = holderOnly(c);
     if (bad) return bad;
     const u = await staffRow(c);
-    if (!u) return apiError(c, 404, "not_found", "الموظف غير موجود");
+    if (!u) return apiError(c, 404, "not_found", "المستخدم غير موجود");
     await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id),
       c.env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id = ?").bind(u.id),
