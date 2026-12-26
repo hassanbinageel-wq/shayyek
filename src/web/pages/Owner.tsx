@@ -107,7 +107,7 @@ function AppVersionPill({ v }: { v?: string | null }) {
   const title = v === "old" ? "تطبيق قديم (قبل ما يصير يرسل رقم نسخته) — يحتاج تحديث" : latest ? "التطبيق على آخر نسخة" : `التطبيق على ${v}${released ? ` — آخر نسخة ${released}` : ""}`;
   return (
     <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${latest ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>
-      📱 {latest ? <bdi dir="ltr">{v} ✓</bdi> : v === "old" ? "نسخة قديمة" : <><bdi dir="ltr">{v}</bdi> · قديمة</>}
+      📱 {latest ? <bdi dir="ltr">{v} ✓</bdi> : "قديمة"}
     </span>
   );
 }
