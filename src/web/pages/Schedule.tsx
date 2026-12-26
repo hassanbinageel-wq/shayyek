@@ -307,14 +307,39 @@ async function uploadInParts(postId: number, f: LocalFile, position: number, onP
   await api(`/api/schedule/${postId}/media/multipart/complete`, { body: { key: start.key, upload_id: start.upload_id, parts, position, w: f.w || undefined, h: f.h || undefined } });
 }
 
-function videoInfo(url: string): Promise<{ w: number; h: number; duration: number }> {
+/**
+ * A video's size and length, read from its metadata. Safari on iPhone / iPad often never loads a detached video
+ * (no «muted» / «playsinline»), which left the file hanging at «تجهيز الملفات…»: muted + inline + load(), and after
+ * a few seconds it goes on without them (they only feed the size / length warnings; the upload does not need them).
+ */
+function videoInfo(url: string, timeoutMs = 6000): Promise<{ w: number; h: number; duration: number }> {
   return new Promise((res) => {
     const v = document.createElement("video");
+    let done = false;
+    const finish = (r: { w: number; h: number; duration: number }) => {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      v.removeAttribute("src");
+      res(r);
+    };
+    const t = setTimeout(() => finish({ w: 0, h: 0, duration: 0 }), timeoutMs);
     v.preload = "metadata";
-    v.onloadedmetadata = () => res({ w: v.videoWidth, h: v.videoHeight, duration: v.duration });
-    v.onerror = () => res({ w: 0, h: 0, duration: 0 });
+    v.muted = true;
+    v.playsInline = true;
+    v.setAttribute("playsinline", "");
+    v.onloadedmetadata = () => finish({ w: v.videoWidth, h: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : 0 });
+    v.onerror = () => finish({ w: 0, h: 0, duration: 0 });
     v.src = url;
+    v.load();
   });
+}
+
+/** The file's type; iPhone / iPad can hand over a video with no type, so it is told from its name then. */
+function mediaType(f: File): string {
+  if (f.type) return f.type;
+  const ext = f.name.toLowerCase().split(".").pop();
+  return ext === "mp4" || ext === "m4v" ? "video/mp4" : ext === "mov" ? "video/quicktime" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "heic" ? "image/heic" : "";
 }
 
 function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: number; presetAt?: number; off: number; limits: any; onClose: () => void; onSaved: () => void }) {
@@ -357,11 +382,12 @@ function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: numb
     const out: LocalFile[] = [];
     try {
       for (const f of Array.from(list)) {
-        if (f.type.startsWith("image/")) {
+        const type = mediaType(f);
+        if (type.startsWith("image/")) {
           if (kind === "REELS") continue;
           const j = await toJpeg(f);
           out.push({ key: crypto.randomUUID(), blob: j.blob, mime: "image/jpeg", url: URL.createObjectURL(j.blob), w: j.w, h: j.h });
-        } else if (f.type === "video/mp4" || f.type === "video/quicktime") {
+        } else if (type === "video/mp4" || type === "video/quicktime") {
           if (kind === "IMAGE") continue;
           const max = kind === "REELS" ? limits.reelBytes : limits.videoBytes;
           if (f.size > max) {
@@ -370,7 +396,7 @@ function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: numb
           }
           const url = URL.createObjectURL(f);
           const info = await videoInfo(url);
-          out.push({ key: crypto.randomUUID(), blob: f, mime: f.type, url, ...info });
+          out.push({ key: crypto.randomUUID(), blob: f, mime: type, url, ...info });
         } else toast(`«${f.name}»: نوع غير مدعوم`, "bad");
       }
     } catch {
@@ -424,7 +450,8 @@ function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: numb
         const n = fresh.indexOf(f) + 1;
         const progress = (p: number) => setBusy(`رفع ${n} من ${fresh.length}… ${Math.round(p * 100)}%`);
         if (f.blob.size > limits.singleUploadBytes) await uploadInParts(postId!, f, i, progress);
-        else await uploadFile(`/api/schedule/${postId}/media?role=item&position=${i}&w=${f.w ?? ""}&h=${f.h ?? ""}`, f.blob, progress);
+        // Sent with the type worked out above (a video picked on iPhone / iPad can come with none).
+        else await uploadFile(`/api/schedule/${postId}/media?role=item&position=${i}&w=${f.w ?? ""}&h=${f.h ?? ""}`, f.blob.type === f.mime ? f.blob : new Blob([f.blob], { type: f.mime }), progress);
       }
       if (cover?.blob && kind === "REELS") await uploadFile(`/api/schedule/${postId}/media?role=cover`, cover.blob, (p) => setBusy(`رفع الغلاف… ${Math.round(p * 100)}%`));
       if (then) return then(postId!);
