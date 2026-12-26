@@ -145,7 +145,7 @@ export default {
     await notifyReferralRewards(env).catch((e) => console.error("referral notices", sanitize(String(e))));
     // A thank-you message on the bell ~5 minutes after a customer signs up.
     await runWelcomeMessages(env).catch((e) => console.error("welcome", sanitize(String(e))));
-    // «كم جابت لك شيّك» by email on the 1st of the month (a few customers per minute).
+    // «كم جابت لك شيّك» by email when a customer's 30-day cycle ends (a few customers per minute).
     await runMonthlyReports(env).catch((e) => console.error("monthly report", sanitize(String(e))));
     // Every 10 minutes: problems hitting the whole service → the owner (bell + Telegram).
     await runSystemWatch(env).catch((e) => console.error("system watch", sanitize(String(e))));

@@ -315,7 +315,11 @@ export function monthRange(tzOffsetMin: number, back = 0, now = Date.now()): { f
 
 export async function valueReport(db: D1Database, t: number, tzOffsetMin: number, back = 0, now = Date.now()) {
   const r = monthRange(tzOffsetMin, back, now);
-  const { from, to } = r;
+  return { ...(await valueReportRange(db, t, tzOffsetMin, r.from, r.to)), month: { y: r.y, m: r.m, from: r.from, to: r.to } };
+}
+
+/** The same numbers for any period [from, to) (e.g. a customer's 30-day subscription cycle). */
+export async function valueReportRange(db: D1Database, t: number, tzOffsetMin: number, from: number, to: number) {
   const [ig, igSends, fb, wa] = await Promise.all([
     first<{ people: number; clicked: number; delivered: number }>(
       db,
@@ -349,7 +353,6 @@ export async function valueReport(db: D1Database, t: number, tzOffsetMin: number
   const s: any = store.store ? store : null;
   const replies = (igSends?.n ?? 0) + (fb?.replies ?? 0) + (wa?.replies ?? 0);
   return {
-    month: { y: r.y, m: r.m, from, to },
     people: (ig?.people ?? 0) + (fb?.people ?? 0) + (wa?.people ?? 0),
     replies,
     delivered: ig?.delivered ?? 0,

@@ -374,7 +374,7 @@ function KnownDevices() {
   );
 }
 
-/** «كم جابت لك شيّك» by email on the 1st of each month (to the account's confirmed email). */
+/** «كم جابت لك شيّك» by email every 30 days from the subscription (to the account's confirmed email). */
 function MonthlyReportCard() {
   const { data, reload } = useAsync(() => api<{ enabled: boolean }>("/api/settings/monthly-report").catch(() => null), []);
   if (!data) return null;
@@ -385,14 +385,14 @@ function MonthlyReportCard() {
         onChange={async (v) => {
           try {
             await api("/api/settings/monthly-report", { method: "PUT", body: { enabled: v } });
-            toast(v ? "بيوصلك التقرير أول كل شهر ✅" : "تم إيقاف التقرير الشهري");
+            toast(v ? "بيوصلك التقرير كل 30 يوم ✅" : "تم إيقاف التقرير الشهري");
             reload();
           } catch (e: any) {
             toast(e.message, "bad");
           }
         }}
-        label="«كم جابت لك شيّك» أول كل شهر"
-        description="ملخص الشهر اللي راح: كم شخص ردّت عليه شيّك، والوقت اللي وفّرته، والضغطات والطلبات، وأفضل أتمتة — على إيميلك المؤكَّد."
+        label="«كم جابت لك شيّك» كل 30 يوم"
+        description="يوصلك على إيميلك المؤكَّد يوم ما تتجدد رسائل باقتك (كل 30 يوم من تاريخ اشتراكك): كم شخص ردّت عليه شيّك، والوقت اللي وفّرته، والضغطات والطلبات، وأفضل أتمتة."
       />
     </Card>
   );
