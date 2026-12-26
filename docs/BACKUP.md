@@ -7,13 +7,13 @@
 
 ## 2) قاعدة البيانات كاملة
 
-### النسخة الأسبوعية التلقائية (مشفّرة)
-- تعمل كل جمعة 3:17 فجرًا بتوقيت الرياض: `.github/workflows/backup.yml` — وتقدر تشغّلها يدويًا من Actions ← «Database backup» ← Run workflow.
-- الناتج ملف `hsn-db-backup-YYYY-MM-DD-ENCRYPTED` في صفحة التشغيل (قسم Artifacts)، يبقى **30 يوم**.
+### النسخة اليومية التلقائية (مشفّرة)
+- تعمل كل يوم 3:17 فجرًا بتوقيت الرياض: `.github/workflows/backup.yml` — وتقدر تشغّلها يدويًا من Actions ← «Database backup» ← Run workflow.
+- الناتج ملف `hsn-db-backup-YYYY-MM-DD-ENCRYPTED` في صفحة التشغيل (قسم Artifacts)، يبقى **30 يوم** (يعني دائمًا عندك آخر 30 نسخة يومية). التصدير يمر عبر Cloudflare مباشرة، ما يمر على الـ Worker ولا يُحسب من طلبات «الاستهلاك».
 - مشفّر AES-256 بعبارة السر `DB_BACKUP_PASSPHRASE` (أو `BACKUP_PASSPHRASE` إذا ما أضفتها). **بدون العبارة ما ينفتح** — احفظها في مدير كلمات مرور.
 - فيه بيانات العملاء (مشفّرة) — لا ترسله في المحادثات ولا تفك تشفيره إلا وقت الاستعادة.
 
-**الاستعادة من النسخة الأسبوعية:**
+**الاستعادة من النسخة اليومية:**
 ```bash
 7z x hsn-db-YYYY-MM-DD.7z            # يطلب العبارة
 npx wrangler d1 create hsn_autoreply_restore

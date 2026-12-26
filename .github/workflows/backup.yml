@@ -1,13 +1,13 @@
-# Weekly encrypted backup of the whole database (D1).
+# Daily encrypted backup of the whole database (D1).
 # The export is encrypted on the runner (AES-256 7z, file names hidden) with a passphrase only the owner knows,
 # then kept as a workflow artifact for 30 days. Nothing readable leaves Cloudflare.
 # Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and DB_BACKUP_PASSPHRASE (falls back to BACKUP_PASSPHRASE).
 # Restore: docs/BACKUP.md.
-name: Database backup (weekly, encrypted)
+name: Database backup (daily, encrypted)
 
 on:
   schedule:
-    - cron: "17 0 * * 5" # Friday 03:17 Riyadh time
+    - cron: "17 0 * * *" # every day 03:17 Riyadh time
   workflow_dispatch:
 
 permissions:
