@@ -5,6 +5,7 @@ import { isNative, openExternal, PLAY_BUILD } from "../platform";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { PlansShowcase } from "../components/PlansShowcase";
+import { MyReceipts, TransferModal, useTransfer, type TransferTarget } from "../components/TransferPay";
 import { TopupPicker } from "../components/Promos";
 import { AccountEmailCard } from "../components/AccountEmail";
 import { extraNote, messagesUsed, usageBarStyle } from "../lib/messagesBar";
@@ -136,6 +137,20 @@ export function SubscriptionPage() {
       toast(e.message, "bad");
     }
   };
+  // Paying by transfer (only accounts the server allows): the same plan rules as by card.
+  const transfer = useTransfer();
+  const [transferTo, setTransferTo] = useState<TransferTarget | null>(null);
+  const payTransfer = (planId: string) => {
+    const plan = data?.plans?.find((p: any) => p.id === planId);
+    if (!plan) return;
+    const fromFree = !!data.plans?.find((p: any) => p.id === data.plan?.id)?.free;
+    if (data.active && data.plan?.id && data.plan.id !== planId && !fromFree) {
+      const cur = data.plans.find((p: any) => p.id === data.plan.id);
+      toast((cur?.price_amount ?? 0) < (plan.price_amount ?? 0) ? "للانتقال لباقة أعلى تواصل معنا من «الدعم» — ننقلك ونحسب لك الفرق" : "ما تقدر تنزل لباقة أقل وانت مشترك — تقدر تختارها بعد ما ينتهي اشتراكك", "bad");
+      return;
+    }
+    setTransferTo({ purpose: "plan", planId, title: plan.name });
+  };
   // The free plan: no payment, it starts now for its period.
   const subscribeFree = async (plan: any) => {
     if (!(await askConfirm({ title: `الاشتراك في ${plan.name}`, message: "تتفعّل الباقة الحين بدون أي دفع، لمدتها. تقدر تنتقل لباقة مدفوعة في أي وقت.", confirmLabel: "فعّل الباقة" }))) return;
@@ -203,6 +218,7 @@ export function SubscriptionPage() {
         </Strip>
         <ReferralCard />
       </div>
+      {!PLAY_BUILD && !isStaff() && <MyReceipts />}
       {canUpgrade && !PLAY_BUILD && <div id="upgrade" className="scroll-mt-20"><UpgradeCard data={data} onPay={goPay} /></div>}
       {PLAY_BUILD ? (
         // Google Play build: no purchases in the app — only the free plan can be started here.
@@ -223,7 +239,8 @@ export function SubscriptionPage() {
           <AccountEmailCard title="📧 أكّد إيميلك لتفعيل الباقة المجانية" intro="الباقة المجانية تحتاج إيميل مؤكَّد (مو إيميل مؤقت). اكتب إيميلك ويوصلك رمز تأكيد." onVerified={reloadEmail} />
         </div>
       )}
-      <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} />
+      <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} onTransfer={transfer?.allowed && !isStaff() ? payTransfer : undefined} />
+      <TransferModal target={transferTo} onClose={() => setTransferTo(null)} />
       {/* Extra messages under the plans. */}
       {data.active && !isStaff() && <TopupCard />}
       </>}

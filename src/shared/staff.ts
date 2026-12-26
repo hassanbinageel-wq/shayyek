@@ -17,7 +17,7 @@ export const STAFF_PERMS: Array<{ key: StaffPerm; label: string; hint: string; o
   { key: "owner_customers", label: "إدارة العملاء", hint: "العملاء وصحتهم والرسائل والإشعارات لهم والتشخيص", ownerOnly: true },
   { key: "owner_support", label: "دعم العملاء", hint: "يقرأ رسائل الدعم ويرد عليها", ownerOnly: true },
   { key: "owner_plans", label: "الباقات والأكواد", hint: "الباقات وأكواد التفعيل والكوبونات والإحالة", ownerOnly: true },
-  { key: "owner_payments", label: "الحسابات البنكية", hint: "حسابات وطرق الدفع اللي تظهر للعملاء", ownerOnly: true },
+  { key: "owner_payments", label: "الدفع والإيصالات", hint: "الحسابات البنكية والمحافظ، ومراجعة إيصالات التحويل", ownerOnly: true },
   { key: "owner_branding", label: "صفحة الدخول والهوية", hint: "بنر صفحة الدخول ورابط التطبيق", ownerOnly: true },
 ];
 

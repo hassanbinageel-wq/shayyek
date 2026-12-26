@@ -39,7 +39,7 @@ export async function topupState(env: Env, tenantId: number, now = Date.now()) {
   const used = await monthlyMessages(env.DB, tenantId, now);
   const limit = ent.limits.monthly_messages;
   const extra = ent.extra_messages ?? 0;
-  const bought = await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM message_credits WHERE tenant_id = ? AND cycle_key = ? AND source = 'card'", tenantId, cy.key);
+  const bought = await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM message_credits WHERE tenant_id = ? AND cycle_key = ? AND source IN ('card', 'manual')", tenantId, cy.key);
   const base = ent.active && !ent.owner && limit !== null ? await packsFor(env.DB, ent.plan?.id ?? null) : [];
   // A running offer for this customer with a top-up discount lowers every pack's price (shown struck through).
   const discount = base.length ? await topupDiscount(env.DB, tenantId, now) : null;
@@ -97,9 +97,10 @@ export async function startTopup(env: Env, tenantId: number, packId: number, act
  * Adds messages to the customer's current cycle (a paid pack, or a gift from the owner) and lets the usage alerts
  * fire again when the new messages run out.
  */
-export async function applyTopup(env: Env, o: { tenantId: number; messages: number; packId?: number | null; paymentId?: number | null; amount?: number; actor?: string }, now = Date.now()): Promise<void> {
+export async function applyTopup(env: Env, o: { tenantId: number; messages: number; packId?: number | null; paymentId?: number | null; amount?: number; actor?: string; manualId?: number }, now = Date.now()): Promise<void> {
   const cy = await usageCycle(env.DB, o.tenantId, now);
-  const source = o.paymentId ? "card" : "owner";
+  // A transfer receipt the owner approved counts like a card purchase (same cap per cycle).
+  const source = o.manualId ? "manual" : o.paymentId ? "card" : "owner";
   await run(
     env.DB,
     "INSERT INTO message_credits (tenant_id, cycle_key, messages, pack_id, payment_id, amount, source, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -107,8 +108,11 @@ export async function applyTopup(env: Env, o: { tenantId: number; messages: numb
   );
   await setSetting(env.DB, o.tenantId, `plan_alert_messages_${cy.key}`, 0);
   const n = o.messages.toLocaleString("en-US");
-  await audit(env.DB, o.tenantId, o.actor ?? "moyasar", "subscription.topup", String(o.messages), { payment: o.paymentId ?? null, amount: o.amount ?? 0, cycle: cy.key });
-  if (o.paymentId) {
+  await audit(env.DB, o.tenantId, o.actor ?? "moyasar", "subscription.topup", String(o.messages), { payment: o.paymentId ?? null, manual: o.manualId ?? null, amount: o.amount ?? 0, cycle: cy.key });
+  if (o.manualId) {
+    const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
+    await notify(env, o.tenantId, "plan", `✅ اعتمدنا إيصالك وانضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription" });
+  } else if (o.paymentId) {
     const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
     const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", o.tenantId);
     await notify(env, o.tenantId, "plan", `✅ تم الشحن: انضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription" });

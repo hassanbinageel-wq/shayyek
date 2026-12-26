@@ -247,21 +247,28 @@ describe("owner tools", () => {
     expect((await call("/api/owner/settings", h, "PUT", { app_download_url: "https://x.com" })).status).toBe(403);
   });
 
-  it("payment methods: banks with several accounts and a logo, shown publicly; owner only", async () => {
+  it("payment methods: banks with several accounts and a logo, not public (only accounts allowed to pay by transfer); owner only", async () => {
     const logo = "data:image/png;base64,iVBORw0KGgo=";
     const prov = await call("/api/owner/payment-providers", OWNER, "POST", { name: "بنك الراجحي", kind: "bank", logo });
     expect(prov.status).toBe(200);
     for (const [currency, number] of [["SAR", "111"], ["SAR", "222"], ["USD", "333"]]) {
       expect((await call(`/api/owner/payment-providers/${prov.body.id}/accounts`, OWNER, "POST", { holder: "حسن", number, currency })).status).toBe(200);
     }
-    expect((await call("/api/owner/payment-providers", OWNER, "POST", { name: "x", kind: "exchange" })).status).toBe(422);
+    // Exchange offices are a kind again (the owner's existing ones are of it).
+    expect((await call("/api/owner/payment-providers", OWNER, "POST", { name: "x", kind: "nope" })).status).toBe(422);
     const ex = await call("/api/owner/payment-providers", OWNER, "POST", { name: "محفظة STC", kind: "wallet" });
     await call(`/api/owner/payment-providers/${ex.body.id}/accounts`, OWNER, "POST", { holder: "حسن", number: "444", currency: "SAR" });
     await call(`/api/owner/payment-providers/${ex.body.id}/move`, OWNER, "POST", { dir: "up" });
     // a bank with no account yet is not shown to buyers (the owner still sees it)
     await call("/api/owner/payment-providers", OWNER, "POST", { name: "جهة فارغة", kind: "bank" });
     expect((await call("/api/owner/payment-methods", OWNER)).body.map((p: any) => p.name)).toContain("جهة فارغة");
-    const pub = (await call("/api/public/plans")).body;
+    // Nothing before sign-up; an account allowed to pay by transfer sees them (without the empty one).
+    expect((await call("/api/public/plans")).body.payment_methods).toEqual([]);
+    const r = await call("/api/owner/tenants", OWNER, "POST", { name: "متجر يمني", username: "shop_ye", password: "another-strong-password" });
+    await DB.prepare("UPDATE tenants SET phone = '+967771234567' WHERE id = ?").bind(r.body.id).run();
+    const ye = { h: await login("shop_ye", "another-strong-password") };
+    const seen = async () => (await call("/api/manual-pay", ye.h)).body.methods;
+    const pub = { payment_methods: await seen() };
     expect(pub.payment_methods.map((p: any) => p.name)).toEqual(["محفظة STC", "بنك الراجحي"]);
     const bank = pub.payment_methods[1];
     expect(bank.logo).toBe(logo);
@@ -270,13 +277,13 @@ describe("owner tools", () => {
     const aid = bank.accounts[0].id;
     expect((await call(`/api/owner/payment-accounts/${aid}`, OWNER, "PUT", { holder: "حسن علي", number: "999", currency: "USD" })).status).toBe(200);
     await call(`/api/owner/payment-accounts/${bank.accounts[1].id}`, OWNER, "DELETE");
-    expect((await call("/api/public/plans")).body.payment_methods[1].accounts.map((a: any) => [a.number, a.currency])).toEqual([["999", "USD"], ["333", "USD"]]);
+    expect((await seen())[1].accounts.map((a: any) => [a.number, a.currency])).toEqual([["999", "USD"], ["333", "USD"]]);
     expect((await call("/api/owner/payment-providers", OWNER, "POST", { name: "x", logo: "javascript:alert(1)" })).status).toBe(422);
     expect((await call(`/api/owner/payment-providers/${prov.body.id}/accounts`, OWNER, "POST", { holder: "a", number: "1", currency: "EUR" })).status).toBe(422);
     // customers cannot change them
     const { h } = await customerWithAccount();
     expect((await call("/api/owner/payment-providers", h, "POST", { name: "x" })).status).toBe(403);
-    expect((await call("/api/subscription", h)).body.payment_methods).toHaveLength(2);
+    expect((await call("/api/subscription", h)).body.payment_methods).toEqual([]);
     await call(`/api/owner/payment-providers/${prov.body.id}`, OWNER, "DELETE");
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM payment_accounts WHERE provider_id = ?").bind(prov.body.id).first<any>()).n).toBe(0);
   });
@@ -375,7 +382,7 @@ describe("owner tools", () => {
     const w = await call("/api/owner/payment-providers", OWNER, "POST", { name: "محفظة جيب", kind: "wallet" });
     await call(`/api/owner/payment-providers/${w.body.id}/accounts`, OWNER, "POST", { holder: "حسن", number: "777", currency: "SAR" });
     expect(w.status).toBe(200);
-    expect((await call("/api/public/plans")).body.payment_methods[0].kind).toBe("wallet");
+    expect((await call("/api/owner/payment-methods", OWNER)).body[0].kind).toBe("wallet");
   });
 
   it("plans are editable and the public pricing page shows them", async () => {

@@ -21,9 +21,9 @@ import { Alert, Card, Empty, Field, Modal, Spinner, Tip, Toggle, fmtDate, fmtTim
 import { CURRENCIES, EVENT_LABELS, FEATURE_HINTS, FEATURE_LABELS, LIMIT_HINTS, LIMIT_ROW_LABELS, PRICE_PERIODS, formatPrice, orderFeatures } from "../../shared/plans";
 import { phoneCountry } from "../../shared/phone";
 
-const TABS = [["customers", "العملاء"], ["health", "صحة العملاء"], ["plans", "الباقات"], ["codes", "أكواد التفعيل"], ["coupons", "الكوبونات والإحالة"], ["topups", "حزم الشحن"], ["offers", "العروض"], ["payments", "الدفع"], ["branding", "صفحة الدخول"]] as const;
+const TABS = [["customers", "العملاء"], ["health", "صحة العملاء"], ["plans", "الباقات"], ["codes", "أكواد التفعيل"], ["coupons", "الكوبونات والإحالة"], ["topups", "حزم الشحن"], ["offers", "العروض"], ["payments", "الدفع"], ["receipts", "🧾 الإيصالات"], ["branding", "صفحة الدخول"]] as const;
 /** Which staff section opens each tab (the account holder sees all). */
-const TAB_PERM: Record<(typeof TABS)[number][0], string> = { customers: "owner_customers", health: "owner_customers", plans: "owner_plans", codes: "owner_plans", coupons: "owner_plans", topups: "owner_plans", offers: "owner_plans", payments: "owner_payments", branding: "owner_branding" };
+const TAB_PERM: Record<(typeof TABS)[number][0], string> = { customers: "owner_customers", health: "owner_customers", plans: "owner_plans", codes: "owner_plans", coupons: "owner_plans", topups: "owner_plans", offers: "owner_plans", payments: "owner_payments", receipts: "owner_payments", branding: "owner_branding" };
 
 /** A random 16-character password (the owner gives it to the customer, who can change it later). */
 function generatePassword(): string {
@@ -354,6 +354,7 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {!t.is_owner && <ManualPaySelect t={t} onSaved={reload} />}
               {t.app_version && <p className="muted mt-2 flex items-center gap-1.5 text-[11px]">التطبيق: <AppVersionPill v={t.app_version} /></p>}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
@@ -1035,7 +1036,7 @@ export function OwnerPage() {
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
-  const [tab, setTab] = useState<"customers" | "health" | "plans" | "codes" | "coupons" | "topups" | "offers" | "payments" | "branding">(() => (new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab") as any) || "customers");
+  const [tab, setTab] = useState<"customers" | "health" | "plans" | "codes" | "coupons" | "topups" | "offers" | "payments" | "receipts" | "branding">(() => (new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab") as any) || "customers");
   // A link to a tab (e.g. a support notification → #/owner?tab=support) while the page is already open.
   useEffect(() => {
     const on = () => {
@@ -1064,7 +1065,7 @@ export function OwnerPage() {
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
-      {tab === "customers" ? <><BroadcastCard /><SentMessages /><CustomersTab /></> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <div className="space-y-5"><FixedCodesCard /><CodesTab /></div> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : <BrandingTab />}
+      {tab === "customers" ? <><BroadcastCard /><SentMessages /><CustomersTab /></> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <div className="space-y-5"><FixedCodesCard /><CodesTab /></div> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : tab === "receipts" ? <ReceiptsTab /> : <BrandingTab />}
     </div>
   );
 }
@@ -2016,5 +2017,360 @@ function AiModelCard() {
         <p className="muted text-xs">التكلفة تقديرية من أسعار Anthropic المنشورة لرد قصير. حسابك أنت مفتوح دائمًا، والعملاء تفتحها لهم من «العملاء ← التفاصيل».</p>
       </div>
     </Card>
+  );
+}
+
+// ---- Transfer receipts (Yemen): review, approve / reject, and the banks / wallets shown to those customers.
+
+const RECEIPT_STATUS: Record<string, [string, string]> = {
+  pending: ["بانتظار المراجعة", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"],
+  approved: ["معتمد ✅", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"],
+  rejected: ["مرفوض", "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"],
+  canceled: ["سحبه العميل", "surface-2 muted"],
+};
+const REJECT_REASONS = ["المبلغ ناقص", "الإيصال غير واضح — ارفعه مرة ثانية", "ما وصلنا التحويل على الحساب", "رقم العملية ما يطابق الإيصال", "التحويل على حساب غير حساباتنا"];
+const sarNum = (halalas: number) => (halalas / 100).toLocaleString("en-US");
+const receiptWhat = (r: any) => (r.purpose === "topup" ? `${Number(r.messages ?? 0).toLocaleString("en-US")} رسالة إضافية` : `${/^(ال)?باقة/.test(r.plan_name ?? "") ? r.plan_name : `باقة ${r.plan_name ?? r.plan_id}`} · ${r.days} يوم`);
+
+function ReceiptsTab() {
+  const [view, setView] = useState<"pending" | "done" | "methods">("pending");
+  const { data, reload } = useAsync(() => api<{ receipts: any[]; pending: number }>(`/api/owner/manual-payments?status=${view === "done" ? "done" : "pending"}`), [view]);
+  return (
+    <div className="space-y-4">
+      <div className="seg w-fit max-w-full overflow-x-auto" role="tablist">
+        <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "on" : ""} onClick={() => setView("pending")}>⏳ بانتظار المراجعة{data && data.pending ? ` (${data.pending})` : ""}</button>
+        <button role="tab" aria-selected={view === "done"} className={view === "done" ? "on" : ""} onClick={() => setView("done")}>📁 السابقة</button>
+        <button role="tab" aria-selected={view === "methods"} className={view === "methods" ? "on" : ""} onClick={() => setView("methods")}>🏦 البنوك والمحافظ</button>
+      </div>
+      {view === "methods" ? (
+        <TransferMethodsEditor />
+      ) : !data ? (
+        <Spinner />
+      ) : !data.receipts.length ? (
+        <Empty title={view === "pending" ? "ما فيه إيصالات تنتظر المراجعة" : "ما فيه إيصالات سابقة بعد"} />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {data.receipts.map((r) => <ReceiptCard key={r.id} r={r} onDone={reload} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The receipt file through the API (the app cannot send its token from an <img>). */
+function useReceiptFile(id: number, enabled: boolean) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [blob, setBlob] = useState<Blob | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let u: string | null = null;
+    let stop = false;
+    api<Response>(`/api/owner/manual-payments/${id}/file`, { raw: true })
+      .then((r) => r.blob())
+      .then((b) => {
+        if (stop) return;
+        setBlob(b);
+        setUrl((u = URL.createObjectURL(b)));
+      })
+      .catch(() => undefined);
+    return () => {
+      stop = true;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [id, enabled]);
+  return { url, blob };
+}
+
+function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
+  const isPdf = r.file_mime === "application/pdf";
+  const { url, blob } = useReceiptFile(r.id, !!r.has_file);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const c = phoneCountry(r.phone);
+  const approve = async () => {
+    if (!(await askConfirm({ title: "اعتماد الإيصال؟", message: `${r.purpose === "topup" ? "تنضاف" : "تتفعّل"} ${receiptWhat(r)} لـ «${r.tenant_name}» — المبلغ ${sarNum(r.amount)} ر.س. تأكد إن التحويل وصل حسابك قبل الاعتماد.`, confirmLabel: "اعتمد وفعّل" }))) return;
+    setBusy(true);
+    try {
+      await api(`/api/owner/manual-payments/${r.id}/approve`, { body: {} });
+      toast("تم الاعتماد ✅ ووصل العميل إشعار");
+      setOpen(false);
+      onDone();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reject = async () => {
+    const reason = await askText({ title: "سبب الرفض", message: `يوصل للعميل كما تكتبه. أمثلة: ${REJECT_REASONS.join(" · ")}`, label: "السبب", initial: REJECT_REASONS[0], confirmLabel: "ارفض الإيصال", danger: true });
+    if (!reason?.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/api/owner/manual-payments/${r.id}/reject`, { body: { reason: reason.trim() } });
+      toast("تم الرفض ووصل العميل السبب");
+      setOpen(false);
+      onDone();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!blob) return;
+    const { saveFile } = await import("../lib/save");
+    await saveFile(blob, `receipt-${r.id}.${isPdf ? "pdf" : (r.file_mime.split("/")[1] ?? "jpg").replace("jpeg", "jpg")}`);
+  };
+  const actions = r.status === "pending" && (
+    <div className="flex gap-2">
+      <button className="btn btn-primary flex-1" disabled={busy} onClick={approve}>✅ اعتمد وفعّل</button>
+      <button className="btn btn-ghost text-red-600" disabled={busy} onClick={reject}>رفض</button>
+    </div>
+  );
+  return (
+    <div className="card space-y-3 p-4">
+      <div className="flex items-start gap-3">
+        <button type="button" onClick={() => setOpen(true)} className="flex h-24 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--surface-2)] ring-1 ring-[var(--border)]" aria-label="عرض الإيصال">
+          {!r.has_file ? <span className="muted text-[11px]">محذوف</span> : isPdf ? <span className="text-center text-xs font-bold">📄<br />PDF</span> : url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <Spinner />}
+        </button>
+        <div className="min-w-0 flex-1 space-y-1 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="truncate">{r.tenant_name}</b>
+            <span className={`chip text-[11px] ${RECEIPT_STATUS[r.status]?.[1] ?? ""}`}>{RECEIPT_STATUS[r.status]?.[0] ?? r.status}</span>
+          </div>
+          <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>{r.username ? `@${r.username}` : ""} {r.phone ? `· ${c?.flag ?? ""} ${r.phone}` : ""}</div>
+          <div>{receiptWhat(r)}</div>
+          <div className="font-display text-lg font-extrabold text-violet-700 dark:text-violet-300">{sarNum(r.amount)} ر.س</div>
+          <div className="text-xs">على <b>{r.provider_name}</b> · رقم العملية: <b dir="ltr" className="font-mono">{r.txn_ref}</b></div>
+          <div className="muted text-[11px]">{fmtTime(r.created_at)}{r.reviewed_at ? ` · راجعه ${r.reviewed_by ?? ""} ${fmtTime(r.reviewed_at)}` : ""}</div>
+          {r.reject_reason && <div className="text-xs text-red-600">السبب: {r.reject_reason}</div>}
+        </div>
+      </div>
+      {r.dup_count > 0 && <Alert tone="warn">⚠️ نفس ملف الإيصال أو نفس رقم العملية موجود في {r.dup_count} إيصال ثاني — تأكد قبل الاعتماد.</Alert>}
+      {actions}
+      <Modal open={open} onClose={() => setOpen(false)} title={`إيصال «${r.tenant_name}» — ${sarNum(r.amount)} ر.س`}>
+        <ReceiptViewer url={url} isPdf={isPdf} onSave={save} />
+        <div className="mt-3">{actions}</div>
+      </Modal>
+    </div>
+  );
+}
+
+/** The receipt large: tap to zoom (actual size, scroll to move), open it full size, or save it. */
+function ReceiptViewer({ url, isPdf, onSave }: { url: string | null; isPdf: boolean; onSave: () => void }) {
+  const [zoom, setZoom] = useState(false);
+  if (!url) return <Spinner />;
+  return (
+    <div className="space-y-3">
+      {isPdf ? (
+        <div className="surface-2 rounded-2xl p-8 text-center text-sm">📄 الإيصال ملف PDF — افتحه بالحجم الكامل أو احفظه.</div>
+      ) : (
+        <div className={`rounded-2xl bg-[var(--surface-2)] ring-1 ring-[var(--border)] ${zoom ? "max-h-[70vh] overflow-auto" : "overflow-hidden"}`}>
+          <img src={url} alt="الإيصال" onClick={() => setZoom(!zoom)} className={zoom ? "max-w-none cursor-zoom-out" : "mx-auto max-h-[60vh] w-auto max-w-full cursor-zoom-in object-contain"} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!isPdf && <button className="btn btn-ghost text-sm" onClick={() => setZoom(!zoom)}>{zoom ? "🔍 تصغير" : "🔍 تكبير"}</button>}
+        <button className="btn btn-ghost text-sm" onClick={() => window.open(url, "_blank", "noopener")}>↗️ فتح بالحجم الكامل</button>
+        <button className="btn btn-ghost text-sm" onClick={onSave}>💾 حفظ</button>
+      </div>
+    </div>
+  );
+}
+
+const ACCOUNT_CURRENCIES: Array<[string, string]> = [["SAR", "ريال سعودي"], ["USD", "دولار"], ["YER", "ريال يمني"]];
+const KIND_NAMES: Record<string, string> = { bank: "بنك", wallet: "محفظة", exchange: "صرافة" };
+
+/** The owner's banks / wallets / exchange offices and their accounts (shown only to accounts allowed to pay by transfer). */
+function TransferMethodsEditor() {
+  const { data, reload } = useAsync(() => api<any[]>("/api/owner/payment-methods"), []);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("wallet");
+  const [logo, setLogo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api("/api/owner/payment-providers", { body: { name: name.trim(), kind, logo } });
+      toast("تمت الإضافة — أضف حساباته الحين");
+      setName("");
+      setLogo(null);
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const openAll = async () => {
+    if (!(await askConfirm({ title: "تفتح الدفع بالتحويل لكل العملاء الحاليين؟", message: "كل عميل حالي (على «حسب الرقم») يصير يشوف البنوك والمحافظ في «اشتراكي»، حتى لو رقمه مو يمني. العملاء الجدد يبقون حسب أرقامهم. تقدر تقفلها لأي عميل من تفاصيله.", confirmLabel: "افتحها للكل" }))) return;
+    try {
+      const r = await api<{ count: number }>("/api/owner/manual-pay/open-all", { body: {} });
+      toast(`انفتحت لـ ${r.count} عميل`);
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  return (
+    <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+      <div className="space-y-4">
+        <Card title="إضافة محفظة أو بنك أو صرافة">
+          <div className="space-y-3">
+            <Field label="الاسم"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="مثل: محفظة جيب" /></Field>
+            <Field label="النوع">
+              <div className="flex gap-2">
+                {Object.entries(KIND_NAMES).map(([k, l]) => (
+                  <button key={k} type="button" className={`flex-1 rounded-xl border px-3 py-2 text-sm font-bold ${kind === k ? "border-violet-500 bg-violet-500/10" : "border-[var(--border)]"}`} onClick={() => setKind(k)}>{l}</button>
+                ))}
+              </div>
+            </Field>
+            <Field label="الشعار (اختياري)"><LogoPicker value={logo} onChange={setLogo} /></Field>
+            <button className="btn btn-primary w-full" disabled={busy || !name.trim()} onClick={add}>{busy ? "…" : "إضافة"}</button>
+          </div>
+        </Card>
+        <Alert tone="info">تظهر هذي الحسابات <b>فقط</b> لأصحاب أرقام اليمن (+967) داخل «اشتراكي» وشراء الرسائل الإضافية، ولمن تفتحها له من تفاصيل العميل. ما تظهر قبل التسجيل ولا لغيرهم.</Alert>
+        <Card title="العملاء الحاليين">
+          <p className="muted mb-3 text-sm">عملاؤك الحاليين أغلبهم يمنيين وبعضهم لسا ما أضاف رقمه؟ افتحها لهم كلهم مرة وحدة.</p>
+          <button className="btn btn-ghost w-full" onClick={openAll}>افتح الدفع بالتحويل لكل العملاء الحاليين</button>
+        </Card>
+      </div>
+      <div className="space-y-4">
+        {!data ? <Spinner /> : !data.length ? <Empty title="ما فيه بنوك أو محافظ بعد" /> : data.map((p, i) => <ProviderCard key={p.id} p={p} first={i === 0} last={i === data.length - 1} reload={reload} />)}
+      </div>
+    </div>
+  );
+}
+
+function AccountForm({ initial, onSubmit, onCancel }: { initial?: any; onSubmit: (v: any) => Promise<void>; onCancel?: () => void }) {
+  const [f, setF] = useState({ holder: initial?.holder ?? "", number: initial?.number ?? "", currency: initial?.currency ?? "", note: initial?.note ?? "" });
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await onSubmit({ holder: f.holder.trim(), number: f.number.trim(), currency: f.currency || null, note: f.note.trim() || undefined });
+          if (!initial) setF({ holder: "", number: "", currency: "", note: "" });
+        } catch {
+          /* shown by the caller */
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <input className="input" placeholder="اسم المستلم / الحساب" value={f.holder} onChange={(e) => setF({ ...f, holder: e.target.value })} maxLength={120} required />
+      <input className="input" placeholder="رقم الحساب / المحفظة" dir="ltr" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} maxLength={80} required />
+      <select className="input" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} aria-label="العملة">
+        <option value="">العملة (اختياري)</option>
+        {ACCOUNT_CURRENCIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <input className="input sm:col-span-2" placeholder="ملاحظة (اختياري) — مثل: الفرع، أو «حوّل بالريال اليمني»" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={200} />
+      <div className="flex gap-2">
+        <button className="btn btn-primary flex-1" disabled={busy}>{busy ? "…" : initial ? "حفظ" : "إضافة الحساب"}</button>
+        {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel}>إلغاء</button>}
+      </div>
+    </form>
+  );
+}
+
+function ProviderCard({ p, first, last, reload }: { p: any; first: boolean; last: boolean; reload: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [name, setName] = useState(p.name);
+  const [kind, setKind] = useState(p.kind);
+  const [logo, setLogo] = useState<string | null>(p.logo);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [adding, setAdding] = useState(!p.accounts.length);
+  const call = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      toast(msg);
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+      throw e;
+    }
+  };
+  const curName = (c: string | null) => ACCOUNT_CURRENCIES.find(([k]) => k === c)?.[1] ?? "أي عملة";
+  return (
+    <Card
+      title={
+        <span className="flex items-center gap-2.5">
+          {p.logo ? <img src={p.logo} alt="" className="h-8 w-8 rounded-lg bg-white object-contain p-0.5 ring-1 ring-[var(--border)]" /> : <Icon name="bank" size={20} />}
+          {p.name}
+          <span className="chip surface-2 muted text-[11px]">{KIND_NAMES[p.kind] ?? "بنك"}</span>
+        </span>
+      }
+      action={
+        <span className="flex gap-1">
+          <button className="btn btn-ghost min-h-8 px-2 text-xs" disabled={first} aria-label="تحريك لأعلى" onClick={() => call(() => api(`/api/owner/payment-providers/${p.id}/move`, { body: { dir: "up" } }), "تم").catch(() => undefined)}>↑</button>
+          <button className="btn btn-ghost min-h-8 px-2 text-xs" disabled={last} aria-label="تحريك لأسفل" onClick={() => call(() => api(`/api/owner/payment-providers/${p.id}/move`, { body: { dir: "down" } }), "تم").catch(() => undefined)}>↓</button>
+          <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => setEdit(!edit)}>تعديل</button>
+          <button className="btn btn-ghost min-h-8 px-2 text-xs text-red-600" onClick={async () => (await askConfirm({ title: `حذف «${p.name}»؟`, message: "تنحذف مع كل حساباتها. الإيصالات القديمة تبقى باسمها.", confirmLabel: "حذف", danger: true })) && call(() => api(`/api/owner/payment-providers/${p.id}`, { method: "DELETE" }), "تم الحذف").catch(() => undefined)}>حذف</button>
+        </span>
+      }
+    >
+      {edit && (
+        <div className="mb-4 space-y-3 rounded-2xl bg-[var(--surface-2)] p-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} aria-label="الاسم" />
+            <select className="input" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="النوع">{Object.entries(KIND_NAMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </div>
+          <LogoPicker value={logo} onChange={setLogo} />
+          <button className="btn btn-primary w-full" onClick={() => call(() => api(`/api/owner/payment-providers/${p.id}`, { method: "PUT", body: { name: name.trim(), kind, logo } }), "تم الحفظ").then(() => setEdit(false), () => undefined)}>حفظ</button>
+        </div>
+      )}
+      <ul className="space-y-2">
+        {p.accounts.map((a: any) =>
+          editing === a.id ? (
+            <li key={a.id} className="rounded-2xl border border-violet-400 p-3">
+              <AccountForm initial={a} onCancel={() => setEditing(null)} onSubmit={(v) => call(() => api(`/api/owner/payment-accounts/${a.id}`, { method: "PUT", body: v }), "تم الحفظ").then(() => setEditing(null))} />
+            </li>
+          ) : (
+            <li key={a.id} className="flex items-center gap-3 rounded-2xl border border-[var(--border)] px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="chip bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">{curName(a.currency)}</span><span className="muted">{a.holder}</span></div>
+                <div className="font-mono font-bold" dir="ltr" style={{ textAlign: "right" }}>{a.number}</div>
+                {a.note && <div className="muted text-[11px]">{a.note}</div>}
+              </div>
+              <button className="btn btn-ghost min-h-8 px-2 text-xs" onClick={() => setEditing(a.id)}>تعديل</button>
+              <button className="btn btn-ghost min-h-8 px-2 text-xs text-red-600" onClick={async () => (await askConfirm({ title: "حذف هذا الحساب؟", confirmLabel: "حذف", danger: true })) && call(() => api(`/api/owner/payment-accounts/${a.id}`, { method: "DELETE" }), "تم الحذف").catch(() => undefined)}>حذف</button>
+            </li>
+          ),
+        )}
+      </ul>
+      {adding ? (
+        <div className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-3">
+          <AccountForm onSubmit={(v) => call(() => api(`/api/owner/payment-providers/${p.id}/accounts`, { body: v }), "تمت إضافة الحساب")} onCancel={p.accounts.length ? () => setAdding(false) : undefined} />
+        </div>
+      ) : (
+        <button className="btn btn-ghost mt-3 w-full text-xs" onClick={() => setAdding(true)}><Icon name="plus" size={15} />إضافة حساب آخر</button>
+      )}
+    </Card>
+  );
+}
+
+/** Customer details: who sees the transfer methods. */
+function ManualPaySelect({ t, onSaved }: { t: any; onSaved: () => void }) {
+  const set = async (mode: string) => {
+    try {
+      await api(`/api/owner/tenants/${t.id}/manual-pay`, { method: "PUT", body: { mode } });
+      toast("تم الحفظ");
+      onSaved();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    }
+  };
+  const auto = phoneCountry(t.phone)?.iso === "YE";
+  return (
+    <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <span className="font-semibold">🧾 الدفع بالتحويل:</span>
+      <select className="input min-h-8 w-auto py-1 text-xs" value={t.manual_pay ?? "auto"} onChange={(e) => set(e.target.value)}>
+        <option value="auto">حسب الرقم ({auto ? "يظهر له" : "ما يظهر له"})</option>
+        <option value="on">مفعّل دائمًا</option>
+        <option value="off">مقفل</option>
+      </select>
+    </label>
   );
 }

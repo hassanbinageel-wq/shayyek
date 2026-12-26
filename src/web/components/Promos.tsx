@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TransferModal, useTransfer, type TransferTarget } from "./TransferPay";
 import { api } from "../api";
 import { isNative, openExternal } from "../platform";
 import { OFFER_THEMES, type Offer } from "../../shared/promos";
@@ -46,6 +47,8 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
       .catch((e) => toast(e.message, "bad"));
   }, []);
   const pack: Pack | undefined = data?.packs.find((p: Pack) => p.id === sel);
+  const transfer = useTransfer();
+  const [transferTo, setTransferTo] = useState<TransferTarget | null>(null);
   const pay = async () => {
     if (!pack) return;
     setBusy(true);
@@ -99,7 +102,7 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
           )}
           {data.capped ? (
             <p className="text-center text-sm text-amber-700 dark:text-amber-300">وصلت حد الشحن لهذي الدورة ({data.settings.max_per_cycle} مرات) — تقدر ترقّي باقتك.</p>
-          ) : !data.card ? (
+          ) : !data.card && transfer?.allowed ? null : !data.card ? (
             <p className="text-center text-sm text-amber-700 dark:text-amber-300">الدفع بالبطاقة غير متاح حاليًا — تواصل معنا من «الدعم».</p>
           ) : (
             <div className="flex gap-2">
@@ -107,7 +110,11 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
               {onCancel && <button className="btn btn-ghost" onClick={onCancel}>لاحقًا</button>}
             </div>
           )}
-          <p className="muted text-center text-xs">بطاقة · مدى · Apple Pay — تنتقل لصفحة الدفع وترجع تلقائيًا</p>
+          {!data.capped && transfer?.allowed && pack && (
+            <button className="btn btn-ghost w-full" onClick={() => setTransferTo({ purpose: "topup", packId: pack.id, title: `${n(pack.messages)} رسالة`, amount: pack.price })}>💸 ادفع بالتحويل (محفظة / بنك)</button>
+          )}
+          <TransferModal target={transferTo} onClose={() => setTransferTo(null)} />
+          {data.card && <p className="muted text-center text-xs">بطاقة · مدى · Apple Pay — تنتقل لصفحة الدفع وترجع تلقائيًا</p>}
         </div>
       )}
     </>

@@ -109,6 +109,7 @@ import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp }
 import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
+import { approveReceipt, deleteTenantReceiptFiles, MANUAL_MODES, ManualPayError, manualPayAllowed, manualPlanQuote, ownReceipts, RECEIPT_MAX_BYTES, receiptsForOwner, rejectReceipt, submitReceipt, transferMethods } from "./services/manualpay";
 import { knownDevices, noteLogin } from "./services/logins";
 import { REPORT_SETTING, reportOffTenant } from "./services/monthlyreport";
 import { LOGIN_CHECK_AFTER, loginFailures, turnstileOn, verifyTurnstile } from "./services/turnstile";
@@ -302,8 +303,9 @@ async function publicCatalog(c: C) {
     // Small note next to every price (owner-set; empty hides it).
     price_note: priceNote ?? DEFAULT_PRICE_NOTE,
     rates: knownRates(rates),
-    // A bank / wallet with no account yet would show buyers an empty box.
-    payment_methods: payment_methods.filter((p) => p.accounts.length > 0),
+    // Banks / wallets are no longer public: only signed-in accounts allowed to pay by transfer see them
+    // (GET /api/manual-pay). Kept as an empty list for older app builds.
+    payment_methods: [] as typeof payment_methods,
     sales_contact: contact || null,
     // The activation-code box; its button goes to the owner's link, else the sales contact (no link = no button).
     code_box: { ...codeBox, button_url: codeBox.button_url || contact || "" },
@@ -1699,6 +1701,70 @@ export function createApp() {
     return c.json({ ok: true });
   });
 
+  // ---- Paying by transfer (bank / wallet + receipt): only accounts the server allows see any of it.
+  const holderPay = (c: C) =>
+    c.get("session").is_owner ? apiError(c, 409, "owner", "حساب المالك لا يحتاج اشتراكًا") : c.get("session").role !== "owner" ? apiError(c, 403, "holder_only", "الدفع لصاحب الحساب فقط") : null;
+  const manualErr = (c: C, e: unknown) => {
+    if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);
+    throw e;
+  };
+  api.get("/manual-pay", async (c) => {
+    const s = c.get("session");
+    if (s.is_owner || s.role !== "owner") return c.json({ allowed: false, methods: [], receipts: [] });
+    const allowed = await manualPayAllowed(c.env.DB, T(c));
+    const [methods, receipts, rates] = await Promise.all([
+      allowed ? transferMethods(c.env.DB) : Promise.resolve([]),
+      ownReceipts(c.env.DB, T(c)),
+      getSetting<ExchangeRates>(c.env.DB, OWNER_TENANT, "exchange_rates", DEFAULT_RATES),
+    ]);
+    return c.json({ allowed: allowed && methods.length > 0, methods, receipts, rates: knownRates(rates) });
+  });
+  // The price of a plan period by transfer (same as by card, less a running offer), before uploading.
+  api.get("/manual-pay/quote", async (c) => {
+    const no = holderPay(c);
+    if (no) return no;
+    if (!(await manualPayAllowed(c.env.DB, T(c)))) return apiError(c, 403, "not_allowed", "الدفع بالتحويل غير متاح لحسابك");
+    try {
+      const q = await manualPlanQuote(c.env, T(c), c.req.query("plan_id") ?? "");
+      return c.json({ amount: q.amount / 100, days: q.days, name: q.name, offer: !!q.offer_id });
+    } catch (e) {
+      return manualErr(c, e);
+    }
+  });
+  // The receipt file as the raw body; what it pays for in the query.
+  api.put("/manual-pay", async (c) => {
+    const no = holderPay(c);
+    if (no) return no;
+    const size = Number(c.req.header("Content-Length") ?? 0);
+    if (size > RECEIPT_MAX_BYTES) return apiError(c, 422, "size", "الإيصال أكبر من 10 ميجا");
+    if (!(await rateLimit(c.env.DB, `manual_pay:${T(c)}`, 10, 24 * 60 * 60_000))) return apiError(c, 429, "rate_limited", "رفعت إيصالات كثيرة اليوم — حاول بكرة");
+    const purpose = c.req.query("purpose") === "topup" ? "topup" : "plan";
+    const bytes = await c.req.arrayBuffer();
+    try {
+      const r = await submitReceipt(c.env, T(c), {
+        purpose,
+        planId: c.req.query("plan_id") ?? undefined,
+        packId: Number(c.req.query("pack_id")) || undefined,
+        providerId: Number(c.req.query("provider_id")) || 0,
+        txnRef: c.req.query("txn") ?? "",
+        mime: (c.req.header("Content-Type") ?? "").split(";")[0].trim().toLowerCase(),
+        bytes,
+        actor: c.get("session").username,
+      });
+      return c.json({ ok: true, id: r.id, amount: r.amount / 100 });
+    } catch (e) {
+      return manualErr(c, e);
+    }
+  });
+  // The customer withdraws a receipt still waiting (sent the wrong one).
+  api.delete("/manual-pay/:id", async (c) => {
+    const no = holderPay(c);
+    if (no) return no;
+    const r = await run(c.env.DB, "UPDATE manual_payments SET status = 'canceled', reviewed_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'", Date.now(), Number(c.req.param("id")) || 0, T(c));
+    if (!r.meta.changes) return apiError(c, 404, "not_found", "الإيصال غير موجود أو تمت مراجعته");
+    return c.json({ ok: true });
+  });
+
   // ---- Message top-ups (the customer's own cycle) and what the app shows on top: the out-of-messages window, offers.
   api.get("/topups", async (c) => {
     if (c.get("session").is_owner) return c.json({ packs: [], history: [] });
@@ -2241,7 +2307,7 @@ export function createApp() {
     const since = Date.now() - 30 * 86_400_000;
     const rows = await all<any>(
       c.env.DB,
-      `SELECT t.id, t.name, t.is_owner, t.status, t.notes, t.created_at, t.plan_id, t.plan_expires_at, t.plan_started_at, t.phone,
+      `SELECT t.id, t.name, t.is_owner, t.status, t.notes, t.created_at, t.plan_id, t.plan_expires_at, t.plan_started_at, t.phone, t.manual_pay,
               (SELECT p.name FROM plans p WHERE p.id = t.plan_id) AS plan_name,
               (SELECT p.free FROM plans p WHERE p.id = t.plan_id) AS plan_free,
               (SELECT u.messages FROM usage_counters u WHERE u.tenant_id = t.id
@@ -2456,6 +2522,7 @@ export function createApp() {
     for (const a of accounts) await disconnectAccount(c.env, a.id, { purge: true, actor }).catch(() => undefined);
     await deleteTenantSupportFiles(c.env, tenantId);
     await deleteTenantCardFonts(c.env, tenantId);
+    await deleteTenantReceiptFiles(c.env, tenantId);
     await deleteTenantData(c.env.DB, tenantId);
   };
   // Deletes a customer and all of its data (irreversible; the customer's exact name must be typed).
@@ -2494,7 +2561,7 @@ export function createApp() {
         `SELECT m.id, m.tenant_id, t.name AS tenant_name, m.messages, m.amount, m.source, m.created_by, m.created_at
            FROM message_credits m LEFT JOIN tenants t ON t.id = m.tenant_id ORDER BY m.id DESC LIMIT 100`,
       ),
-      all<{ pack_id: number; n: number }>(c.env.DB, "SELECT pack_id, COUNT(*) AS n FROM message_credits WHERE source = 'card' AND created_at > ? GROUP BY pack_id", since),
+      all<{ pack_id: number; n: number }>(c.env.DB, "SELECT pack_id, COUNT(*) AS n FROM message_credits WHERE source IN ('card', 'manual') AND created_at > ? GROUP BY pack_id", since),
     ]);
     const sold = Object.fromEntries(totals.map((r) => [r.pack_id, r.n]));
     return c.json({ card: cardEnabled(c.env), packs: packs.map((p) => ({ ...p, sold_30d: sold[p.id] ?? 0 })), settings, sales, plans: await listPlans(c.env.DB) });
@@ -2960,6 +3027,54 @@ export function createApp() {
     if (!p.ok) return p.res;
     await setSetting(c.env.DB, OWNER_TENANT, "feature_order", orderFeatures(p.data.order));
     return c.json({ ok: true });
+  });
+
+  // ---- Transfer receipts: review (approve = activate / add messages, reject = with a reason)
+  owner.get("/manual-payments", async (c) => {
+    const status = c.req.query("status") === "done" ? "done" : "pending";
+    const [rows, pending] = await Promise.all([receiptsForOwner(c.env.DB, status), first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id WHERE m.status = 'pending'")]);
+    return c.json({ receipts: rows, pending: pending?.n ?? 0 });
+  });
+  owner.get("/manual-payments/:id/file", async (c) => {
+    const m = await first<{ file_key: string; file_mime: string }>(c.env.DB, "SELECT file_key, file_mime FROM manual_payments WHERE id = ? AND file_key != ''", Number(c.req.param("id")) || 0);
+    const obj = m && c.env.MEDIA ? await c.env.MEDIA.get(m.file_key) : null;
+    if (!obj) return c.text("not found", 404);
+    return new Response(obj.body, { headers: { "Content-Type": m!.file_mime, "Cache-Control": "private, max-age=600", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } });
+  });
+  owner.post("/manual-payments/:id/approve", async (c) => {
+    try {
+      await approveReceipt(c.env, Number(c.req.param("id")) || 0, c.get("session").username);
+      return c.json({ ok: true });
+    } catch (e) {
+      if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);
+      throw e;
+    }
+  });
+  owner.post("/manual-payments/:id/reject", async (c) => {
+    const p = await parseBody(c, z.object({ reason: z.string().trim().min(3, "اكتب سبب الرفض — يوصل للعميل").max(300) }));
+    if (!p.ok) return p.res;
+    try {
+      await rejectReceipt(c.env, Number(c.req.param("id")) || 0, p.data.reason, c.get("session").username);
+      return c.json({ ok: true });
+    } catch (e) {
+      if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);
+      throw e;
+    }
+  });
+  // Who sees the transfer methods: by number (auto), always (on), never (off).
+  owner.put("/tenants/:tid/manual-pay", async (c) => {
+    const p = await parseBody(c, z.object({ mode: z.enum(MANUAL_MODES as [string, ...string[]]) }));
+    if (!p.ok) return p.res;
+    const r = await run(c.env.DB, "UPDATE tenants SET manual_pay = ?, updated_at = ? WHERE id = ? AND is_owner = 0", p.data.mode, Date.now(), Number(c.req.param("tid")) || 0);
+    if (!r.meta.changes) return apiError(c, 404, "not_found", "العميل غير موجود");
+    await audit(c.env.DB, T(c), c.get("session").username, "tenant.manual_pay", c.req.param("tid"), { mode: p.data.mode });
+    return c.json({ ok: true });
+  });
+  // Opens them at once for every current customer still on «by number» (the owner's existing customers).
+  owner.post("/manual-pay/open-all", async (c) => {
+    const r = await run(c.env.DB, "UPDATE tenants SET manual_pay = 'on', updated_at = ? WHERE is_owner = 0 AND manual_pay = 'auto'", Date.now());
+    await audit(c.env.DB, T(c), c.get("session").username, "tenant.manual_pay_all", "on", { count: r.meta.changes ?? 0 });
+    return c.json({ ok: true, count: r.meta.changes ?? 0 });
   });
 
   // ---- Payment methods (banks / wallets and their accounts), shown to buyers

@@ -289,13 +289,13 @@ const logoSchema = z
   .refine((v) => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "صيغة الشعار غير مدعومة");
 export const paymentProviderSchema = z.object({
   name: text(80).min(1, "اكتب اسم البنك"),
-  kind: z.enum(["bank", "wallet"]).default("bank"),
+  kind: z.enum(["bank", "wallet", "exchange"]).default("bank"),
   logo: logoSchema.nullable().optional(),
 });
 export const paymentAccountSchema = z.object({
   holder: text(120).min(1, "اكتب اسم الحساب"),
   number: text(80).min(1, "اكتب رقم الحساب"),
-  currency: z.enum(["SAR", "USD"]).nullable().optional(),
+  currency: z.enum(["SAR", "USD", "YER"]).nullable().optional(),
   note: text(200).optional(),
 });
 export const exchangeRatesSchema = z.object({
