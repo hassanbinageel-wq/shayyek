@@ -335,6 +335,9 @@ function videoInfo(url: string, timeoutMs = 6000): Promise<{ w: number; h: numbe
   });
 }
 
+/** Bytes as whole megabytes, for the limits shown to the customer. */
+const mb = (bytes: number | undefined) => Math.round((bytes ?? 0) / (1024 * 1024));
+
 /** The file's type; iPhone / iPad can hand over a video with no type, so it is told from its name then. */
 function mediaType(f: File): string {
   if (f.type) return f.type;
@@ -482,7 +485,18 @@ function PostEditor({ id, presetAt, off, limits, onClose, onSaved }: { id?: numb
               </div>
             </Field>
 
-            <Field label={kind === "CAROUSEL" ? `الملفات (${files.length} من ${limits.carouselMax})` : "الملف"} hint={kind === "REELS" ? "فيديو MP4/MOV حتى 300 ميجا، من 3 ثواني إلى 15 دقيقة." : kind === "STORY" ? "صورة أو فيديو (حتى 60 ثانية و100 ميجا)." : kind === "CAROUSEL" ? "صور وفيديوهات (الفيديو حتى 100 ميجا)، من 2 إلى 10، بالترتيب." : "الصورة تتحول تلقائيًا لـ JPEG."}>
+            <Field label={kind === "CAROUSEL" ? `الملفات (${files.length} من ${limits.carouselMax})` : "الملف"}>
+              {/* The size limit of the chosen kind, in plain sight (Meta's limits, as the server checks them). */}
+              <p className="mb-2 inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-800 dark:text-violet-200">
+                <span aria-hidden>📏</span>
+                {kind === "REELS"
+                  ? `الحد الأقصى: فيديو ${mb(limits.reelBytes)} ميقا · من 3 ثواني إلى 15 دقيقة · MP4 أو MOV`
+                  : kind === "STORY"
+                    ? `الحد الأقصى: فيديو ${mb(limits.videoBytes)} ميقا و60 ثانية · الصورة بأي حجم (تتصغّر تلقائيًا)`
+                    : kind === "CAROUSEL"
+                      ? `من ${limits.carouselMin ?? 2} إلى ${limits.carouselMax} ملفات بالترتيب · الفيديو حتى ${mb(limits.videoBytes)} ميقا · الصور بأي حجم (تتصغّر تلقائيًا)`
+                      : "الصورة بأي حجم · تتصغّر وتتحول لـ JPEG تلقائيًا (الصيغة اللي تقبلها Meta)"}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {files.map((f, i) => (
                   <div key={f.key} className="relative">
