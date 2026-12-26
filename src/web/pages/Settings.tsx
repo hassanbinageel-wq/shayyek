@@ -197,6 +197,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
 
           {active === "notifications" && <section id="set-notifications" className="max-w-3xl space-y-4">
             <PushCard />
+            <MonthlyReportCard />
             <NotificationsCard />
           </section>}
 
@@ -370,5 +371,29 @@ function KnownDevices() {
       </ul>
       <p className="muted mt-2 text-xs">🔐 أي دخول من جهاز جديد يوصلك عنه إشعار (وإيميل لو إيميلك مؤكَّد). إذا شفت جهاز ما تعرفه: غيّر كلمة المرور واضغط «إنهاء الجلسات الأخرى».</p>
     </div>
+  );
+}
+
+/** «كم جابت لك شيّك» by email on the 1st of each month (to the account's confirmed email). */
+function MonthlyReportCard() {
+  const { data, reload } = useAsync(() => api<{ enabled: boolean }>("/api/settings/monthly-report").catch(() => null), []);
+  if (!data) return null;
+  return (
+    <Card title="📧 التقرير الشهري بالإيميل">
+      <Toggle
+        checked={data.enabled}
+        onChange={async (v) => {
+          try {
+            await api("/api/settings/monthly-report", { method: "PUT", body: { enabled: v } });
+            toast(v ? "بيوصلك التقرير أول كل شهر ✅" : "تم إيقاف التقرير الشهري");
+            reload();
+          } catch (e: any) {
+            toast(e.message, "bad");
+          }
+        }}
+        label="«كم جابت لك شيّك» أول كل شهر"
+        description="ملخص الشهر اللي راح: كم شخص ردّت عليه شيّك، والوقت اللي وفّرته، والضغطات والطلبات، وأفضل أتمتة — على إيميلك المؤكَّد."
+      />
+    </Card>
   );
 }

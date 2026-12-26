@@ -38,6 +38,9 @@ export interface Env {
   FCM_SERVICE_ACCOUNT_JSON?: string;
   // Optional: Resend (resend.com) for password-recovery emails; sender address on the verified domain.
   RESEND_API_KEY?: string;
+  /** Cloudflare Turnstile: the public site key (sent to the page) and the secret (server check). Both, or it stays off. */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Resend webhook signing secret (whsec_…) for received email (support@ → tickets). */
   RESEND_WEBHOOK_SECRET?: string;
   /** Resend key with full access, used only to read received emails (the sending key stays sending-only). */

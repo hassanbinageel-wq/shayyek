@@ -13,6 +13,7 @@ import { Landing } from "./Landing";
 import { bioCredentials, bioUser, disableBio, offerBioLater } from "../lib/biometric";
 import { Spinner } from "../components/ui";
 import { RecoveryPage } from "./Recovery";
+import { TurnstileBox } from "../components/TurnstileBox";
 
 export function LoginPage({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState<{ needs_setup: boolean; setup_enabled: boolean; missing_secrets: string[] } | null>(null);
@@ -22,6 +23,8 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
   const [setupToken, setSetupToken] = useState("");
   // Two-step login: shown after the right password when the account has it switched on.
   const [needTotp, setNeedTotp] = useState(false);
+  // «تحقق أنك إنسان»: always on sign-up; on login once the server asks for it (after a few wrong passwords).
+  const [needHuman, setNeedHuman] = useState(false);
   const [totp, setTotp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -190,6 +193,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
         setNeedTotp(true);
         return;
       }
+      if (e2.code === "captcha_required") setNeedHuman(true);
       setError(e2.details?.map((d) => d.message).join("، ") || e2.message);
     } finally {
       setBusy(false);
@@ -286,6 +290,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
               <Icon name="fingerprint" size={22} />الدخول بالبصمة <span className="muted text-xs font-normal" dir="ltr">{bio}</span>
             </button>
           )}
+          {!status?.needs_setup && (register || needHuman) && <TurnstileBox />}
           <button type="submit" className="btn btn-primary min-h-12 w-full text-[15px]" disabled={busy || !status}>
             {busy ? "…" : status?.needs_setup ? "إنشاء حساب الإدارة والدخول" : freeSignup ? (codeSentTo === email.trim() ? "تأكيد الرمز وإنشاء الحساب" : "أرسل رمز التأكيد لإيميلي") : cardSignup ? "إنشاء الحساب والانتقال للدفع" : register ? "إنشاء الحساب والدخول" : "تسجيل الدخول"}
           </button>

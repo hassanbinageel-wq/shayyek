@@ -109,6 +109,8 @@ import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLAT
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
 import { knownDevices, noteLogin } from "./services/logins";
+import { REPORT_SETTING, reportOffTenant } from "./services/monthlyreport";
+import { LOGIN_CHECK_AFTER, loginFailures, turnstileOn, verifyTurnstile } from "./services/turnstile";
 import { parseFaqText } from "../shared/support";
 import { emptyMenu, extrasProblem, findNode, keywordsProblem, menuParts, menuProblem, parseMenuRoot, type DmMenu, type MenuNode } from "../shared/menu";
 import { syncMenuProfile } from "./services/menuProfile";
@@ -961,11 +963,29 @@ export function createApp() {
     return c.json({ ok: true, next: "احذف SETUP_TOKEN من أسرار Worker الآن (wrangler secret delete SETUP_TOKEN)" });
   });
 
+  // «تحقق أنك إنسان» (Cloudflare Turnstile): the page asks for the site key; the forms send the token in a header.
+  const humanCheck = async (c: C) =>
+    (await verifyTurnstile(c.env, c.req.header("X-Turnstile-Token"), clientIp(c))) ? null : apiError(c, 403, "captcha_required", "تحقق أنك إنسان (المربع فوق الزر) وحاول مرة ثانية");
+  // «إيقاف هذا التقرير» from the monthly email: a signed link (no sign-in), turning only that email off.
+  app.get("/api/public/report-off", async (c) => {
+    const tid = await reportOffTenant(c.env, c.req.query("t") ?? "");
+    c.header("Content-Security-Policy", PAGE_CSP);
+    if (!tid) return c.html(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:Tahoma,Arial,sans-serif;text-align:center;padding:40px">الرابط غير صالح.</body></html>`, 400);
+    await setSetting(c.env.DB, tid, REPORT_SETTING, false);
+    return c.html(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:Tahoma,Arial,sans-serif;text-align:center;padding:40px;color:#0f172a"><h2>تم إيقاف التقرير الشهري ✅</h2><p style="color:#64748b">تقدر ترجّعه من الإعدادات › الإشعارات في شيّك.</p></body></html>`);
+  });
+  app.get("/api/public/turnstile", (c) => c.json({ site_key: turnstileOn(c.env) ? c.env.TURNSTILE_SITE_KEY : null }));
+
   app.post("/api/auth/login", async (c) => {
     const ip = clientIp(c);
     if (!(await rateLimit(c.env.DB, `login:${ip}`, 10, 15 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، انتظر 15 دقيقة");
     const p = await parseBody(c, loginSchema);
     if (!p.ok) return p.res;
+    // After a few wrong passwords from this connection, the login asks «تحقق أنك إنسان» too.
+    if (turnstileOn(c.env) && (await loginFailures(c.env.DB, ip)) >= LOGIN_CHECK_AFTER) {
+      const blocked = await humanCheck(c);
+      if (blocked) return blocked;
+    }
     const user = await first<{ id: number; username: string; password_hash: string; failed_attempts: number; locked_until: number | null; tenant_id: number; tenant_status: string; totp_enabled_at: number | null; totp_ciphertext: string | null; totp_iv: string | null; totp_last_step: number | null; totp_recovery: string | null; disabled_at: number | null }>(
       c.env.DB,
       // The store name logs in without caring about upper/lower case (exact match preferred).
@@ -980,6 +1000,7 @@ export function createApp() {
       ? await verifyPassword(p.data.password, user.password_hash, c.env.PASSWORD_PEPPER)
       : (await hashPassword(p.data.password, c.env.PASSWORD_PEPPER || "x", Number(c.env.PBKDF2_ITERATIONS || 100_000)), false);
     if (!user || !valid) {
+      await rateLimit(c.env.DB, `loginfail:${ip}`, 1_000_000, 3_600_000);
       if (user) await loginFailed(c.env, user, "password", now);
       else await audit(c.env.DB, OWNER_TENANT, "system", "auth.login_failed", undefined, { reason: "unknown_user" }).catch(() => undefined);
       return apiError(c, 401, "invalid_credentials", "بيانات الدخول غير صحيحة");
@@ -1013,6 +1034,8 @@ export function createApp() {
   // ---- Forgot password: a one-time link to the confirmed email. Same answer whether or not the account exists.
   app.post("/api/auth/forgot", async (c) => {
     if (!(await rateLimit(c.env.DB, `forgot:${clientIp(c)}`, 5, 60 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد ساعة");
+    const notHuman = await humanCheck(c);
+    if (notHuman) return notHuman;
     const p = await parseBody(c, z.object({ login: z.string().trim().min(2).max(254) }));
     if (!p.ok) return p.res;
     if (!emailEnabled(c.env)) return apiError(c, 503, "email_off", "استرجاع كلمة المرور بالإيميل غير مفعّل بعد — تواصل مع إدارة الخدمة");
@@ -1034,6 +1057,8 @@ export function createApp() {
   // The free plan's sign-up confirms the email first: this sends the code to type into the sign-up form.
   app.post("/api/auth/register/email-code", async (c) => {
     if (!(await rateLimit(c.env.DB, `signup_code:${clientIp(c)}`, 6, 60 * 60_000))) return apiError(c, 429, "rate_limited", "طلبات كثيرة — حاول بعد ساعة");
+    const notHuman = await humanCheck(c);
+    if (notHuman) return notHuman;
     const p = await parseBody(c, z.object({ email: z.string().trim().max(254).email("اكتب إيميل صحيح") }));
     if (!p.ok) return p.res;
     if (await isDisposable(c.env.DB, p.data.email)) return apiError(c, 422, "email_disposable", "النظام يرفض الإيميلات المؤقتة");
@@ -1051,6 +1076,8 @@ export function createApp() {
   // that account starts without a plan and is activated by the card payment.
   app.post("/api/auth/register", async (c) => {
     if (!(await rateLimit(c.env.DB, `register:${clientIp(c)}`, 5, 60 * 60_000))) return apiError(c, 429, "rate_limited", "محاولات كثيرة، حاول بعد ساعة");
+    const notHuman = await humanCheck(c);
+    if (notHuman) return notHuman;
     const p = await parseBody(c, registerSchema);
     if (!p.ok) return p.res;
     const now = Date.now();
@@ -6127,6 +6154,14 @@ export function createApp() {
   });
 
   // Backup of configuration only — never tokens, secrets, sessions or personal data.
+  // The customer's switch for the monthly email report (on unless turned off).
+  api.get("/settings/monthly-report", async (c) => c.json({ enabled: (await getSetting<boolean>(c.env.DB, T(c), REPORT_SETTING, true)) !== false }));
+  api.put("/settings/monthly-report", async (c) => {
+    const p = await parseBody(c, z.object({ enabled: z.boolean() }));
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, T(c), REPORT_SETTING, p.data.enabled);
+    return c.json({ enabled: p.data.enabled });
+  });
   api.get("/settings/backup", async (c) => {
     const t = T(c);
     const [settingsObj, campaigns, keywords, media, templates] = await Promise.all([

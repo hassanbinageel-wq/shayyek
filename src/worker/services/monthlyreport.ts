@@ -1,0 +1,123 @@
+import type { Env } from "../env";
+import { all, first, getSetting, OWNER_TENANT, setSetting } from "../lib/db";
+import { tzOffsetMinutes } from "./analytics";
+import { emailLayout, esc, sendEmail } from "./email";
+import { valueReport } from "./growth";
+import { getEntitlement } from "./plans";
+
+/**
+ * «كم جابت لك شيّك» by email on the 1st of each month: last month's numbers, the change from the month before and
+ * the best automation, to the account holder's confirmed email. A few customers per minute (one email each), each
+ * once a month; off per customer from the settings or the link in the email.
+ */
+export const REPORT_SETTING = "monthly_report_email";
+const SENT_KEY = "monthly_report_sent";
+const PER_RUN = 4;
+
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+async function hmac(secret: string, data: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
+  return Array.from(sig.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+/** The «إيقاف هذا التقرير» link's token: the customer id, signed (works without signing in, only for that switch). */
+export async function reportOffToken(env: Env, tenantId: number): Promise<string> {
+  return `${tenantId}.${await hmac(`${env.TOKEN_ENC_KEY}|monthly-report`, String(tenantId))}`;
+}
+export async function reportOffTenant(env: Env, token: string): Promise<number | null> {
+  const m = token.match(/^(\d{1,10})\.([0-9a-f]{32})$/);
+  if (!m) return null;
+  const id = Number(m[1]);
+  return (await reportOffToken(env, id)) === token ? id : null;
+}
+
+/** The email for one customer (null when the month had nothing to show). */
+export async function buildMonthlyReport(env: Env, tenantId: number, now = Date.now()) {
+  const tz = (await getSetting<string>(env.DB, tenantId, "timezone", "Asia/Riyadh")) || "Asia/Riyadh";
+  const off = tzOffsetMinutes(tz, now);
+  const r = await valueReport(env.DB, tenantId, off, 1, now);
+  if (!r.people && !r.replies) return null;
+  const prev = await valueReport(env.DB, tenantId, off, 2, now);
+  const top = await first<{ name: string; n: number }>(
+    env.DB,
+    `SELECT c.name, COUNT(DISTINCT f.participant_id) AS n FROM conversation_flows f JOIN campaigns c ON c.id = f.campaign_id
+      WHERE c.tenant_id = ? AND f.is_demo = 0 AND f.created_at >= ? AND f.created_at < ? GROUP BY c.id ORDER BY n DESC LIMIT 1`,
+    tenantId,
+    r.month.from,
+    r.month.to,
+  );
+  const acc = await first<{ username: string | null }>(env.DB, "SELECT username FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0 ORDER BY status = 'active' DESC, id LIMIT 1", tenantId);
+  const name = (await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", tenantId))?.name ?? "";
+  const month = MONTHS[r.month.m - 1];
+  const prevMonth = MONTHS[prev.month.m - 1];
+  const change = prev.people > 0 ? Math.round(((r.people - prev.people) / prev.people) * 100) : null;
+  const tile = (icon: string, value: string, label: string) =>
+    `<td style="width:50%;padding:6px"><div style="background:#f6f4fc;border-radius:14px;padding:12px"><div style="font-size:18px">${icon}</div><div style="font-size:22px;font-weight:bold;color:#0f172a">${esc(value)}</div><div style="font-size:12px;color:#64748b">${esc(label)}</div></div></td>`;
+  const tiles = [
+    tile("⏱️", r.hours_saved >= 1 ? `${fmt(r.hours_saved)} ساعة` : `${fmt(r.hours_saved * 60)} دقيقة`, "وقت وفّرته عليك"),
+    tile("💬", fmt(r.replies), "رد أرسلناه (عام وخاص)"),
+    tile("🔗", fmt(r.clicked), "ضغطوا رابطك"),
+    r.store && r.store.orders ? tile("🛍️", `${fmt(r.store.orders)} طلب`, `من أكواد الأتمتة · ${fmt(r.store.revenue)} ر.س`) : tile("✅", fmt(r.delivered), "وصلهم المحتوى"),
+  ];
+  const html = [
+    `<div style="background:linear-gradient(135deg,#7c3aed,#c026d3 60%,#f97316);background-color:#7c3aed;border-radius:18px;color:#fff;padding:18px;text-align:center;margin:4px 0 8px"><div style="font-size:40px;font-weight:bold">${fmt(r.people)}</div><div style="font-size:15px">شخص ردّت عليهم شيّك بدالك</div></div>`,
+    `<table role="presentation" style="width:100%;border-collapse:collapse"><tr>${tiles[0]}${tiles[1]}</tr><tr>${tiles[2]}${tiles[3]}</tr></table>`,
+    change !== null && change !== 0
+      ? `<p style="margin:10px 0;background:${change > 0 ? "#ecfdf5" : "#fef3c7"};color:${change > 0 ? "#065f46" : "#92400e"};border-radius:12px;padding:10px;text-align:center;font-weight:bold;font-size:14px">${change > 0 ? "📈 أكثر" : "📉 أقل"} من ${esc(prevMonth)} بـ ${Math.abs(change)}%</p>`
+      : "",
+    top && top.n ? `<p style="margin:10px 0;border:1px solid #ede9fe;border-radius:12px;padding:10px;font-size:14px;color:#334155">🏆 أفضل أتمتة: <b style="color:#6d28d9">«${esc(top.name)}»</b> — ${fmt(top.n)} شخص</p>` : "",
+  ].join("");
+  const subject = `🎁 ${month}: ردّت شيّك على ${fmt(r.people)} شخص${r.hours_saved >= 1 ? ` ووفّرت عليك ${fmt(r.hours_saved)} ساعة` : ""}`;
+  const text = [
+    `كم جابت لك شيّك في ${month}`,
+    `ردّت على ${fmt(r.people)} شخص بدالك، ووفّرت عليك تقريبًا ${r.hours_saved >= 1 ? `${fmt(r.hours_saved)} ساعة` : `${fmt(r.hours_saved * 60)} دقيقة`}.`,
+    `${fmt(r.replies)} رد · ${fmt(r.clicked)} ضغطوا رابطك${r.store?.orders ? ` · ${fmt(r.store.orders)} طلب (${fmt(r.store.revenue)} ر.س)` : ""}`,
+    change !== null && change !== 0 ? `${change > 0 ? "أكثر" : "أقل"} من ${prevMonth} بـ ${Math.abs(change)}%` : "",
+    top?.n ? `أفضل أتمتة: «${top.name}» — ${fmt(top.n)} شخص` : "",
+  ].filter(Boolean);
+  return { month: monthKey(r.month.y, r.month.m), subject, text, html, title: `كم جابت لك شيّك في ${month} 🎁`, who: [name, acc?.username ? `@${acc.username}` : ""].filter(Boolean).join(" · ") };
+}
+
+/** Run every minute: from the 1st of the month (09:00 Riyadh) a few customers at a time, each once a month. */
+export async function runMonthlyReports(env: Env, now = Date.now()): Promise<number> {
+  if (!env.RESEND_API_KEY) return 0;
+  const riyadh = new Date(now + 3 * 3_600_000);
+  if (riyadh.getUTCDate() > 3 || (riyadh.getUTCDate() === 1 && riyadh.getUTCHours() < 9)) return 0;
+  // The month being reported (the one before this one, Riyadh time).
+  const rep = new Date(Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth() - 1, 1));
+  const key = monthKey(rep.getUTCFullYear(), rep.getUTCMonth() + 1);
+  const rows = await all<{ id: number; email: string }>(
+    env.DB,
+    `SELECT t.id, u.email FROM tenants t JOIN admin_users u ON u.tenant_id = t.id AND u.role = 'owner' AND u.email_verified_at IS NOT NULL
+      WHERE t.status = 'active' AND t.id != ? AND t.is_owner = 0
+        AND NOT EXISTS (SELECT 1 FROM app_settings s WHERE s.key = 't' || t.id || ':' || ? AND s.value = ?)
+        AND NOT EXISTS (SELECT 1 FROM app_settings s WHERE s.key = 't' || t.id || ':' || ? AND s.value = 'false')
+      GROUP BY t.id ORDER BY t.id LIMIT ?`,
+    OWNER_TENANT,
+    SENT_KEY,
+    JSON.stringify(key),
+    REPORT_SETTING,
+    PER_RUN,
+  );
+  let sent = 0;
+  const base = (env.PUBLIC_BASE_URL || "https://shayyek.sa").replace(/\/$/, "");
+  for (const t of rows) {
+    // Marked first, so a failure never sends the same report twice.
+    await setSetting(env.DB, t.id, SENT_KEY, key);
+    if (!(await getEntitlement(env.DB, t.id, now)).active) continue;
+    const m = await buildMonthlyReport(env, t.id, now).catch(() => null);
+    if (!m || m.month !== key) continue;
+    const offUrl = `${base}/api/public/report-off?t=${encodeURIComponent(await reportOffToken(env, t.id))}`;
+    const r = await sendEmail(env, {
+      to: t.email,
+      subject: m.subject,
+      text: `${m.text.join("\n")}\n\nإيقاف هذا التقرير: ${offUrl}`,
+      html: emailLayout({ title: m.title, lines: m.who ? [m.who] : [], html: m.html, button: { label: "افتح لوحة التحكم", url: `${base}/#/` }, footer: "وصلك هذا الإيميل لأنه مؤكَّد في حسابك في شيّك.", footerLink: { label: "إيقاف هذا التقرير", url: offUrl } }),
+    });
+    if (r.ok) sent++;
+  }
+  return sent;
+}

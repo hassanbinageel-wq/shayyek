@@ -1,4 +1,5 @@
 import { API_BASE, deviceToken, isNative, PLAY_BUILD } from "./platform";
+import { needsHumanCheck, takeTurnstileToken } from "./lib/turnstile";
 
 export class ApiError extends Error {
   constructor(
@@ -33,6 +34,11 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const method = opts.method ?? (opts.body !== undefined ? "POST" : "GET");
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  // «تحقق أنك إنسان»: the latest Turnstile token goes with sign-up / login / password-reset requests (once each).
+  if (needsHumanCheck(path)) {
+    const t = takeTurnstileToken();
+    if (t) headers["X-Turnstile-Token"] = t;
+  }
   if (isNative) {
     const t = await deviceToken.get();
     if (t) headers["Authorization"] = `Bearer ${t}`;

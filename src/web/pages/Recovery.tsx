@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
 import { Alert, Field } from "../components/ui";
+import { TurnstileBox } from "../components/TurnstileBox";
 
 /** «Forgot password» (#/forgot) and the page the emailed link opens (#/reset?token=…). Shown before sign-in. */
 export function RecoveryPage({ mode }: { mode: "forgot" | "reset" }) {
@@ -57,6 +58,7 @@ function Forgot() {
         <input className="input" dir="ltr" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} required minLength={2} />
       </Field>
       {error && <Alert tone="bad">{error}</Alert>}
+      <TurnstileBox />
       <button type="submit" className="btn btn-primary min-h-12 w-full" disabled={busy || login.trim().length < 2}>{busy ? "…" : "أرسل رابط الاسترجاع"}</button>
     </form>
   );
