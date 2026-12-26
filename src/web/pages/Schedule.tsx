@@ -60,7 +60,7 @@ export function SchedulePage() {
   const fbView = pf === "facebook" || (pf === "" && fbAvail && !!meta && (!igOk || !meta.connected));
   return (
     <div className="space-y-5">
-      <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وجدولة الأتمتة." />
+      <PageHeader title="الجدولة" subtitle="جدولة نشر المنشورات والريلز والستوري على حسابك، وربط أتمتة بكل منشور." />
       {fbAvail && <PlatformFilter value={pf} onChange={setPf} />}
       {composer && <FbPostComposer onClose={() => setComposer(false)} onSent={() => { setComposer(false); setFbKey((k) => k + 1); }} />}
       {fbView && fbx.posts ? (
@@ -76,7 +76,6 @@ export function SchedulePage() {
           </div>
         </Card>
       ) : !meta ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
-      <ScheduledCampaigns pf={pf} fbAvail={fbAvail} />
     </div>
   );
 }
@@ -688,40 +687,6 @@ function MediaViewer({ items, start, post, onClose }: { items: any[]; start: num
         )}
       </div>
     </Modal>
-  );
-}
-
-// ---- campaigns with a start / end time (unchanged behavior) -------------------------------------------------------
-
-function ScheduledCampaigns({ pf, fbAvail }: { pf: Platform; fbAvail: boolean }) {
-  const { data: campaigns } = useAsync(() => api<any[]>("/api/campaigns"), []);
-  // Only Instagram automations have a start and end date; Facebook automations run while they are active.
-  const scheduled = pf === "facebook" ? [] : (campaigns ?? []).filter((c) => c.schedule_start || c.schedule_end);
-  return (
-    <Card title="الأتمتة المجدولة" action={<Link to="/campaigns/new" className="btn btn-ghost min-h-9 text-xs"><Icon name="plus" size={15} />أتمتة جديدة</Link>}>
-      <p className="muted mb-3 text-sm">حدد بداية ونهاية أي أتمتة من محرر الأتمتة ← خطوة «الجدول والأولوية والتكرار». الأتمتة ترد فقط داخل الفترة، والرسائل تلتزم بنوافذ Meta وقت التنفيذ.</p>
-      {pf === "facebook" ? (
-        <p className="muted py-4 text-center text-sm">أتمتة فيسبوك تشتغل طول ما هي «نشطة». تحديد بداية ونهاية لها قريبًا.</p>
-      ) : !scheduled.length ? (
-        <p className="muted py-4 text-center text-sm">ما فيه أتمتة بموعد محدد. الأتمتة بدون موعد تشتغل طول ما هي «نشطة».</p>
-      ) : (
-        <div className="divide-y divide-[var(--border)]">
-          {scheduled.map((c) => {
-            const now = Date.now();
-            const state = c.schedule_end && c.schedule_end < now ? "انتهت" : c.schedule_start && c.schedule_start > now ? "مجدولة" : c.status === "active" ? "تعمل الآن" : "متوقفة";
-            return (
-              <div key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <span className="chip surface-2">{state}</span>
-                {fbAvail && <PlatformMark platform="instagram" />}
-                <b className="min-w-0 flex-1 truncate">{c.name}</b>
-                <span className="muted text-xs">{c.schedule_start ? `من ${fmtTime(c.schedule_start)}` : "من التفعيل"} — {c.schedule_end ? `إلى ${fmtTime(c.schedule_end)}` : "بدون نهاية"}</span>
-                <Link to={`/campaigns/${c.id}`} className="btn btn-ghost min-h-9 px-3 text-xs">تعديل</Link>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Card>
   );
 }
 
