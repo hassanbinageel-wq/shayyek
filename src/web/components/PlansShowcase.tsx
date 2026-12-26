@@ -15,6 +15,8 @@ export interface Catalog {
   card_button_label?: string;
   /** Note next to every price (e.g. «شامل الضريبة المضافة 15%»); empty = none. */
   price_note?: string;
+  /** Plan points not offered to customers yet (e.g. facebook, whatsapp): not shown at all. */
+  hidden_features?: string[];
 }
 
 /** Points shown on a plan card before «عرض كل المزايا». */
@@ -23,7 +25,7 @@ const TOP_FEATURES = 5;
 const n = (v: number | null) => (v === null ? "غير محدود" : v.toLocaleString("en-US"));
 
 /** Every point of a plan, each with a hover / tap explanation, in the order the owner set. */
-export function Features({ limits, order, hideMissing = false }: { limits: PlanLimits; order?: string[]; hideMissing?: boolean }) {
+export function Features({ limits, order, hideMissing = false, hidden = [] }: { limits: PlanLimits; order?: string[]; hideMissing?: boolean; hidden?: string[] }) {
   const row = (key: string, on: boolean, text: string, hint?: string) => (
     <li key={key} className="flex items-start gap-2">
       <span className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full ${on ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-[var(--border)] text-[var(--text-2)]"}`}>
@@ -40,7 +42,7 @@ export function Features({ limits, order, hideMissing = false }: { limits: PlanL
     if (k === "staff") return row(k, (limits.staff ?? 0) !== 0, `الموظفين: ${limits.staff === null ? "حتى 10" : limits.staff ? `${limits.staff} ${limits.staff === 1 ? "موظف" : "موظفين"}` : "بدون"}`, LIMIT_HINTS.staff);
     return row(k, !!(limits as any)[k], FEATURE_LABELS[k], FEATURE_HINTS[k]);
   };
-  const keys = orderFeatures(order);
+  const keys = orderFeatures(order).filter((k) => !hidden.includes(k));
   if (!hideMissing) return <ul className="space-y-2 text-sm">{keys.map(render)}</ul>;
   // Plan cards: the first points the plan includes (in the owner's order); the rest of what it includes, and
   // what it lacks, fold into one line so cards stay the same height and plans compare at a glance.
@@ -203,7 +205,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
               ) : onChoose ? (
                 <button type="button" onClick={onChoose} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>اشترك في {p.name}</button>
               ) : null}
-              <div className="mt-4 flex-1"><Features limits={p.limits} order={catalog.feature_order} hideMissing /></div>
+              <div className="mt-4 flex-1"><Features limits={p.limits} order={catalog.feature_order} hidden={catalog.hidden_features} hideMissing /></div>
             </div>
           );
         })}

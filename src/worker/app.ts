@@ -269,7 +269,7 @@ const knownRates = (r: ExchangeRates): ExchangeRates => ({ USD: 1, SAR: Number(r
 
 /** What a buyer needs to see: active plans (with structured prices), exchange rates, payment accounts and the contact link. */
 async function publicCatalog(c: C) {
-  const [plans, rates, payment_methods, contact, featured, order, cardLabel, priceNote, codeBox] = await Promise.all([
+  const [plans, rates, payment_methods, contact, featured, order, cardLabel, priceNote, codeBox, fbOpen, waOpen] = await Promise.all([
     listPlans(c.env.DB),
     getSetting<ExchangeRates>(c.env.DB, OWNER_TENANT, "exchange_rates", DEFAULT_RATES),
     listPaymentMethods(c.env.DB),
@@ -279,6 +279,8 @@ async function publicCatalog(c: C) {
     getSetting<string>(c.env.DB, OWNER_TENANT, "card_button_label", ""),
     getSetting<string | null>(c.env.DB, OWNER_TENANT, "price_note", null),
     codeBoxOf(c.env.DB),
+    getSetting<boolean>(c.env.DB, OWNER_TENANT, "facebook_customers", false),
+    getSetting<boolean>(c.env.DB, OWNER_TENANT, "whatsapp_customers", false),
   ]);
   return {
     plans: plans
@@ -305,6 +307,9 @@ async function publicCatalog(c: C) {
     featured: featured ?? { plan_id: "pro", label: "الأكثر طلبًا" },
     // The order the plan points are listed in (set by the owner by dragging).
     feature_order: orderFeatures(order),
+    // Plan points customers cannot use yet: left out of the prices and the plan finder until the owner turns them on
+    // for everyone («فيسبوك للعملاء» / «واتساب للعملاء»), then shown on their own.
+    hidden_features: [...(fbOpen === true ? [] : ["facebook"]), ...(waOpen === true ? [] : ["whatsapp"])],
   };
 }
 

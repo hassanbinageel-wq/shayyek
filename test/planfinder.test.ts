@@ -61,3 +61,18 @@ describe("«وش الباقة المناسبة لك؟»", () => {
     expect(recommendPlan([], rates, { needs: [], messages: 50, campaigns: 1, draws: 1, staff: 1 })).toBeNull();
   });
 });
+
+describe("plan points customers cannot use yet", () => {
+  it("Facebook and WhatsApp stay out of the prices until the owner opens them, then show on their own", async () => {
+    const { exports } = await import("cloudflare:workers");
+    const { DB, resetDb } = await import("./helpers");
+    const { setSetting, OWNER_TENANT } = await import("../src/worker/lib/db");
+    await resetDb();
+    const get = async () => ((await (await (exports as any).default.fetch(new Request("https://hsn.example.workers.dev/api/public/plans"))).json()) as any).hidden_features;
+    expect(await get()).toEqual(["facebook", "whatsapp"]);
+    await setSetting(DB, OWNER_TENANT, "facebook_customers", true);
+    expect(await get()).toEqual(["whatsapp"]);
+    await setSetting(DB, OWNER_TENANT, "whatsapp_customers", true);
+    expect(await get()).toEqual([]);
+  });
+});

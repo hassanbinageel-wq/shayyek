@@ -45,6 +45,8 @@ export function PlanFinder({ catalog, onPick }: { catalog: Catalog; onPick: (pla
       </button>
     );
 
+  // Features not offered to customers yet (Facebook / WhatsApp until the owner opens them) are not asked about.
+  const needList = NEEDS.filter((n) => !(catalog.hidden_features ?? []).includes(n.key));
   const toggle = (k: NeedKey) => setNeeds((n) => (n.includes(k) ? n.filter((v) => v !== k) : [...n, k]));
   const p = r?.plan;
   const before = p && p.price_amount !== null ? convertPrice(p.price_amount, p.price_currency, "SAR", catalog.rates) : null;
@@ -64,8 +66,8 @@ export function PlanFinder({ catalog, onPick }: { catalog: Catalog; onPick: (pla
           <div>
             <h3 className="font-display flex items-center gap-2 text-base font-extrabold"><span className="grad grid size-7 place-items-center rounded-full text-xs text-white">1</span>وش تبي شيّك يسوي لك؟</h3>
             <p className="muted mt-0.5 text-xs">تقدر تختار أكثر من شي</p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-              {NEEDS.map((n) => {
+            <div className={`mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 ${needList.length > 8 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+              {needList.map((n) => {
                 const on = needs.includes(n.key);
                 return (
                   <button key={n.key} type="button" aria-pressed={on} title={n.hint} onClick={() => toggle(n.key)} className={`relative flex min-h-[86px] flex-col items-start gap-1 rounded-2xl border-2 p-3 text-start text-sm font-bold transition ${on ? "border-violet-500 bg-violet-500/10" : "border-[var(--border)] hover:border-violet-300"}`}>
