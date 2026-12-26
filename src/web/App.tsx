@@ -44,6 +44,7 @@ const FacebookWizard = lazyPage(() => import("./pages/FacebookWizard"), "Faceboo
 const FacebookStatsPage = lazyPage(() => import("./pages/FacebookStats"), "FacebookStatsPage");
 const CampaignStatsPage = lazyPage(() => import("./pages/CampaignStats"), "CampaignStatsPage");
 const InboxPage = lazyPage(() => import("./pages/Inbox"), "InboxPage");
+const QuickRepliesPage = lazyPage(() => import("./pages/Inbox"), "QuickRepliesPage");
 const DrawsHomePage = lazyPage(() => import("./pages/Draws"), "DrawsHomePage");
 const DrawPage = lazyPage(() => import("./pages/Draws"), "DrawPage");
 const CardDesignsPage = lazyPage(() => import("./pages/CardDesigns"), "CardDesignsPage");
@@ -109,6 +110,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: strin
     { to: "/schedule", label: "الجدولة", icon: "calendar" },
     { to: "/draws", label: "السحوبات", icon: "gift" },
     { to: "/inbox", label: "الرسائل", icon: "inbox" },
+    { to: "/quick-replies", label: "الردود السريعة", icon: "grid" },
     { to: "/store", label: "المتجر", icon: "bag" },
     { to: "/analytics", label: "التحليلات", icon: "chart" },
   ] },
@@ -352,6 +354,7 @@ export function App() {
       case "/draws/wheel": page = <WheelsPage />; break;
       case "/store/orders": page = <OrderTrackingPage />; break;
       case "/inbox": page = <InboxPage />; break;
+      case "/quick-replies": page = <QuickRepliesPage />; break;
       case "/simulator": page = <SimulatorPage />; break;
       case "/settings": page = <SettingsPage theme={theme} setTheme={setTheme} onLogout={logout} username={username} />; break;
       case "/download": page = PLAY_BUILD ? <DashboardPage /> : <DownloadPage />; break;

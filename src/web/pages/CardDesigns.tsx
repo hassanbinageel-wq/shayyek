@@ -7,25 +7,50 @@ import { CARD_FONTS, CARD_ICONS, CARD_LAYOUTS, CARD_SIZES, CARD_THEMES, CARD_VAR
 import { RemixIcon, remixExists, remixName } from "../components/RemixIcon";
 import { compressBackground, compressLogo, loadCardFont, renderCard } from "../lib/card";
 
-/** «السحوبات»: two parts — «عجلة الحظ» and «القرعة» (its draws and the congratulation card designs). */
-/** The section tabs in their own row under the page title, so they stay in the same place on every page. */
-export function DrawsTabs({ active, children }: { active: "wheel" | "draws" | "designs"; children?: ReactNode }) {
-  const pill = (to: string, on: boolean, label: string) => (
-    <Link to={to} className={`rounded-full px-4 py-1.5 font-semibold ${on ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
+/**
+ * «السحوبات»: two big cards to pick the part (عجلة الحظ / القرعة), each with a line on what it does and how many the
+ * customer has; under «القرعة» a small switch between its log and the congratulation designs, with the page's action
+ * button beside it, and the page's longer note under them.
+ */
+export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws" | "designs"; children?: ReactNode; note?: ReactNode }) {
+  const { data: wheels } = useAsync(() => api<{ wheels: unknown[] }>("/api/wheels").then((r) => r.wheels.length).catch(() => null), []);
+  const { data: draws } = useAsync(() => api<unknown[]>("/api/draws").then((r) => r.length).catch(() => null), []);
+  // «عجلة وحدة» · «عجلتين» · «5 عجلات» · «15 عجلة»
+  const count = (n: number | null | undefined, word: string, two: string, many: string) =>
+    n == null ? null : n === 0 ? "ما فيه بعد" : n === 1 ? `${word} وحدة` : n === 2 ? two : `${n >= 300 ? "+300" : n} ${n <= 10 ? many : word}`;
+  const card = (to: string, on: boolean, icon: string, title: string, desc: string, n: string | null) => (
+    <Link
+      to={to}
+      aria-current={on ? "page" : undefined}
+      className={`flex min-w-0 items-center gap-3 rounded-2xl border-2 p-3 transition sm:p-3.5 ${on ? "border-violet-500 bg-violet-500/10 shadow-[0_0_0_4px_rgba(139,92,246,0.1)]" : "border-[var(--border)] bg-[var(--surface)] hover:border-violet-300"}`}
+    >
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-2xl sm:size-12" aria-hidden>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <b className="font-display block text-base font-extrabold sm:text-lg">{title}</b>
+        <span className="muted block truncate text-xs sm:text-[13px]">{desc}</span>
+      </span>
+      {n && <span className="hidden shrink-0 rounded-full bg-violet-500/10 px-2.5 py-1 text-xs font-bold text-violet-700 sm:inline dark:text-violet-300">{n}</span>}
+    </Link>
+  );
+  const sub = (to: string, on: boolean, label: string) => (
+    <Link to={to} className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${on ? "bg-[var(--surface)] shadow" : "muted"}`}>{label}</Link>
   );
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="surface-2 inline-flex rounded-full p-1 text-sm">
-        {pill("/draws/wheel", active === "wheel", "🎡 عجلة الحظ")}
-        {pill("/draws", active !== "wheel", "🎲 القرعة")}
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+        {card("/draws/wheel", active === "wheel", "🎡", "عجلة الحظ", "اللي يعلّق يلف ويربح كود خصم", count(wheels, "عجلة", "عجلتين", "عجلات"))}
+        {card("/draws", active !== "wheel", "🎲", "القرعة", "اختيار فائز عادل من التعليقات", count(draws, "قرعة", "قرعتين", "قرعات"))}
       </div>
-      {active !== "wheel" && (
-        <div className="inline-flex rounded-full border border-[var(--border)] p-1 text-xs">
-          {pill("/draws", active === "draws", "🎁 قرعة جديدة")}
-          {pill("/draws/designs", active === "designs", "🎨 تصاميم التهنئة")}
-        </div>
-      )}
-      {children}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {active !== "wheel" ? (
+          <div className="surface-2 inline-flex rounded-full p-1">
+            {sub("/draws", active === "draws", "📋 السجل")}
+            {sub("/draws/designs", active === "designs", "🎨 تصاميم التهنئة")}
+          </div>
+        ) : <span />}
+        {children}
+      </div>
+      {note && <p className="muted text-sm">{note}</p>}
     </div>
   );
 }
@@ -442,8 +467,7 @@ export function CardDesignsPage() {
   };
   return (
     <div className="space-y-4">
-      <PageHeader title="🎨 تصاميم بطاقات التهنئة" subtitle="صمّم بطاقة الفوز مرة وحدة، واختَرها في أي سحب لإرسالها للفائزين." />
-      <DrawsTabs active="designs" />
+      <DrawsTabs active="designs" note="صمّم بطاقة الفوز مرة وحدة، واختَرها في أي سحب لإرسالها للفائزين." />
       {editing ? (
         <Editor initial={editing} account={account?.username} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
       ) : (

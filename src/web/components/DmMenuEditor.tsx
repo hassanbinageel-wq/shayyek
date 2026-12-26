@@ -73,19 +73,19 @@ export function DmMenuEditor({ platform = "instagram" }: { platform?: "instagram
   return (
     <div className="space-y-4">
       {!available && (
-        <Alert tone="warn">القائمة التلقائية مو ضمن باقتك الحالية. تقدر تجهّزها الحين، والتشغيل يحتاج باقة فيها «القائمة التلقائية»{PLAY_BUILD ? "." : <> — <a className="font-bold underline" href="#/subscription">اشتراكي</a>.</>}</Alert>
+        <Alert tone="warn">الردود السريعة مو ضمن باقتك الحالية. تقدر تجهّزها الحين، والتشغيل يحتاج باقة فيها «الردود السريعة»{PLAY_BUILD ? "." : <> — <a className="font-bold underline" href="#/subscription">اشتراكي</a>.</>}</Alert>
       )}
       <div className={`card flex items-center gap-3 p-4 ${menu.enabled ? "ring-1 ring-emerald-400/60" : ""}`}>
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-xl">💬</span>
         <div className="min-w-0 flex-1">
-          <b className="font-display block text-base">القائمة التلقائية{fb ? " — ماسنجر" : " — إنستقرام"}</b>
+          <b className="font-display block text-base">الردود السريعة{fb ? " — ماسنجر" : " — إنستقرام"}</b>
           <span className={`text-xs font-bold ${menu.enabled ? "text-emerald-600" : "muted"}`}>
             {menu.enabled ? "● شغّالة" : !menu.root.children.length ? "○ متوقفة — أضف زر واحد على الأقل" : "○ متوقفة"}
             {" · "}{byWords ? `لما يكتب: ${(menu.keywords ?? []).slice(0, 3).join("، ") || "—"}` : menu.trigger === "every" ? "مع كل رسالة" : menu.trigger === "first" ? "أول رسالة فقط" : "مرة كل 24 ساعة"}
           </span>
         </div>
         <label className="relative inline-flex shrink-0 cursor-pointer items-center">
-          <input type="checkbox" className="peer sr-only" checked={menu.enabled} disabled={!menu.enabled && !canTurnOn} onChange={(e) => save({ ...menu, enabled: e.target.checked }, e.target.checked ? "تم تشغيل القائمة ✅" : "تم إيقاف القائمة")} aria-label="تشغيل القائمة التلقائية" />
+          <input type="checkbox" className="peer sr-only" checked={menu.enabled} disabled={!menu.enabled && !canTurnOn} onChange={(e) => save({ ...menu, enabled: e.target.checked }, e.target.checked ? "تم تشغيل القائمة ✅" : "تم إيقاف القائمة")} aria-label="تشغيل الردود السريعة" />
           <span className="h-7 w-12 rounded-full bg-[var(--border)] transition peer-checked:bg-emerald-500 peer-disabled:opacity-40" />
           <span className="absolute right-1 top-1 h-5 w-5 rounded-full bg-white shadow transition peer-checked:-translate-x-5" />
         </label>
@@ -402,7 +402,7 @@ export function MenuSimulator() {
     if (!t) return;
     setText("");
     const next = [...chat, { from: "user" as const, text: t }];
-    if (!menu.root.children.length) next.push({ from: "note", text: "القائمة فاضية — أضف أزرار من «الرسائل ← القائمة التلقائية»." });
+    if (!menu.root.children.length) next.push({ from: "note", text: "القائمة فاضية — أضف أزرار من «الردود السريعة»." });
     else if (menu.trigger === "keywords" && !(menu.keywords ?? []).some((k) => k.trim() && matchKeyword(normalizeText(t, { unifyAlef: true }), k, "contains", { unifyAlef: true })))
       next.push({ from: "note", text: `ما فيها كلمة من كلماتك (${(menu.keywords ?? []).join("، ")}) — فما توصله القائمة.` });
     else {
@@ -489,7 +489,7 @@ function LinkEditor({ node, onChange }: { node: MenuNode; onChange: (n: MenuNode
 /** How the automatic menu works, in short. */
 export function MenuHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Modal open={open} onClose={onClose} title="القائمة التلقائية — كيف تشتغل؟">
+    <Modal open={open} onClose={onClose} title="الردود السريعة — كيف تشتغل؟">
       <div className="space-y-3 text-sm leading-relaxed">
         <p>رسالة توصل للشخص لما يراسلك، وتحتها أزرار. كل زر يرسل له محتوى تكتبه أنت، ومعه رابط لو تبي، وتحته أزرار جديدة لخطوة ثانية — وهكذا حتى {MENU_LIMITS.depth} مستويات.</p>
         <ul className="muted list-disc space-y-1 pr-5">

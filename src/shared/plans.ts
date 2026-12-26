@@ -77,7 +77,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   scheduling: "جدولة نشر المنشورات والريلز والستوري",
   store: "ربط المتجر (سلة) وتحليل الطلبات والمبيعات",
   utm: "روابط Google Analytics (UTM) لكل أتمتة",
-  dm_menu: "القائمة التلقائية في الرسائل",
+  dm_menu: "الردود السريعة في الرسائل",
   facebook: "ربط صفحة فيسبوك (التعليقات وماسنجر)",
   whatsapp: "ربط واتساب للأعمال (الردود التلقائية والرسائل)",
 };
@@ -203,6 +203,7 @@ export const MESSAGE_LINKS: Array<{ to: string; label: string }> = [
   { to: "/store", label: "تحليل المتجر" },
   { to: "/connection", label: "الربط" },
   { to: "/inbox", label: "الرسائل" },
+  { to: "/quick-replies", label: "الردود السريعة" },
   { to: "/support", label: "الدعم" },
   { to: "/settings", label: "الإعدادات" },
   { to: "/download", label: "تنزيل آخر تحديث للتطبيق" },

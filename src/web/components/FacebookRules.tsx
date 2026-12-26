@@ -119,7 +119,7 @@ export function FbRepliesLog({ open, onClose, replies }: { open: boolean; onClos
           {replies.map((r) => (
             <li key={r.id} className="surface-2 rounded-xl p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <b className="truncate">{r.rule_name ?? (r.keyword === "القائمة" ? "القائمة التلقائية" : "أتمتة محذوفة")}{r.keyword && r.keyword !== "القائمة" ? ` · «${r.keyword}»` : ""}</b>
+                <b className="truncate">{r.rule_name ?? (r.keyword === "القائمة" ? "الردود السريعة" : "أتمتة محذوفة")}{r.keyword && r.keyword !== "القائمة" ? ` · «${r.keyword}»` : ""}</b>
                 <span className="muted shrink-0 text-xs">{fmtTime(r.created_at)}</span>
               </div>
               <div className="text-xs">

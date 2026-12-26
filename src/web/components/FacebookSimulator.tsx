@@ -20,11 +20,11 @@ const WHY: Record<string, string> = {
   nothing_to_send: "الأتمتة ما فيها رد",
   welcome: "رسالة الترحيب",
   keyword: "رد على كلمة",
-  menu_sent: "القائمة التلقائية",
+  menu_sent: "الردود السريعة",
   order_status: "رد «وين طلبي؟»",
   menu_option: "رد زر من القائمة",
   sent: "رد على التعليق",
-  menu_off: "القائمة التلقائية حق ماسنجر متوقفة أو فاضية — شغّلها من «الرسائل» ← «القائمة التلقائية»",
+  menu_off: "الردود السريعة حق ماسنجر متوقفة أو فاضية — شغّلها من «الردود السريعة»",
 };
 
 /** Simulator for Facebook: a comment on a post or a Messenger message, answered like the live automation (dry run). */
@@ -92,12 +92,12 @@ export function FacebookSimulator({ pageName, pictureUrl, mode = "rules" }: { pa
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_340px_minmax(0,1fr)]">
-      <Card title={menuMode ? "💬 تجربة القائمة التلقائية (ماسنجر)" : "السيناريو"}>
+      <Card title={menuMode ? "💬 تجربة الردود السريعة (ماسنجر)" : "السيناريو"}>
         <div className="space-y-4">
           {menuMode ? (
             <p className="muted text-sm">اكتب أي رسالة كأنك شخص يراسل صفحتك، وتوصلك القائمة. اضغط أزرارها وتشوف رد كل زر. القائمة اللي تشوفها هي آخر نسخة محفوظة.</p>
           ) : (<>
-          <Field label="الأتمتة" hint="اختيار أتمتة يجرّبها حتى لو متوقفة. بدون اختيار تُستخدم الأتمتات النشطة والقائمة التلقائية.">
+          <Field label="الأتمتة" hint="اختيار أتمتة يجرّبها حتى لو متوقفة. بدون اختيار تُستخدم الأتمتات النشطة والردود السريعة.">
             <select className="input" value={ruleId} onChange={(e) => pick(e.target.value ? Number(e.target.value) : "")}>
               <option value="">— الأتمتة النشطة —</option>
               {data?.rules.map((r) => <option key={r.id} value={r.id}>{r.name} · {FB_KIND_LABEL[r.kind]}</option>)}

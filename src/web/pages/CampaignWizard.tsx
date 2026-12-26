@@ -745,7 +745,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       case 13:
         return (
           <div className="space-y-3">
-            <p className="muted text-sm">لما يعلّق الشخص بالكلمة يوصله في الخاص أول رسالة مع أزرارها، وكل زر يرسل رده وأزراره. هذي القائمة خاصة بهالأتمتة وما تأثر على «القائمة التلقائية» في الرسائل.</p>
+            <p className="muted text-sm">لما يعلّق الشخص بالكلمة يوصله في الخاص أول رسالة مع أزرارها، وكل زر يرسل رده وأزراره. هذي القائمة خاصة بهالأتمتة وما تأثر على «الردود السريعة» في الرسائل.</p>
             <CampaignMenuEditor root={form.menu_root ?? firstRoot()} onChange={(r) => set("menu_root", r)} />
             <p className="muted text-xs">Meta تسمح برسالة خاصة واحدة لكل تعليق خلال 7 أيام؛ التنقل بعدها يكمل لما يضغط الشخص زر. كل رسالة ينحسب من رسائل باقتك.</p>
           </div>

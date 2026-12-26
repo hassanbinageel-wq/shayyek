@@ -321,11 +321,7 @@ export function WheelsPage() {
   };
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="🎡 عجلة الحظ"
-        subtitle="يعلّق الشخص، يوصله في الخاص رابط عجلة، يلف مرة وحدة ويربح كود خصم من متجرك. الفائز يُحسب على الخادم بشكل عادل."
-      />
-      <DrawsTabs active="wheel">
+      <DrawsTabs active="wheel" note="يعلّق الشخص، يوصله في الخاص رابط عجلة، يلف مرة وحدة ويربح كود خصم من متجرك. الفائز يُحسب على الخادم بشكل عادل.">
         <button className="btn btn-primary" disabled={!data.allowed || !free.length} onClick={() => setEdit("new")}>+ عجلة جديدة</button>
       </DrawsTabs>
       {!data.allowed && <Alert tone="warn">باقتك الحالية ما تشمل عجلة الحظ. رقِّ باقتك من «اشتراكي».</Alert>}

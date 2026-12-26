@@ -4681,7 +4681,7 @@ export function createApp() {
     if (d.track_clicks && !ent.limits.link_tracking) d.track_clicks = false;
     // «قائمة تفاعلية»: needs the menu in the plan and a complete tree with at least one button.
     if (d.send_menu) {
-      if (!ent.owner && !ent.limits.dm_menu) return apiError(c, 403, "plan", "القائمة التفاعلية غير متاحة في باقتك — تحتاج باقة فيها «القائمة التلقائية».");
+      if (!ent.owner && !ent.limits.dm_menu) return apiError(c, 403, "plan", "القائمة التفاعلية غير متاحة في باقتك — تحتاج باقة فيها «الردود السريعة».");
       const root = d.menu_root!;
       const problem = menuProblem(root) ?? (!root.children.length && !root.link ? "أضف زر واحد على الأقل تحت الرسالة الأولى" : null);
       if (problem) return apiError(c, 400, "menu", problem);
@@ -6014,7 +6014,7 @@ export function createApp() {
     const parts = menuParts(p.data as DmMenu);
     if (parts.auto || parts.ice || parts.persistent) {
       const e = await ENT(c);
-      if (!e.owner && !(e.active && e.limits.dm_menu)) return apiError(c, 403, "plan_feature", "القائمة التلقائية مو ضمن باقتك — رقّ باقتك من «اشتراكي»");
+      if (!e.owner && !(e.active && e.limits.dm_menu)) return apiError(c, 403, "plan_feature", "الردود السريعة مو ضمن باقتك — رقّ باقتك من «اشتراكي»");
     }
     if (fb) {
       await setSetting(c.env.DB, T(c), "fb_dm_menu", p.data);

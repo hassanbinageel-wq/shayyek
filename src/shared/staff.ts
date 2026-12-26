@@ -41,6 +41,7 @@ export const PAGE_PERMS: Record<string, StaffPerm[] | "all"> = {
   "/analytics": ["analytics"],
   "/store": ["store", "draws"], // «المتجر»: store analytics, and the prize wheel (with draws)
   "/inbox": ["inbox"],
+  "/quick-replies": ["inbox"], // «الردود السريعة» (the DM menu) goes with the messages
   "/draws": ["draws"],
   "/templates": ["campaigns"],
   "/simulator": ["campaigns"],

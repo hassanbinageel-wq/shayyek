@@ -196,8 +196,8 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
   );
 }
 
-export function InboxPage() {
-  const [view, setView] = useState<"chats" | "menu">(() => (location.hash.includes("view=menu") ? "menu" : "chats"));
+/** «الردود السريعة» (the DM menu): its own page in the sidebar, under «الرسائل». */
+export function QuickRepliesPage() {
   const [help, setHelp] = useState(false);
   const [menuPlatform, setMenuPlatform] = useState<"instagram" | "facebook">("instagram");
   // The platform choice shows once a Facebook page is connected (and the plan includes Facebook).
@@ -205,40 +205,35 @@ export function InboxPage() {
   useEffect(() => {
     api<any>("/api/facebook").then((r) => setFbMenu(!!r?.allowed && !!r?.page)).catch(() => undefined);
   }, []);
-  if (view === "menu")
-    return (
-      <div className="space-y-4">
-        <PageHeader
-          title="الرسائل"
-          subtitle="رسالة بأزرار توصل للي يراسلك أو يكتب كلمة تحددها، وكل زر يفتح محتوى ورابط وأزرار جديدة."
-          actions={<button type="button" className="min-h-10 px-1 text-sm font-bold underline decoration-red-500 decoration-1 underline-offset-[6px] hover:text-red-600" onClick={() => setHelp(true)}>كيف تشتغل؟</button>}
-        />
-        <MenuHelp open={help} onClose={() => setHelp(false)} />
-        <InboxTabs view={view} setView={setView} />
-        {fbMenu && (
-          <div className="grid max-w-md grid-cols-2 gap-2" role="group" aria-label="المنصة">
-            {(["instagram", "facebook"] as const).map((k) => (
-              <button key={k} type="button" aria-pressed={menuPlatform === k} onClick={() => setMenuPlatform(k)} className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-right font-bold transition ${menuPlatform === k ? (k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : "border-pink-500 bg-pink-500/5") : "border-[var(--border)] hover:bg-[var(--surface-2)]"}`}>
-                <BrandTile brand={k} size={36} />
-                {k === "instagram" ? "إنستقرام" : "ماسنجر (فيسبوك)"}
-              </button>
-            ))}
-          </div>
-        )}
-        <DmMenuEditor key={menuPlatform} platform={fbMenu ? menuPlatform : "instagram"} />
-      </div>
-    );
-  return <Chats tabs={<InboxTabs view={view} setView={setView} />} />;
-}
-
-function InboxTabs({ view, setView }: { view: "chats" | "menu"; setView: (v: "chats" | "menu") => void }) {
   return (
-    <div className="flex gap-1.5">
-      {([["chats", "المحادثات"], ["menu", "القائمة التلقائية"]] as const).map(([k, l]) => (
-        <button key={k} type="button" onClick={() => setView(k)} className={`rounded-xl border px-3 py-1.5 text-sm font-bold ${view === k ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300" : "border-[var(--border)] muted"}`}>{l}</button>
-      ))}
+    <div className="space-y-4">
+      <PageHeader
+        title="الردود السريعة"
+        subtitle="رسالة بأزرار توصل للي يراسلك أو يكتب كلمة تحددها، وكل زر يفتح محتوى ورابط وأزرار جديدة."
+        actions={<button type="button" className="min-h-10 px-1 text-sm font-bold underline decoration-red-500 decoration-1 underline-offset-[6px] hover:text-red-600" onClick={() => setHelp(true)}>كيف تشتغل؟</button>}
+      />
+      <MenuHelp open={help} onClose={() => setHelp(false)} />
+      {fbMenu && (
+        <div className="grid max-w-md grid-cols-2 gap-2" role="group" aria-label="المنصة">
+          {(["instagram", "facebook"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={menuPlatform === k} onClick={() => setMenuPlatform(k)} className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-right font-bold transition ${menuPlatform === k ? (k === "facebook" ? "border-[#0866FF] bg-[#0866FF]/5" : "border-pink-500 bg-pink-500/5") : "border-[var(--border)] hover:bg-[var(--surface-2)]"}`}>
+              <BrandTile brand={k} size={36} />
+              {k === "instagram" ? "إنستقرام" : "ماسنجر (فيسبوك)"}
+            </button>
+          ))}
+        </div>
+      )}
+      <DmMenuEditor key={menuPlatform} platform={fbMenu ? menuPlatform : "instagram"} />
     </div>
   );
+}
+
+export function InboxPage() {
+  // Old links to the menu tab («#/inbox?view=menu») now open its own page.
+  useEffect(() => {
+    if (location.hash.includes("view=menu")) location.replace("#/quick-replies");
+  }, []);
+  return <Chats tabs={null} />;
 }
 
 function Chats({ tabs }: { tabs: React.ReactNode }) {
@@ -311,7 +306,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
     <div className="space-y-4">
       <div className={open !== null ? "hidden lg:block" : ""}>
         <PageHeader title="الرسائل" subtitle="المحادثات التي بدأتها الأتمتة أو وصلتك عبر الخاص. الرد اليدوي متاح خلال 24 ساعة من آخر رسالة من الشخص." />
-        <div className="mt-3">{tabs}</div>
+        {tabs ? <div className="mt-3">{tabs}</div> : null}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[400px_minmax(0,1fr)] lg:items-start">
         {/* The list scrolls inside its own panel (mouse wheel / finger); the page and the open conversation stay put. */}

@@ -323,11 +323,7 @@ export function DrawsHomePage() {
   const STATUS: Record<string, string> = { draft: "مسودة", drawing: "قيد السحب", drawn: "اكتمل" };
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="🎲 القرعة"
-        subtitle="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن."
-      />
-      <DrawsTabs active="draws">
+      <DrawsTabs active="draws" note="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن.">
         <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ قرعة جديدة</button>
       </DrawsTabs>
       <PlatformChooser

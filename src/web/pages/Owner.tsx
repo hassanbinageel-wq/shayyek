@@ -106,8 +106,8 @@ function AppVersionPill({ v }: { v?: string | null }) {
   const latest = !!released && v === released;
   const title = v === "old" ? "تطبيق قديم (قبل ما يصير يرسل رقم نسخته) — يحتاج تحديث" : latest ? "التطبيق على آخر نسخة" : `التطبيق على ${v}${released ? ` — آخر نسخة ${released}` : ""}`;
   return (
-    <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${latest ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`} dir="ltr">
-      📱 {latest ? `${v} ✓` : v === "old" ? "يتوفر إصدار أحدث للتطبيق" : `${v} · يتوفر إصدار أحدث`}
+    <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${latest ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>
+      📱 {latest ? <bdi dir="ltr">{v} ✓</bdi> : v === "old" ? "نسخة قديمة" : <><bdi dir="ltr">{v}</bdi> · قديمة</>}
     </span>
   );
 }
@@ -352,6 +352,7 @@ function CustomersTab() {
                   />
                 </div>
               )}
+              {t.app_version && <p className="muted mt-2 flex items-center gap-1.5 text-[11px]">التطبيق: <AppVersionPill v={t.app_version} /></p>}
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
@@ -456,7 +457,6 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
               <span className="muted shrink-0">لم يدخل بعد</span>
             )}
           </div>
-          {t.app_version && <div className="mt-1"><AppVersionPill v={t.app_version} /></div>}
         </div>
       </div>
       <div className="flex items-center gap-1.5 justify-self-end lg:order-last">

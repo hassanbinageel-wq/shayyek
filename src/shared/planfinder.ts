@@ -9,7 +9,7 @@ export type NeedKey = "comments" | "story" | "dm_menu" | "draws" | "wheel" | "st
 export const NEEDS: Array<{ key: NeedKey; icon: string; label: string; hint: string }> = [
   { key: "comments", icon: "💬", label: "ردود على التعليقات", hint: "اللي يعلّق على منشورك يوصله رد تلقائي في الخاص" },
   { key: "story", icon: "📲", label: "ردود الستوري والمنشن", hint: "رد تلقائي لما أحد يرد على الستوري أو يمنشنك" },
-  { key: "dm_menu", icon: "🧭", label: "قائمة أزرار في الرسائل", hint: "اللي يراسلك توصله أزرار (الأسعار، التوصيل…) وكل زر له رد" },
+  { key: "dm_menu", icon: "🧭", label: "الردود السريعة (أزرار في الرسائل)", hint: "اللي يراسلك توصله أزرار (الأسعار، التوصيل…) وكل زر له رد" },
   { key: "draws", icon: "🎲", label: "سحوبات وقرعة", hint: "اختيار فائز عشوائي عادل من تعليقات منشور" },
   { key: "wheel", icon: "🎡", label: "عجلة الحظ وأكواد خصم", hint: "اللي يعلّق يلف العجلة ويربح كود خصم من متجرك" },
   { key: "store", icon: "🛍️", label: "ربط متجر سلة والمبيعات", hint: "تعرف كم طلب ومبيعات جابت كل أتمتة" },
