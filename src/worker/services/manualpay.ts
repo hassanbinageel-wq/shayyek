@@ -10,6 +10,7 @@ import { all, audit, first, OWNER_TENANT, run } from "../lib/db";
 import { hex, randomToken } from "../lib/crypto";
 import { notify } from "./notify";
 import { discounted, offerDiscount } from "./offers";
+import { findCoupon } from "./customers";
 import { listPaymentMethods } from "./payments";
 import { extendPlan, PERIOD_DAYS } from "./plans";
 import { withSchedulingNotice } from "./publish";
@@ -50,8 +51,11 @@ export async function transferMethods(db: D1Database) {
   return (await listPaymentMethods(db)).filter((p) => p.accounts.length > 0);
 }
 
-/** What one period of a plan costs by transfer: the same SAR price as by card, less a running offer. */
-export async function manualPlanQuote(env: Env, tenantId: number, planId: string, now = Date.now()) {
+/**
+ * What one period of a plan costs by transfer: the same SAR price as by card, less a running offer or a discount
+ * coupon typed on the plans page (the bigger of the two; they do not add up), as the card payment charges.
+ */
+export async function manualPlanQuote(env: Env, tenantId: number, planId: string, now = Date.now(), couponCode?: string | null) {
   const p = await first<{ id: string; name: string; active: number; free: number; card_price_halalas: number | null; price_amount: number | null; price_currency: string; price_period: string }>(
     env.DB,
     "SELECT id, name, active, free, card_price_halalas, price_amount, price_currency, price_period FROM plans WHERE id = ?",
@@ -61,7 +65,23 @@ export async function manualPlanQuote(env: Env, tenantId: number, planId: string
   const base = p?.card_price_halalas ?? (p?.price_currency === "SAR" && p.price_amount ? Math.round(p.price_amount * 100) : null);
   if (!p || !p.active || p.free || !days || !base || base < 100) throw new ManualPayError("not_payable", "هذي الباقة ما تندفع بالتحويل — تواصل مع الإدارة");
   const off = await offerDiscount(env.DB, tenantId, p.id, now);
-  return { plan_id: p.id, name: p.name, days, amount: off ? discounted(base, off.pct) : base, offer_id: off?.offer_id ?? null };
+  let cp: { id: number; percent: number; code: string } | null = null;
+  if (couponCode) {
+    const c = await findCoupon(env.DB, couponCode, now);
+    if (!c) throw new ManualPayError("invalid_coupon", "كود الخصم غير صحيح أو منتهي — شيله وكمّل بدونه، أو جرّب كود ثاني");
+    const plans: string[] | null = c.plan_ids ? JSON.parse(c.plan_ids) : null;
+    if (plans && !plans.includes(p.id)) throw new ManualPayError("coupon_plan", "كود الخصم ما يشمل هذي الباقة");
+    if (c.percent >= 100) throw new ManualPayError("free_coupon", "هذا الكود مجاني 100% — اطلب من الإدارة «كود تفعيل» بدل كوبون الخصم");
+    cp = c;
+  }
+  const useCoupon = !!cp && cp.percent > (off?.pct ?? 0);
+  const pct = useCoupon ? cp!.percent : off?.pct ?? 0;
+  return {
+    plan_id: p.id, name: p.name, days, amount: pct ? discounted(base, pct) : base,
+    offer_id: useCoupon ? null : off?.offer_id ?? null,
+    coupon: useCoupon ? { id: cp!.id, pct, code: cp!.code } : null,
+    pct,
+  };
 }
 
 /** A message pack this account may buy now (same rules as by card: an active limited plan, the cycle cap). */
@@ -74,7 +94,7 @@ export async function manualPackQuote(env: Env, tenantId: number, packId: number
   return { pack_id: pack.id, messages: pack.messages, amount: Math.round(pack.price * 100), plan_id: ent?.plan_id ?? null, offer_id: st.discount?.offer_id ?? null };
 }
 
-export type ReceiptInput = { purpose: "plan" | "topup"; planId?: string; packId?: number; providerId: number; txnRef: string; mime: string; bytes: ArrayBuffer; actor: string };
+export type ReceiptInput = { purpose: "plan" | "topup"; planId?: string; packId?: number; coupon?: string | null; providerId: number; txnRef: string; mime: string; bytes: ArrayBuffer; actor: string };
 
 /** Stores a receipt and opens it for review. Refuses a receipt (file or transfer number) already used. */
 export async function submitReceipt(env: Env, tenantId: number, r: ReceiptInput, now = Date.now()): Promise<{ id: number; amount: number }> {
@@ -91,15 +111,15 @@ export async function submitReceipt(env: Env, tenantId: number, r: ReceiptInput,
   const pending = await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM manual_payments WHERE tenant_id = ? AND status = 'pending'", tenantId);
   if ((pending?.n ?? 0) >= MAX_PENDING) throw new ManualPayError("too_many", "عندك إيصالات تنتظر المراجعة — انتظر لين نراجعها", 409);
 
-  let q: { plan_id: string | null; days: number; pack_id: number | null; messages: number | null; amount: number; offer_id: number | null };
+  let q: { plan_id: string | null; days: number; pack_id: number | null; messages: number | null; amount: number; offer_id: number | null; coupon_id: number | null; coupon_pct: number | null };
   if (r.purpose === "plan") {
     const block = await planChangeBlock(env, tenantId, r.planId ?? "", now);
     if (block) throw new ManualPayError(block.code, block.message, 409);
-    const p = await manualPlanQuote(env, tenantId, r.planId ?? "", now);
-    q = { plan_id: p.plan_id, days: p.days, pack_id: null, messages: null, amount: p.amount, offer_id: p.offer_id };
+    const p = await manualPlanQuote(env, tenantId, r.planId ?? "", now, r.coupon);
+    q = { plan_id: p.plan_id, days: p.days, pack_id: null, messages: null, amount: p.amount, offer_id: p.offer_id, coupon_id: p.coupon?.id ?? null, coupon_pct: p.coupon?.pct ?? null };
   } else {
     const p = await manualPackQuote(env, tenantId, r.packId ?? 0, now);
-    q = { plan_id: p.plan_id, days: 0, pack_id: p.pack_id, messages: p.messages, amount: p.amount, offer_id: p.offer_id };
+    q = { plan_id: p.plan_id, days: 0, pack_id: p.pack_id, messages: p.messages, amount: p.amount, offer_id: p.offer_id, coupon_id: null, coupon_pct: null };
   }
 
   // The same file, or the same transfer number on the same bank, already used (by anyone) and not rejected.
@@ -116,9 +136,9 @@ export async function submitReceipt(env: Env, tenantId: number, r: ReceiptInput,
   await env.MEDIA.put(key, r.bytes, { httpMetadata: { contentType: r.mime } });
   const row = await first<{ id: number }>(
     env.DB,
-    `INSERT INTO manual_payments (tenant_id, purpose, plan_id, days, pack_id, messages, amount, offer_id, provider_id, provider_name, txn_ref, txn_norm, file_key, file_mime, file_size, file_hash, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-    tenantId, r.purpose, q.plan_id, q.days, q.pack_id, q.messages, q.amount, q.offer_id, provider.id, provider.name, txn, norm, key, r.mime, r.bytes.byteLength, hash, r.actor, now,
+    `INSERT INTO manual_payments (tenant_id, purpose, plan_id, days, pack_id, messages, amount, offer_id, coupon_id, coupon_pct, provider_id, provider_name, txn_ref, txn_norm, file_key, file_mime, file_size, file_hash, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    tenantId, r.purpose, q.plan_id, q.days, q.pack_id, q.messages, q.amount, q.offer_id, q.coupon_id, q.coupon_pct, provider.id, provider.name, txn, norm, key, r.mime, r.bytes.byteLength, hash, r.actor, now,
   );
   const id = row!.id;
   const sar = (q.amount / 100).toLocaleString("en-US");
@@ -137,11 +157,11 @@ async function describe(db: D1Database, purpose: string, planId: string | null, 
   return /^(ال)?باقة/.test(name) ? `«${name}»` : `باقة «${name}»`;
 }
 
-type Row = { id: number; tenant_id: number; purpose: "plan" | "topup"; plan_id: string | null; days: number; pack_id: number | null; messages: number | null; amount: number; status: string };
+type Row = { id: number; tenant_id: number; purpose: "plan" | "topup"; plan_id: string | null; days: number; pack_id: number | null; messages: number | null; amount: number; status: string; coupon_id: number | null };
 
 /** Owner approves: the plan period starts (or extends) / the messages are added, once. */
 export async function approveReceipt(env: Env, id: number, actor: string, now = Date.now()): Promise<void> {
-  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status FROM manual_payments WHERE id = ?", id);
+  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status, coupon_id FROM manual_payments WHERE id = ?", id);
   if (!m) throw new ManualPayError("not_found", "الإيصال غير موجود", 404);
   if (m.status !== "pending") throw new ManualPayError("done", "هذا الإيصال تمت مراجعته من قبل", 409);
   if (m.purpose === "plan") {
@@ -156,6 +176,8 @@ export async function approveReceipt(env: Env, id: number, actor: string, now = 
     await applyTopup(env, { tenantId: m.tenant_id, messages: m.messages ?? 0, packId: m.pack_id, amount: m.amount, actor, manualId: m.id }, now);
   } else {
     const r = await withSchedulingNotice(env, m.tenant_id, () => extendPlan(env.DB, m.tenant_id, m.plan_id!, m.days, now));
+    // The coupon counts as used once its receipt is approved (as a card payment once paid).
+    if (m.coupon_id) await run(env.DB, "UPDATE sub_coupons SET uses = uses + 1 WHERE id = ?", m.coupon_id);
     const plan = await first<{ name: string }>(env.DB, "SELECT name FROM plans WHERE id = ?", m.plan_id);
     await audit(env.DB, m.tenant_id, actor, "subscription.manual_paid", m.plan_id ?? "", { manual: m.id, amount: m.amount, expires_at: r.expires_at });
     await notify(env, m.tenant_id, "plan", `✅ اعتمدنا إيصالك (${sar} ر.س) وتفعّلت باقة «${plan?.name ?? m.plan_id}» ${m.days} يوم. شكرًا لك 💜`, undefined, { link: "/subscription" });
@@ -165,7 +187,7 @@ export async function approveReceipt(env: Env, id: number, actor: string, now = 
 
 /** Owner rejects, with the reason the customer sees. */
 export async function rejectReceipt(env: Env, id: number, reason: string, actor: string, now = Date.now()): Promise<void> {
-  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status FROM manual_payments WHERE id = ?", id);
+  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status, coupon_id FROM manual_payments WHERE id = ?", id);
   if (!m) throw new ManualPayError("not_found", "الإيصال غير موجود", 404);
   const r = await run(env.DB, "UPDATE manual_payments SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'", reason, actor, now, id);
   if (!r.meta.changes) throw new ManualPayError("done", "هذا الإيصال تمت مراجعته من قبل", 409);
@@ -188,7 +210,7 @@ export async function receiptsForOwner(db: D1Database, status: "pending" | "done
   return all(
     db,
     `SELECT m.id, m.tenant_id, t.name AS tenant_name, t.phone, (SELECT u.username FROM admin_users u WHERE u.tenant_id = m.tenant_id ORDER BY u.id LIMIT 1) AS username,
-            m.purpose, m.plan_id, p.name AS plan_name, m.days, m.messages, m.amount, m.provider_name, m.txn_ref, m.file_mime, m.file_size, m.file_key != '' AS has_file,
+            m.purpose, m.plan_id, p.name AS plan_name, m.days, m.messages, m.amount, m.coupon_pct, (SELECT c.code FROM sub_coupons c WHERE c.id = m.coupon_id) AS coupon_code, m.provider_name, m.txn_ref, m.file_mime, m.file_size, m.file_key != '' AS has_file,
             m.status, m.reject_reason, m.reviewed_by, m.reviewed_at, m.created_at,
             (SELECT COUNT(*) FROM manual_payments x WHERE x.id != m.id AND (x.file_hash = m.file_hash OR (x.txn_norm = m.txn_norm AND x.provider_id IS m.provider_id))) AS dup_count
        FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id LEFT JOIN plans p ON p.id = m.plan_id

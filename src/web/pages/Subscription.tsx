@@ -140,7 +140,7 @@ export function SubscriptionPage() {
   // Paying by transfer (only accounts the server allows): the same plan rules as by card.
   const transfer = useTransfer();
   const [transferTo, setTransferTo] = useState<TransferTarget | null>(null);
-  const payTransfer = (planId: string) => {
+  const payTransfer = (planId: string, coupon?: { code: string; percent: number }) => {
     const plan = data?.plans?.find((p: any) => p.id === planId);
     if (!plan) return;
     const fromFree = !!data.plans?.find((p: any) => p.id === data.plan?.id)?.free;
@@ -149,7 +149,7 @@ export function SubscriptionPage() {
       toast((cur?.price_amount ?? 0) < (plan.price_amount ?? 0) ? "للانتقال لباقة أعلى تواصل معنا من «الدعم» — ننقلك ونحسب لك الفرق" : "ما تقدر تنزل لباقة أقل وانت مشترك — تقدر تختارها بعد ما ينتهي اشتراكك", "bad");
       return;
     }
-    setTransferTo({ purpose: "plan", planId, title: plan.name });
+    setTransferTo({ purpose: "plan", planId, title: plan.name, coupon: coupon?.code });
   };
   // The free plan: no payment, it starts now for its period.
   const subscribeFree = async (plan: any) => {

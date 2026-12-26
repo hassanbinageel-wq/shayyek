@@ -48,13 +48,14 @@ function typed(file: File): Blob {
   return t ? new Blob([file], { type: t }) : file;
 }
 
-export type TransferTarget = { purpose: "plan"; planId: string; title: string } | { purpose: "topup"; packId: number; title: string; amount: number };
+export type TransferTarget = { purpose: "plan"; planId: string; title: string; coupon?: string } | { purpose: "topup"; packId: number; title: string; amount: number };
 
 /** The window: pick the bank / wallet, see its accounts and the amount, then upload the receipt and the transfer number. */
 export function TransferModal({ target, onClose }: { target: TransferTarget | null; onClose: () => void }) {
   const info = useTransfer();
   const [amount, setAmount] = useState<number | null>(null);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
+  const [discount, setDiscount] = useState<string | null>(null);
   const [provider, setProvider] = useState<number | null>(null);
   const [txn, setTxn] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -68,7 +69,16 @@ export function TransferModal({ target, onClose }: { target: TransferTarget | nu
     setQuoteErr(null);
     if (target.purpose === "topup") return setAmount(target.amount);
     setAmount(null);
-    api<{ amount: number }>(`/api/manual-pay/quote?plan_id=${encodeURIComponent(target.planId)}`).then((q) => setAmount(q.amount), (e) => setQuoteErr(e.message));
+    setDiscount(null);
+    const q = new URLSearchParams({ plan_id: target.planId });
+    if (target.coupon) q.set("coupon", target.coupon);
+    api<{ amount: number; pct: number; coupon: { code: string; pct: number } | null; offer: boolean }>(`/api/manual-pay/quote?${q}`).then(
+      (r) => {
+        setAmount(r.amount);
+        setDiscount(r.coupon ? `بعد خصم الكود ${r.coupon.code} ${r.coupon.pct}%` : r.pct ? `بعد خصم العرض ${r.pct}%` : null);
+      },
+      (e) => setQuoteErr(e.message),
+    );
   }, [target]);
   if (!target) return null;
   const method = info?.methods.find((m) => m.id === provider);
@@ -77,7 +87,10 @@ export function TransferModal({ target, onClose }: { target: TransferTarget | nu
   const submit = async () => {
     if (!file || !provider || txn.trim().length < 3) return;
     const q = new URLSearchParams({ purpose: target.purpose, provider_id: String(provider), txn: txn.trim() });
-    if (target.purpose === "plan") q.set("plan_id", target.planId);
+    if (target.purpose === "plan") {
+      q.set("plan_id", target.planId);
+      if (target.coupon) q.set("coupon", target.coupon);
+    }
     else q.set("pack_id", String(target.packId));
     setProgress(0);
     try {
@@ -105,6 +118,7 @@ export function TransferModal({ target, onClose }: { target: TransferTarget | nu
               <span className="muted block text-xs">المبلغ المطلوب</span>
               {amount === null ? <Spinner /> : <b className="font-display text-2xl font-extrabold text-violet-700 dark:text-violet-300">{fmt(amount)} ر.س</b>}
               {usd !== null && <span className="muted mr-2 text-xs">(≈ {fmt(usd)} $)</span>}
+              {discount && <span className="mt-1 block text-xs font-semibold text-emerald-700 dark:text-emerald-300">✓ {discount}</span>}
               <span className="muted mt-1 block text-xs">نفس السعر بالبطاقة. إذا حوّلت بعملة ثانية، حوّل ما يعادل المبلغ.</span>
             </div>
           )}

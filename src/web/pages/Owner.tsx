@@ -2140,7 +2140,7 @@ function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
           </div>
           <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>{r.username ? `@${r.username}` : ""} {r.phone ? `· ${c?.flag ?? ""} ${r.phone}` : ""}</div>
           <div>{receiptWhat(r)}</div>
-          <div className="font-display text-lg font-extrabold text-violet-700 dark:text-violet-300">{sarNum(r.amount)} ر.س</div>
+          <div className="font-display text-lg font-extrabold text-violet-700 dark:text-violet-300">{sarNum(r.amount)} ر.س{r.coupon_code ? <span className="mr-2 align-middle text-xs font-semibold text-emerald-700 dark:text-emerald-300">كود {r.coupon_code} {r.coupon_pct}%</span> : null}</div>
           <div className="text-xs">على <b>{r.provider_name}</b> · رقم العملية: <b dir="ltr" className="font-mono">{r.txn_ref}</b></div>
           <div className="muted text-[11px]">{fmtTime(r.created_at)}{r.reviewed_at ? ` · راجعه ${r.reviewed_by ?? ""} ${fmtTime(r.reviewed_at)}` : ""}</div>
           {r.reject_reason && <div className="text-xs text-red-600">السبب: {r.reject_reason}</div>}

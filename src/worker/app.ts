@@ -1725,8 +1725,8 @@ export function createApp() {
     if (no) return no;
     if (!(await manualPayAllowed(c.env.DB, T(c)))) return apiError(c, 403, "not_allowed", "الدفع بالتحويل غير متاح لحسابك");
     try {
-      const q = await manualPlanQuote(c.env, T(c), c.req.query("plan_id") ?? "");
-      return c.json({ amount: q.amount / 100, days: q.days, name: q.name, offer: !!q.offer_id });
+      const q = await manualPlanQuote(c.env, T(c), c.req.query("plan_id") ?? "", Date.now(), c.req.query("coupon") || null);
+      return c.json({ amount: q.amount / 100, days: q.days, name: q.name, offer: !!q.offer_id, coupon: q.coupon ? { code: q.coupon.code, pct: q.coupon.pct } : null, pct: q.pct });
     } catch (e) {
       return manualErr(c, e);
     }
@@ -1744,6 +1744,7 @@ export function createApp() {
       const r = await submitReceipt(c.env, T(c), {
         purpose,
         planId: c.req.query("plan_id") ?? undefined,
+        coupon: c.req.query("coupon") || null,
         packId: Number(c.req.query("pack_id")) || undefined,
         providerId: Number(c.req.query("provider_id")) || 0,
         txnRef: c.req.query("txn") ?? "",

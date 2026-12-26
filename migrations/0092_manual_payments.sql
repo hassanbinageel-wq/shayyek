@@ -10,6 +10,8 @@ CREATE TABLE manual_payments (
   messages INTEGER,                     -- purpose topup
   amount INTEGER NOT NULL,              -- halalas (SAR), the same price as by card
   offer_id INTEGER,
+  coupon_id INTEGER,                    -- a discount coupon typed on the plans page (counted as used once approved)
+  coupon_pct INTEGER,
   provider_id INTEGER,
   provider_name TEXT NOT NULL,          -- kept as it was when paid (the bank may be renamed or deleted later)
   txn_ref TEXT NOT NULL,                -- the transfer number the customer typed

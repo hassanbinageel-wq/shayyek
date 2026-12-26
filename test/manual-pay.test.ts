@@ -151,4 +151,23 @@ describe("الدفع بالتحويل (الإيصالات)", () => {
     expect(c).toMatchObject({ messages: 5000, source: "manual" });
     expect((await call("/api/topups", ye.h)).body.purchases).toBe(1);
   });
+
+  it("a discount coupon works by transfer too: the bigger discount, plan limits, counted as used only once approved", async () => {
+    const ye = await register("shop_ye", "+967771234567");
+    expect((await call("/api/owner/coupons", OWNER, "POST", { code: "SAVE20", percent: 20, plan_ids: ["basic"] })).status).toBe(200);
+    expect((await call("/api/owner/coupons", OWNER, "POST", { code: "PROONLY", percent: 30, plan_ids: ["pro"] })).status).toBe(200);
+    const q = (await call("/api/manual-pay/quote?plan_id=basic&coupon=save20", ye.h)).body;
+    expect(q.amount).toBe(31.2); // 39 - 20%
+    expect(q.coupon).toEqual({ code: "SAVE20", pct: 20 });
+    expect((await call("/api/manual-pay/quote?plan_id=basic&coupon=PROONLY", ye.h)).body.error.code).toBe("coupon_plan");
+    expect((await call("/api/manual-pay/quote?plan_id=basic&coupon=NOPE", ye.h)).body.error.code).toBe("invalid_coupon");
+    expect((await upload(ye.h, { purpose: "plan", plan_id: "basic", txn: "CP-1", coupon: "NOPE" }, png("c0"))).body.error.code).toBe("invalid_coupon");
+    const up = await upload(ye.h, { purpose: "plan", plan_id: "basic", txn: "CP-1", coupon: "SAVE20" }, png("c1"));
+    expect(up.body.amount).toBe(31.2);
+    const uses = async () => (await DB.prepare("SELECT uses FROM sub_coupons WHERE code = 'SAVE20'").first<any>()).uses;
+    expect(await uses()).toBe(0);
+    expect((await call("/api/owner/manual-payments", OWNER)).body.receipts[0]).toMatchObject({ amount: 3120, coupon_code: "SAVE20", coupon_pct: 20 });
+    expect((await call(`/api/owner/manual-payments/${up.body.id}/approve`, OWNER, "POST", {})).status).toBe(200);
+    expect(await uses()).toBe(1);
+  });
 });
