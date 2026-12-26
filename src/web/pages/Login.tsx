@@ -1,4 +1,5 @@
 import { Icon } from "../components/Icon";
+import { PhoneInput } from "../components/PhoneInput";
 import { BrandLogo } from "../components/Brand";
 import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, setCsrf } from "../api";
@@ -69,6 +70,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
   }, [payPlanId]);
   const cardSignup = register && !!payPlan;
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState<string | null>(null);
   // Free plan: the email is confirmed inside this form (a code is emailed, typed here), then the plan starts.
   const freeSignup = register && !!payPlan?.free;
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
@@ -146,6 +148,11 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
       if (status?.needs_setup) {
         await api("/api/auth/setup", { body: { setup_token: setupToken, username, password } });
       } else if (register) {
+        if (!phone) {
+          setError("اكتب رقم جوال صحيح — اختر الدولة واكتب الرقم بدون مفتاحها");
+          setBusy(false);
+          return;
+        }
         // First press on a free sign-up: send the email code and wait for it (unless email sending is off).
         if (freeSignup && codeSentTo !== email.trim() && (await sendCode())) {
           setBusy(false);
@@ -157,7 +164,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
         } catch {
           /* private mode */
         }
-        await api("/api/auth/register", { body: { name: name.trim(), username: username.trim(), password, code: cardSignup ? undefined : code, plan_id: cardSignup ? payPlan!.id : undefined, ref, email: email.trim() || undefined, email_code: freeSignup && emailCode ? emailCode : undefined } });
+        await api("/api/auth/register", { body: { name: name.trim(), username: username.trim(), password, code: cardSignup ? undefined : code, plan_id: cardSignup ? payPlan!.id : undefined, ref, email: email.trim() || undefined, phone: phone ?? undefined, email_code: freeSignup && emailCode ? emailCode : undefined } });
         try {
           localStorage.removeItem("hsn_ref");
         } catch {
@@ -255,6 +262,11 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
           >
             <input className="input" dir="ltr" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder={status?.needs_setup ? undefined : "shayyek.sa"} required />
           </Field>
+          {register && !status?.needs_setup && (
+            <Field label="رقم جوالك" hint="اختر الدولة واكتب رقمك — نتواصل معك عليه بخصوص حسابك فقط.">
+              <PhoneInput onChange={setPhone} />
+            </Field>
+          )}
           {register && !status?.needs_setup && (
             <Field label="إيميلك" hint="لاسترجاع حسابك إذا نسيت كلمة المرور — يوصلك رمز تأكيد عليه. ما نرسل عليه إعلانات.">
               <input className="input" dir="ltr" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" required maxLength={254} />

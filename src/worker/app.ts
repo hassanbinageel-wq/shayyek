@@ -66,6 +66,7 @@ import {
   username,
 } from "../shared/schemas";
 import { claimsDelivery, claimsFollowRequired, publicReplyVariants } from "../shared/template";
+import { validE164 } from "../shared/phone";
 import { cacheMediaStmt, refreshMediaThumb } from "./services/media";
 import { INBOX_LABELS, markRead, recordMessage, refreshAvatars, type InboxLabel } from "./services/inbox";
 import { handleInboundEmail, sendSupportReply, verifySvix } from "./services/inbound-email";
@@ -1091,6 +1092,8 @@ export function createApp() {
     if (!withCode && !freePlan && (!p.data.plan_id || !(await payablePlan(c.env, p.data.plan_id)))) {
       return apiError(c, 422, "code_required", "أدخل كود التفعيل، أو اختر باقة من صفحة الباقات وادفع بالبطاقة");
     }
+    const phone = p.data.phone ? validE164(p.data.phone) : null;
+    if (p.data.phone && !phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — اختر الدولة واكتب الرقم بدون مفتاحها");
     if (await first(c.env.DB, "SELECT 1 FROM admin_users WHERE username = ? COLLATE NOCASE", p.data.username)) return apiError(c, 409, "username_taken", "اسم الحساب هذا مسجّل من قبل — اختر غيره");
     // The free plan: a confirmed, lasting email (the code from the form) and the weekly cap per network; it then
     // starts right away. Without email sending, only the network cap applies.
@@ -1111,7 +1114,7 @@ export function createApp() {
       }
     }
     const hash = await hashPassword(p.data.password, c.env.PASSWORD_PEPPER, Number(c.env.PBKDF2_ITERATIONS || 100_000));
-    const t = await first<{ id: number }>(c.env.DB, "INSERT INTO tenants (name, created_at, updated_at) VALUES (?, ?, ?) RETURNING id", p.data.name, now, now);
+    const t = await first<{ id: number }>(c.env.DB, "INSERT INTO tenants (name, phone, phone_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id", p.data.name, phone, phone ? now : null, now, now);
     const tid = t!.id;
     try {
       await run(c.env.DB, "INSERT INTO admin_users (username, password_hash, tenant_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", p.data.username, hash, tid, now, now);
@@ -1302,9 +1305,11 @@ export function createApp() {
     else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ?, app_version = COALESCE(?, app_version), expires_at = MAX(expires_at, ?) WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ? OR (? IS NOT NULL AND app_version IS NOT ?))", now, client, p.data.version ?? null, now + sessionTtl(c.get("session").is_owner), id, now - 45_000, client, p.data.version ?? null, p.data.version ?? null);
     return c.json({ ok: true });
   });
-  api.get("/auth/me", (c) => {
+  api.get("/auth/me", async (c) => {
     const s = c.get("session");
-    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined });
+    // A customer's account holder without a mobile number yet (signed up before it was asked) is asked once.
+    const needsPhone = !s.is_owner && s.role !== "staff" && !(await first(c.env.DB, "SELECT 1 FROM tenants WHERE id = ? AND phone IS NOT NULL", s.tenant_id));
+    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined, needs_phone: needsPhone });
   });
 
   api.post("/auth/logout", async (c) => {
@@ -1437,6 +1442,27 @@ export function createApp() {
     ]);
     await audit(c.env.DB, T(c), c.get("session").username, "staff.deleted", u.username);
     return c.json({ ok: true });
+  });
+
+  // ---- The account holder's mobile number (one per account; staff can't see or change it)
+  api.get("/account/phone", async (c) => {
+    if (c.get("session").role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");
+    const t = await first<{ phone: string | null }>(c.env.DB, "SELECT phone FROM tenants WHERE id = ?", T(c));
+    return c.json({ phone: t?.phone ?? null });
+  });
+  api.put("/account/phone", async (c) => {
+    const s = c.get("session");
+    if (s.role === "staff") return apiError(c, 403, "forbidden", "لصاحب الحساب فقط");
+    if (!(await rateLimit(c.env.DB, `phone_set:${T(c)}`, 10, 24 * 60 * 60_000))) return apiError(c, 429, "rate_limited", "غيّرت الرقم كثير اليوم — حاول بكرة");
+    const p = await parseBody(c, z.object({ phone: z.string().trim().max(20) }));
+    if (!p.ok) return p.res;
+    const phone = validE164(p.data.phone);
+    if (!phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — اختر الدولة واكتب الرقم بدون مفتاحها");
+    const prev = await first<{ phone: string | null }>(c.env.DB, "SELECT phone FROM tenants WHERE id = ?", T(c));
+    await run(c.env.DB, "UPDATE tenants SET phone = ?, phone_at = ?, updated_at = ? WHERE id = ?", phone, Date.now(), Date.now(), T(c));
+    // The audit keeps only the country code, not the number.
+    await audit(c.env.DB, T(c), s.username, prev?.phone ? "account.phone_changed" : "account.phone_added", "phone", { country: phone.slice(0, 4) });
+    return c.json({ ok: true, phone });
   });
 
   // ---- Account email (password recovery): set → confirm with the emailed code
@@ -2215,7 +2241,7 @@ export function createApp() {
     const since = Date.now() - 30 * 86_400_000;
     const rows = await all<any>(
       c.env.DB,
-      `SELECT t.id, t.name, t.is_owner, t.status, t.notes, t.created_at, t.plan_id, t.plan_expires_at, t.plan_started_at,
+      `SELECT t.id, t.name, t.is_owner, t.status, t.notes, t.created_at, t.plan_id, t.plan_expires_at, t.plan_started_at, t.phone,
               (SELECT p.name FROM plans p WHERE p.id = t.plan_id) AS plan_name,
               (SELECT p.free FROM plans p WHERE p.id = t.plan_id) AS plan_free,
               (SELECT u.messages FROM usage_counters u WHERE u.tenant_id = t.id

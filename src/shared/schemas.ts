@@ -168,6 +168,9 @@ export const registerSchema = z.object({
   email: z.string().trim().max(254).email("اكتب إيميل صحيح").optional().or(z.literal("").transform(() => undefined)),
   // The code emailed from the sign-up form (the free plan confirms the email before the account is made).
   email_code: z.string().trim().max(10).optional(),
+  // The holder's mobile, E.164 ("+967…"). The new form always sends it; old app builds without the field
+  // don't, and those accounts are asked for it on their next login.
+  phone: z.string().trim().max(20).optional(),
 });
 
 const limitNum = z.number().int().min(0).max(10_000_000).nullable();

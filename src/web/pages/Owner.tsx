@@ -19,6 +19,7 @@ import { logoDataUrl } from "../lib/logoImage";
 import { extraNote, messagesUsed, subscriptionLeft, usageBarStyle } from "../lib/messagesBar";
 import { Alert, Card, Empty, Field, Modal, Spinner, Tip, Toggle, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
 import { CURRENCIES, EVENT_LABELS, FEATURE_HINTS, FEATURE_LABELS, LIMIT_HINTS, LIMIT_ROW_LABELS, PRICE_PERIODS, formatPrice, orderFeatures } from "../../shared/plans";
+import { phoneCountry } from "../../shared/phone";
 
 const TABS = [["customers", "العملاء"], ["health", "صحة العملاء"], ["plans", "الباقات"], ["codes", "أكواد التفعيل"], ["coupons", "الكوبونات والإحالة"], ["topups", "حزم الشحن"], ["offers", "العروض"], ["payments", "الدفع"], ["branding", "صفحة الدخول"]] as const;
 /** Which staff section opens each tab (the account holder sees all). */
@@ -173,7 +174,7 @@ function CustomersTab() {
   const dups = all.filter((t) => t.dup_ig);
   const online = all.filter((t) => t.online_kind);
   const shown = only === "free" ? all.filter((t) => t.plan_free) : only === "dup" ? dups : only === "online" ? online : all;
-  const found = nq ? shown.filter((t) => [t.name, t.username, t.email, t.ig_username].some((v) => v && normText(String(v)).includes(nq))) : shown;
+  const found = nq ? shown.filter((t) => [t.name, t.username, t.email, t.ig_username].some((v) => v && normText(String(v)).includes(nq)) || (!!t.phone && nq.replace(/\D/g, "").length >= 4 && t.phone.includes(nq.replace(/\D/g, "").replace(/^0+/, "")))) : shown;
   // Share of this cycle's messages used (plan + top-ups); unlimited or no plan sort last.
   const usage = (t: any) => {
     const limit = t.plan_id && t.messages_limit != null ? t.messages_limit + (t.messages_extra ?? 0) : null;
@@ -209,7 +210,7 @@ function CustomersTab() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 max-w-md flex-1">
           <span className="muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Icon name="search" size={18} /></span>
-          <input className="input pr-10" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بالاسم أو اسم الحساب على الإنستقرام" aria-label="بحث في العملاء" />
+          <input className="input pr-10" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بالاسم أو حساب الإنستقرام أو رقم الجوال" aria-label="بحث في العملاء" />
         </div>
         <select className="input !w-auto" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="الترتيب">
           <option value="new">الأحدث</option>
@@ -266,6 +267,7 @@ function CustomersTab() {
               {open.has(t.id) && (<>
               <div className="mt-3 space-y-0.5 text-xs">
                 <span className="muted block">اسم المستخدم: <b className="text-[var(--text)]">{t.name}</b> · الدخول: <b className="text-[var(--text)]" dir="ltr">{t.username ?? "—"}</b></span>
+                {!t.is_owner && <span className="muted block">الجوال: {t.phone ? <><b className="text-[var(--text)]" dir="ltr">{phoneCountry(t.phone)?.flag ?? ""} {t.phone}</b> <a className="text-emerald-700 underline dark:text-emerald-300" href={`https://wa.me/${t.phone.slice(1)}`} target="_blank" rel="noopener noreferrer">واتساب</a></> : <span className="text-amber-600">لم يضفه بعد</span>}</span>}
                 {!t.is_owner && <span className="muted block">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-600">✓ مؤكَّد</span> : <span className="text-amber-600">(غير مؤكَّد)</span>}</> : "—"}</span>}
                 {!t.is_owner && !!t.totp_enabled_at && (
                   <span className="muted flex flex-wrap items-center gap-2">

@@ -1,4 +1,5 @@
 import { autoAskNative, disablePush, initNativePush } from "./lib/push";
+import { PhonePrompt } from "./components/PhoneInput";
 import { PushPrompt } from "./components/PushPrompt";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type ReactNode } from "react";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
@@ -150,6 +151,7 @@ export function App() {
   const supportCenter = useSupportCenter();
   // A staff login sees only the sections the account holder gave it (the server enforces the same).
   const [role, setRole] = useState<"owner" | "staff">("owner");
+  const [needsPhone, setNeedsPhone] = useState(false);
   const [perms, setPerms] = useState<string[]>([]);
   const can = (to: string) => canOpenPage(to, role, perms);
   const [sub, setSub] = useState<{ active: boolean; expires_at: number | null; reason?: string } | null>(null);
@@ -207,7 +209,8 @@ export function App() {
   const checkAuth = useCallback(async () => {
     try {
       if (isNative && !(await deviceToken.get())) return setAuth("out");
-      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null }>("/api/auth/me");
+      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null; needs_phone?: boolean }>("/api/auth/me");
+      setNeedsPhone(!!me.needs_phone);
       setCsrf(me.csrf_token);
       setUsername(me.role === "staff" && me.display_name ? me.display_name : me.username);
       setIsOwner(!!me.is_owner);
@@ -417,6 +420,7 @@ export function App() {
   const acc = shell.account;
   return (
     <div className="min-h-screen lg:flex">
+      {needsPhone && <PhonePrompt onDone={() => setNeedsPhone(false)} />}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-l border-[var(--border)] bg-[var(--surface)] px-4 py-5 lg:flex">
         <Link to="/" className="mb-5 block px-2" aria-label="الرئيسية">
           <BrandLogo className="h-10" />

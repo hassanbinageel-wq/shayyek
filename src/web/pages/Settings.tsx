@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AccountPhoneCard } from "../components/PhoneInput";
 import { TwoFactorCard } from "../components/TwoFactor";
 import { AccountEmailCard } from "../components/AccountEmail";
 import { ChangePasswordCard } from "../components/ChangePassword";
@@ -202,6 +203,7 @@ function HolderSettings({ onLogout, username }: SettingsProps) {
           </section>}
 
           {active === "security" && <section id="set-security" className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
+            {!isStaff() && !me.is_owner && <AccountPhoneCard />}
             <AccountEmailCard />
             <ChangePasswordCard />
             <TwoFactorCard />
