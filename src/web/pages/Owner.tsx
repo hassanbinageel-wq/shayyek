@@ -2364,7 +2364,10 @@ function TransferMethodsEditor() {
       toast(e.message, "bad");
     }
   };
+  const ready = (data ?? []).filter((p: any) => p.accounts?.length > 0).length;
   return (
+    <div className="space-y-4">
+    {data && ready === 0 && <Alert tone="bad">⚠️ ما فيه ولا حساب في البنوك والمحافظ — العملاء ما يشوفون زر الدفع بالتحويل أبدًا، حتى المفعّل لهم. أضف حساب واحد على الأقل.</Alert>}
     <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
       <div className="space-y-4">
         <Card title="إضافة محفظة أو بنك أو صرافة">
@@ -2390,6 +2393,7 @@ function TransferMethodsEditor() {
       <div className="space-y-4">
         {!data ? <Spinner /> : !data.length ? <Empty title="ما فيه بنوك أو محافظ بعد" /> : data.map((p, i) => <ProviderCard key={p.id} p={p} first={i === 0} last={i === data.length - 1} reload={reload} />)}
       </div>
+    </div>
     </div>
   );
 }
@@ -2506,6 +2510,8 @@ function ProviderCard({ p, first, last, reload }: { p: any; first: boolean; last
 
 /** Customer details: who sees the transfer methods. */
 function ManualPaySelect({ t, onSaved }: { t: any; onSaved: () => void }) {
+  const { data: methods } = useAsync(() => api<any[]>("/api/owner/payment-methods"), []);
+  const noAccounts = !!methods && !methods.some((p: any) => p.accounts?.length > 0);
   // Two states only: open or closed. A customer never set by hand follows the number (+967 = open).
   const on = t.manual_pay === "on" || (t.manual_pay !== "off" && phoneCountry(t.phone)?.iso === "YE");
   const set = async (v: boolean) => {
@@ -2520,6 +2526,7 @@ function ManualPaySelect({ t, onSaved }: { t: any; onSaved: () => void }) {
   return (
     <div className="mt-2 rounded-2xl border border-amber-300/60 px-3 dark:border-amber-800/60">
       <Toggle checked={on} onChange={set} label="🧾 الدفع بالتحويل (المحافظ والبنوك)" description="يشوف المحافظ والبنوك في «اشتراكي» والرسائل الإضافية" />
+      {on && noAccounts && <p className="pb-3 text-xs font-semibold text-red-600">⚠️ ما فيه ولا حساب في «البنوك والمحافظ» — ما بيطلع له زر التحويل لين تضيف حساب.</p>}
     </div>
   );
 }
