@@ -139,6 +139,18 @@ export function SubscriptionPage() {
   };
   // Paying by transfer (only accounts the server allows): the same plan rules as by card.
   const transfer = useTransfer();
+  const [tab, setTab] = useState<"plan" | "receipts">(() => (new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab") === "receipts" ? "receipts" : "plan"));
+  // A notification opened while already on this page switches the tab too.
+  useEffect(() => {
+    const h = () => { if (location.hash.startsWith("#/subscription")) setTab(new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab") === "receipts" ? "receipts" : "plan"); };
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
+  const pickTab = (t: "plan" | "receipts") => {
+    setTab(t);
+    history.replaceState(null, "", `${location.pathname}${location.search}#/subscription${t === "receipts" ? "?tab=receipts" : ""}`);
+    scrollTo({ top: 0 });
+  };
   const [transferTo, setTransferTo] = useState<TransferTarget | null>(null);
   const payTransfer = (planId: string, coupon?: { code: string; percent: number }) => {
     const plan = data?.plans?.find((p: any) => p.id === planId);
@@ -178,12 +190,33 @@ export function SubscriptionPage() {
   const curPlan = data.plans?.find((p: any) => p.id === data.plan?.id);
   const canUpgrade = !!(data.active && data.card_payments && !isStaff() && curPlan?.card_price && data.plans.some((p: any) => p.card_price && p.card_price > curPlan.card_price));
   const daysLeft = data.expires_at ? Math.ceil((data.expires_at - Date.now()) / 86_400_000) : null;
+  // Two tabs under the title once there are receipts: «باقتي» (everything as before) and «إيصالاتي».
+  const receipts = !PLAY_BUILD && !isStaff() ? transfer?.receipts ?? [] : [];
+  const waiting = receipts.filter((r: any) => r.status === "pending").length;
+  const header = (
+    <header>
+      <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">اشتراكي</h1>
+      <p className="muted mt-1 text-sm">{PLAY_BUILD ? "باقتك الحالية واستهلاكك هذا الشهر." : "باقتك الحالية واستهلاكك هذا الشهر، وتفعيل الكود."}</p>
+      {receipts.length > 0 && (
+        <div className="seg mt-3 w-fit" role="tablist" aria-label="أقسام اشتراكي">
+          <button role="tab" aria-selected={tab === "plan"} className={tab === "plan" ? "on" : ""} onClick={() => pickTab("plan")}>⭐ باقتي</button>
+          <button role="tab" aria-selected={tab === "receipts"} className={tab === "receipts" ? "on" : ""} onClick={() => pickTab("receipts")}>
+            🧾 إيصالاتي{waiting > 0 && <span className="chip mr-1.5 bg-amber-100 px-1.5 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{waiting}</span>}
+          </button>
+        </div>
+      )}
+    </header>
+  );
+  if (tab === "receipts" && receipts.length > 0)
+    return (
+      <div className="space-y-5">
+        {header}
+        <MyReceipts />
+      </div>
+    );
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">اشتراكي</h1>
-        <p className="muted mt-1 text-sm">{PLAY_BUILD ? "باقتك الحالية واستهلاكك هذا الشهر." : "باقتك الحالية واستهلاكك هذا الشهر، وتفعيل الكود."}</p>
-      </header>
+      {header}
       {payResult && (
         payResult.status === "paid" ? <Alert tone="good">{payResult.topup_messages ? `✅ تم الشحن: انضافت ${payResult.topup_messages.toLocaleString("en-US")} رسالة لرصيدك والردود التلقائية رجعت تشتغل.` : payResult.upgrade ? "✅ تم دفع الفرق وترقّت باقتك — تاريخ الانتهاء نفسه." : `✅ تم الدفع وتفعّلت باقتك${payResult.days ? ` (${payResult.days} يوم)` : ""}. شكرًا لك!`}</Alert>
         : payResult.status === "initiated" ? <Alert tone="info">ننتظر تأكيد الدفع… إذا دفعت، {payResult.topup_messages ? "تنضاف الرسائل" : "تتفعّل الباقة"} تلقائيًا خلال دقائق ويوصلك إشعار. <button className="font-bold underline" onClick={() => setCheckKey((k) => k + 1)}>تحقق الحين</button></Alert>
@@ -218,7 +251,6 @@ export function SubscriptionPage() {
         </Strip>
         <ReferralCard />
       </div>
-      {!PLAY_BUILD && !isStaff() && <MyReceipts />}
       {canUpgrade && !PLAY_BUILD && <div id="upgrade" className="scroll-mt-20"><UpgradeCard data={data} onPay={goPay} /></div>}
       {PLAY_BUILD ? (
         // Google Play build: no purchases in the app — only the free plan can be started here.

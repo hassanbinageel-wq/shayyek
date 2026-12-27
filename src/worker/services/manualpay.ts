@@ -144,7 +144,7 @@ export async function submitReceipt(env: Env, tenantId: number, r: ReceiptInput,
   const sar = (q.amount / 100).toLocaleString("en-US");
   const what = await describe(env.DB, r.purpose, q.plan_id, q.messages);
   await audit(env.DB, tenantId, r.actor, "manual_pay.submitted", String(id), { purpose: r.purpose, amount: q.amount, provider: provider.name });
-  await notify(env, tenantId, "plan", `📨 وصلنا إيصالك (${sar} ر.س — ${what}). نراجعه ونبلغك أول ما يتفعّل.`, undefined, { link: "/subscription" });
+  await notify(env, tenantId, "plan", `📨 وصلنا إيصالك (${sar} ر.س — ${what}). نراجعه ونبلغك أول ما يتفعّل.`, undefined, { link: "/subscription?tab=receipts" });
   const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", tenantId);
   await notify(env, OWNER_TENANT, "plan", `🧾 إيصال جديد: «${t?.name ?? tenantId}» حوّل ${sar} ر.س على ${provider.name} — ${what}. راجعه واعتمده.`, undefined, { link: "/owner?tab=receipts" });
   return { id, amount: q.amount };
@@ -230,7 +230,7 @@ export async function approveReceipt(env: Env, id: number, actor: string, now = 
     if (m.coupon_id) await run(env.DB, "UPDATE sub_coupons SET uses = uses + 1 WHERE id = ?", m.coupon_id);
     const plan = await first<{ name: string }>(env.DB, "SELECT name FROM plans WHERE id = ?", m.plan_id);
     await audit(env.DB, m.tenant_id, actor, "subscription.manual_paid", m.plan_id ?? "", { manual: m.id, amount: m.amount, expires_at: r.expires_at });
-    await notify(env, m.tenant_id, "plan", `✅ اعتمدنا إيصالك (${sar} ر.س) وتفعّلت باقة «${plan?.name ?? m.plan_id}» ${m.days} يوم. شكرًا لك 💜`, undefined, { link: "/subscription" });
+    await notify(env, m.tenant_id, "plan", `✅ اعتمدنا إيصالك (${sar} ر.س) وتفعّلت باقة «${plan?.name ?? m.plan_id}» ${m.days} يوم. شكرًا لك 💜`, undefined, { link: "/subscription?tab=receipts" });
   }
   await audit(env.DB, OWNER_TENANT, actor, "manual_pay.approved", String(id), { tenant: m.tenant_id, amount: m.amount });
 }
@@ -242,7 +242,7 @@ export async function rejectReceipt(env: Env, id: number, reason: string, actor:
   const r = await run(env.DB, "UPDATE manual_payments SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'", reason, actor, now, id);
   if (!r.meta.changes) throw new ManualPayError("done", "هذا الإيصال تمت مراجعته من قبل", 409);
   await audit(env.DB, OWNER_TENANT, actor, "manual_pay.rejected", String(id), { tenant: m.tenant_id });
-  await notify(env, m.tenant_id, "plan", `❌ ما قدرنا نعتمد إيصالك (${(m.amount / 100).toLocaleString("en-US")} ر.س): ${reason}`, undefined, { link: "/subscription" });
+  await notify(env, m.tenant_id, "plan", `❌ ما قدرنا نعتمد إيصالك (${(m.amount / 100).toLocaleString("en-US")} ر.س): ${reason}`, undefined, { link: "/subscription?tab=receipts" });
 }
 
 /** The account's own receipts (newest first), as it sees them. */

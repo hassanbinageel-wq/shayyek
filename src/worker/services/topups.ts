@@ -111,7 +111,7 @@ export async function applyTopup(env: Env, o: { tenantId: number; messages: numb
   await audit(env.DB, o.tenantId, o.actor ?? "moyasar", "subscription.topup", String(o.messages), { payment: o.paymentId ?? null, manual: o.manualId ?? null, amount: o.amount ?? 0, cycle: cy.key });
   if (o.manualId) {
     const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
-    await notify(env, o.tenantId, "plan", `✅ اعتمدنا إيصالك وانضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription" });
+    await notify(env, o.tenantId, "plan", `✅ اعتمدنا إيصالك وانضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription?tab=receipts" });
   } else if (o.paymentId) {
     const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
     const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", o.tenantId);
