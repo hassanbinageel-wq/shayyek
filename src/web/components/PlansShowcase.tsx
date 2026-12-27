@@ -160,6 +160,8 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
           // Subscribed to a paid plan: the plans below it can't be bought now (no going down mid-subscription).
           const curIdx = catalog.plans.findIndex((x) => x.id === currentPlanId);
           const below = lockBelow && curIdx > 0 && i < curIdx;
+          // The plan they're on now: says so, and its buttons renew it in advance (the days add after the current end).
+          const subscribed = lockBelow && isCurrent;
           // An activation code that covers this plan: free, activated with one tap.
           const viaCode = coupon?.kind === "activation" && off(coupon, p.id) === 100;
           // A discount coupon that covers this plan goes with the card payment (the server checks it again).
@@ -185,6 +187,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                   <span className="font-display text-2xl font-extrabold text-violet-600 dark:text-violet-300">{p.price_label || "تواصل معنا"}</span>
                 )}
               </div>
+              {subscribed && <div className="mt-4 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-sm font-bold text-emerald-700 dark:text-emerald-300">✓ أنت مشترك فيها حاليًا</div>}
               {below ? (
                 <>
                   <button type="button" disabled aria-disabled="true" className="btn btn-ghost mt-4 w-full cursor-not-allowed opacity-50 grayscale">{p.free ? "ابدأ مجانًا" : cardLabel || catalog.card_button_label || "اشترك الآن"}</button>
@@ -204,18 +207,18 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                 </>
               ) : onCardPay && p.card_price ? (
                 <>
-                  <button type="button" onClick={() => onCardPay(p.id, cpPay)} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>
-                    {cardLabel || catalog.card_button_label || "اشترك الآن"}
+                  <button type="button" onClick={() => onCardPay(p.id, cpPay)} className={`btn w-full ${subscribed ? "btn-ghost mt-2 text-sm" : `mt-4 ${isFeatured ? "btn-primary" : "btn-ghost"}`}`}>
+                    {subscribed ? "🔄 جدّد مقدّمًا بالبطاقة" : cardLabel || catalog.card_button_label || "اشترك الآن"}
                   </button>
                   {coupon?.kind === "activation" && !p.free && <div className="mt-1 text-center text-[11px] font-semibold text-amber-700 dark:text-amber-300">الكود ما يشمل هذي الباقة</div>}
-                  <div className="muted mt-1 text-center text-[11px]">مدى · فيزا · ماستركارد · Apple Pay — تتفعّل فورًا</div>
+                  <div className="muted mt-1 text-center text-[11px]">{subscribed ? "المدة الجديدة تنضاف بعد نهاية اشتراكك الحالي" : "مدى · فيزا · ماستركارد · Apple Pay — تتفعّل فورًا"}</div>
                 </>
               ) : onChoose ? (
                 <button type="button" onClick={onChoose} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>اشترك في {p.name}</button>
               ) : null}
               {/* Paying by transfer (bank / wallet + receipt): only for accounts the server allows. */}
               {onTransfer && !below && !p.free && !viaCode && (p.card_price || p.price_amount) ? (
-                <button type="button" onClick={() => onTransfer(p.id, cpPay)} className="btn btn-ghost mt-2 w-full text-sm">💸 الدفع بالتحويل (محفظة / بنك)</button>
+                <button type="button" onClick={() => onTransfer(p.id, cpPay)} className="btn btn-ghost mt-2 w-full text-sm">{subscribed ? "🔄 جدّد مقدّمًا بالتحويل" : "💸 الدفع بالتحويل (محفظة / بنك)"}</button>
               ) : null}
               <div className="mt-4 flex-1"><Features limits={p.limits} order={catalog.feature_order} hidden={catalog.hidden_features} hideMissing /></div>
             </div>
