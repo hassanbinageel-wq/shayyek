@@ -79,8 +79,8 @@ export async function initNative(handlers: { onDeepLink: (url: string) => void; 
   App.addListener("backButton", () => {
     if (!handlers.onBack()) App.exitApp();
   });
-  // Light only: dark icons on the light status bar.
-  StatusBar.setStyle({ style: Style.Light }).catch(() => undefined);
+  // Light by default (dark icons on the light bar); the night mode switches it (setStatusBarDark).
+  StatusBar.setStyle({ style: document.documentElement.classList.contains("dark") ? Style.Dark : Style.Light }).catch(() => undefined);
   await SplashScreen.hide().catch(() => undefined);
 }
 
@@ -113,5 +113,17 @@ export async function openAppDownload(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The phone's status bar follows the app's own light / night mode (not the phone's setting). */
+export async function setStatusBarDark(dark: boolean): Promise<void> {
+  if (!isNative) return;
+  try {
+    const { StatusBar, Style } = await import("@capacitor/status-bar");
+    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
+    await StatusBar.setBackgroundColor({ color: dark ? "#000000" : "#ffffff" }).catch(() => undefined);
+  } catch {
+    /* ignore */
   }
 }

@@ -3,7 +3,7 @@ import { PhonePrompt } from "./components/PhoneInput";
 import { PushPrompt } from "./components/PushPrompt";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type ReactNode } from "react";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
-import { deviceToken, initNative, isNative, PLAY_BUILD, watchNetwork } from "./platform";
+import { deviceToken, initNative, isNative, PLAY_BUILD, setStatusBarDark, watchNetwork } from "./platform";
 import { Alert, Modal, Spinner, ToastHost, setTipsShown, setTz, tipsShown, toast } from "./components/ui";
 import { FEATURE_LABELS, type PlanLimits } from "../shared/plans";
 import { enableBio, takeBioOffer } from "./lib/biometric";
@@ -69,10 +69,15 @@ const SchedulePage = lazyPage(() => import("./pages/Schedule"), "SchedulePage");
 const StaffPage = lazyPage(() => import("./pages/Staff"), "StaffPage");
 
 // ---------------- tiny hash router ----------------
+// «/login» is the sign-in box on the public page, not a page inside the app: signed in, it is the home page.
+const hashRoute = () => {
+  const r = location.hash.replace(/^#/, "").split("?")[0] || "/";
+  return r === "/login" ? "/" : r;
+};
 export function useRoute(): string {
-  const [route, setRoute] = useState(() => location.hash.replace(/^#/, "").split("?")[0] || "/");
+  const [route, setRoute] = useState(hashRoute);
   useEffect(() => {
-    const h = () => setRoute(location.hash.replace(/^#/, "").split("?")[0] || "/");
+    const h = () => setRoute(hashRoute());
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
@@ -90,18 +95,34 @@ export function Link({ to, children, ...rest }: { to: string; children: ReactNod
 }
 
 // ---------------- theme ----------------
-// The site and the app are light only (the owner removed the dark mode).
-type Theme = "light";
+// Light is the default. Dark is only by the person's own choice (the moon button at the top), never from the
+// phone's or computer's setting. Saved on this device. The public site and the login page stay light.
+export type Theme = "light" | "dark";
+const THEME_KEY = "hsn_theme";
+const savedTheme = (): Theme => {
+  try {
+    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+};
 export function useTheme(): [Theme, (t: Theme) => void] {
-  useEffect(() => {
-    document.documentElement.classList.remove("dark");
+  const [theme, set] = useState<Theme>(savedTheme);
+  const setTheme = (t: Theme) => {
+    set(t);
     try {
-      localStorage.removeItem("hsn_theme");
+      if (t === "dark") localStorage.setItem(THEME_KEY, "dark");
+      else localStorage.removeItem(THEME_KEY);
     } catch {
       /* ignore */
     }
-  }, []);
-  return ["light", () => undefined];
+  };
+  return [theme, setTheme];
+}
+function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#6d28d9");
+  void setStatusBarDark(dark);
 }
 
 const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: string; icon: string }> }> = [
@@ -146,6 +167,7 @@ export function App() {
     return on;
   });
   const [auth, setAuth] = useState<"loading" | "in" | "out">("loading");
+  useEffect(() => applyTheme(auth === "in" && theme === "dark"), [auth, theme]);
   const [username, setUsername] = useState("");
   const [isOwner, setIsOwner] = useState(false);
   const supportCenter = useSupportCenter();
@@ -513,6 +535,9 @@ export function App() {
             <div className="font-display hidden truncate text-base font-bold lg:block">{current?.label ?? "Shayyek"}</div>
           </div>
           <div className="mr-auto flex items-center gap-2">
+            <button className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)]" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الليلي"} aria-label={theme === "dark" ? "تشغيل الوضع الفاتح" : "تشغيل الوضع الليلي"} aria-pressed={theme === "dark"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+            </button>
             <button className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] ${tips ? "bg-violet-500/10 text-violet-600 dark:text-violet-300" : "bg-[var(--surface)] text-[var(--text-2)]"}`} title={tips ? "إخفاء الشروحات (?)" : "إظهار الشروحات (?)"} aria-label="إظهار أو إخفاء الشروحات" aria-pressed={tips} onClick={() => { setTipsShown(!tips); setTips(!tips); toast(tips ? "أخفينا الشروحات (?)" : "الشروحات (?) ظاهرة"); }}>
               <Icon name="help" size={18} />
             </button>

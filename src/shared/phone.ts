@@ -3,12 +3,17 @@
  * number. Stored as E.164 ("+967771234567"). The country code later decides which payment methods the account
  * sees (the server reads it; nothing is shown before sign-up).
  */
-export type PhoneCountry = { iso: string; dial: string; name: string; flag: string; min: number; max: number; /** mobiles start with this digit (where known) */ lead?: string };
+export type PhoneCountry = { iso: string; dial: string; name: string; flag: string; min: number; max: number; /** mobiles start with this digit (where known) */ lead?: string; /** the full check where a country takes more than mobiles (overrides lead) */ fits?: RegExp; hint?: string };
 
 /** Gulf and Arab countries first (most customers), then a few others. min/max = digits after the country code. */
 export const PHONE_COUNTRIES: PhoneCountry[] = [
   { iso: "SA", dial: "966", name: "السعودية", flag: "🇸🇦", min: 9, max: 9, lead: "5" },
-  { iso: "YE", dial: "967", name: "اليمن", flag: "🇾🇪", min: 9, max: 9, lead: "7" },
+  {
+    iso: "YE", dial: "967", name: "اليمن", flag: "🇾🇪", min: 7, max: 9, lead: "7",
+    // Mobile: 9 digits starting with 7. Landline (بيت): the area code 1–7 then 6–7 digits (01, 02, 05 … without the 0).
+    fits: /^(7\d{8}|[1-7]\d{6,7})$/,
+    hint: "رقم اليمن: جوال 9 أرقام يبدأ بـ 7، أو رقم بيت مع رمز المنطقة مثل 05XXXXXX",
+  },
   { iso: "AE", dial: "971", name: "الإمارات", flag: "🇦🇪", min: 8, max: 9 },
   { iso: "KW", dial: "965", name: "الكويت", flag: "🇰🇼", min: 8, max: 8 },
   { iso: "QA", dial: "974", name: "قطر", flag: "🇶🇦", min: 8, max: 8 },
@@ -53,7 +58,7 @@ export function normalizePhone(dial: string, local: string): string | null {
   if (!d.startsWith(c.dial)) return null;
   const rest = d.slice(c.dial.length).replace(/^0+/, "");
   if (rest.length < c.min || rest.length > c.max) return null;
-  if (c.lead && !rest.startsWith(c.lead)) return null;
+  if (c.fits ? !c.fits.test(rest) : c.lead && !rest.startsWith(c.lead)) return null;
   return `+${c.dial}${rest}`;
 }
 
@@ -84,6 +89,7 @@ export function otherCountryFit(currentDial: string, typed: string): PhoneCountr
 export function phoneHint(dial: string): string {
   const c = PHONE_COUNTRIES.find((x) => x.dial === dial);
   if (!c) return "";
+  if (c.hint) return c.hint;
   const len = c.min === c.max ? `${c.min} أرقام` : `${c.min}–${c.max} أرقام`;
   return `رقم ${c.name} ${len}${c.lead ? ` يبدأ بـ ${c.lead}` : ""}`;
 }

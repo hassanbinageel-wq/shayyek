@@ -58,6 +58,15 @@ describe("رقم الجوال", () => {
     expect(otherCountryFit("967", "551234567")?.iso).toBe("SA");
     expect(otherCountryFit("966", "551234567")).toBeNull();
     expect(normalizePhone("966", "771234567")).toBeNull(); // Saudi mobiles start with 5
+    // Yemeni home numbers: area code (01 Sana'a, 02 Aden, 05 Hadramout…) + 6–7 digits
+    expect(normalizePhone("967", "05123456")).toBe("+9675123456");
+    expect(normalizePhone("967", "01234567")).toBe("+9671234567");
+    expect(normalizePhone("967", "011234567")).toBe("+96711234567");
+    expect(normalizePhone("967", "+967 5 123456")).toBe("+9675123456");
+    expect(validE164("+9675123456")).toBe("+9675123456");
+    expect(normalizePhone("967", "0512345")).toBeNull(); // too short
+    expect(normalizePhone("967", "812345678")).toBeNull(); // 9 digits must be a mobile (7…)
+    expect(otherCountryFit("966", "05123456")?.iso).toBe("YE");
   });
 
   it("sign-up stores the number; a bad one is refused before any account is made; old clients without it still sign up", async () => {

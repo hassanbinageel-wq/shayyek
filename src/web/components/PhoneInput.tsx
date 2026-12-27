@@ -39,7 +39,7 @@ export function PhoneInput({ initial, onChange, autoFocus }: { initial?: string 
           value={local}
           onChange={(e) => update(dial, e.target.value)}
           onBlur={() => setTouched(true)}
-          placeholder={dial === "966" ? "5XXXXXXXX" : dial === "967" ? "7XXXXXXXX" : "رقم الجوال"}
+          placeholder={dial === "966" ? "5XXXXXXXX" : dial === "967" ? "7XXXXXXXX أو 05XXXXXX" : "رقم الجوال"}
           maxLength={20}
           required
           aria-label="رقم الجوال"
