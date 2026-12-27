@@ -25,6 +25,20 @@ export const CAMPAIGN_STEPS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
 export const DRAW_STEPS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
 export const STAFF_STEPS = [1, 2, 3, 4, 5, 6, 8, 10];
 
+/**
+ * The stops a slider offers, from the owner's live plans: up to the biggest limit any plan has (its own limits are
+ * stops too), then «غير محدود» (Infinity) when a plan has no limit. Changing a plan's limits changes the sliders.
+ */
+export function stepsFor(base: number[], limits: Array<number | null | undefined>): number[] {
+  const finite = limits.filter((v): v is number => typeof v === "number" && v > 0);
+  const max = finite.length ? Math.max(...finite) : 0;
+  const out = [...new Set([...base.filter((v) => v <= max), ...finite])].sort((a, b) => a - b);
+  if (limits.some((v) => v === null)) out.push(Infinity);
+  return out.length ? out : [base[0]];
+}
+/** The stop nearest to a value (for a default that stays valid when the stops change). */
+export const nearestStep = (steps: number[], v: number) => (v === Infinity ? steps.length - 1 : steps.reduce((bi, s, i) => (Math.abs(s - v) < Math.abs(steps[bi] - v) ? i : bi), 0));
+
 export interface FinderInput {
   needs: NeedKey[];
   messages: number;
@@ -79,7 +93,7 @@ export function covers(l: PlanLimits, need: NeedKey, x: FinderInput): boolean {
     case "whatsapp":
       return !!l.whatsapp;
     case "staff":
-      return (l.staff ?? 0) !== 0 && within(l.staff === null ? 10 : l.staff, x.staff);
+      return (l.staff ?? 0) !== 0 && within(l.staff, x.staff);
   }
 }
 
@@ -92,6 +106,8 @@ function byPrice<P extends FinderPlan>(plans: P[], rates: ExchangeRates): Array<
 
 function reasonFor(need: NeedKey, x: FinderInput): string {
   const label = NEEDS.find((n) => n.key === need)!.label;
+  if (need === "draws" && x.draws === Infinity) return "سحوبات بدون حد";
+  if (need === "staff" && x.staff === Infinity) return "مستخدمين بدون حد";
   if (need === "draws") return x.draws === 1 ? "سحب في الشهر" : x.draws === 2 ? "سحبين في الشهر" : `${x.draws} سحوبات في الشهر`;
   if (need === "staff") return `${x.staff} ${x.staff === 1 ? "مستخدم" : "مستخدمين"}`;
   return label;

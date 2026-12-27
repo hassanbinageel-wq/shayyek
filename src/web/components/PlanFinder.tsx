@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { CAMPAIGN_STEPS, DRAW_STEPS, MESSAGE_STEPS, NEEDS, STAFF_STEPS, recommendPlan, type NeedKey } from "../../shared/planfinder";
+import { CAMPAIGN_STEPS, DRAW_STEPS, MESSAGE_STEPS, NEEDS, STAFF_STEPS, nearestStep, recommendPlan, stepsFor, type NeedKey } from "../../shared/planfinder";
 import { PRICE_PERIODS, convertPrice, formatAmount } from "../../shared/plans";
 import type { Catalog } from "./PlansShowcase";
 
-const fmt = (v: number) => v.toLocaleString("en-US");
+const fmt = (v: number) => (v === Infinity ? "∞ غير محدود" : v.toLocaleString("en-US"));
 
 /** A slider over fixed stops (the visitor picks a stop, not a free number). */
 function Stops({ label, icon, steps, i, set, unit }: { label: string; icon: string; steps: number[]; i: number; set: (i: number) => void; unit: (v: number) => string }) {
@@ -26,12 +26,24 @@ function Stops({ label, icon, steps, i, set, unit }: { label: string; icon: stri
 export function PlanFinder({ catalog, onPick }: { catalog: Catalog; onPick: (planId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [needs, setNeeds] = useState<NeedKey[]>(["comments"]);
-  const [mi, setMi] = useState(MESSAGE_STEPS.indexOf(300));
-  const [ci, setCi] = useState(CAMPAIGN_STEPS.indexOf(2));
-  const [di, setDi] = useState(DRAW_STEPS.indexOf(2));
-  const [si, setSi] = useState(0);
-  const x = { needs, messages: MESSAGE_STEPS[mi], campaigns: CAMPAIGN_STEPS[ci], draws: DRAW_STEPS[di], staff: STAFF_STEPS[si] };
-  const r = useMemo(() => recommendPlan(catalog.plans, catalog.rates, x), [catalog, needs, mi, ci, di, si]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The sliders follow the owner's plans: they go up to the biggest limit, then «غير محدود» where a plan has none.
+  const st = useMemo(() => {
+    const ls = catalog.plans.map((p) => p.limits);
+    return {
+      m: stepsFor(MESSAGE_STEPS, ls.map((l) => l.monthly_messages)),
+      c: stepsFor(CAMPAIGN_STEPS, ls.map((l) => l.active_campaigns)),
+      d: stepsFor(DRAW_STEPS, ls.filter((l) => l.draws_per_month !== 0).map((l) => l.draws_per_month)),
+      s: stepsFor(STAFF_STEPS, ls.filter((l) => (l.staff ?? 0) !== 0).map((l) => l.staff)),
+    };
+  }, [catalog]);
+  const [mv, setMv] = useState(300);
+  const [cv, setCv] = useState(2);
+  const [dv, setDv] = useState(2);
+  const [sv, setSv] = useState(1);
+  const mi = nearestStep(st.m, mv), ci = nearestStep(st.c, cv), di = nearestStep(st.d, dv), si = nearestStep(st.s, sv);
+  const setMi = (i: number) => setMv(st.m[i]), setCi = (i: number) => setCv(st.c[i]), setDi = (i: number) => setDv(st.d[i]), setSi = (i: number) => setSv(st.s[i]);
+  const x = { needs, messages: st.m[mi], campaigns: st.c[ci], draws: st.d[di], staff: st.s[si] };
+  const r = useMemo(() => recommendPlan(catalog.plans, catalog.rates, x), [catalog, needs, mi, ci, di, si, st]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open)
     return (
@@ -83,10 +95,10 @@ export function PlanFinder({ catalog, onPick }: { catalog: Catalog; onPick: (pla
             <h3 className="font-display flex items-center gap-2 text-base font-extrabold"><span className="grad grid size-7 place-items-center rounded-full text-xs text-white">2</span>كم حجم التفاعل عندك؟</h3>
             <p className="muted mt-0.5 text-xs">تقدير تقريبي — كل شخص يعلّق أو يراسلك ويوصله رد = رسالة على الأقل</p>
             <div className="mt-3 space-y-2">
-              <Stops icon="💬" label="الرسائل اللي يرسلها النظام شهريًا" steps={MESSAGE_STEPS} i={mi} set={setMi} unit={(v) => `تقريبًا ${fmt(v)}`} />
-              <Stops icon="🎯" label="الأتمتة الشغالة بنفس الوقت" steps={CAMPAIGN_STEPS} i={ci} set={setCi} unit={(v) => fmt(v)} />
-              {needs.includes("draws") && <Stops icon="🎲" label="السحوبات في الشهر" steps={DRAW_STEPS} i={di} set={setDi} unit={(v) => fmt(v)} />}
-              {needs.includes("staff") && <Stops icon="👥" label="عدد المستخدمين" steps={STAFF_STEPS} i={si} set={setSi} unit={(v) => fmt(v)} />}
+              <Stops icon="💬" label="الرسائل اللي يرسلها النظام شهريًا" steps={st.m} i={mi} set={setMi} unit={(v) => (v === Infinity ? fmt(v) : `تقريبًا ${fmt(v)}`)} />
+              <Stops icon="🎯" label="الأتمتة الشغالة بنفس الوقت" steps={st.c} i={ci} set={setCi} unit={(v) => fmt(v)} />
+              {needs.includes("draws") && <Stops icon="🎲" label="السحوبات في الشهر" steps={st.d} i={di} set={setDi} unit={(v) => fmt(v)} />}
+              {needs.includes("staff") && <Stops icon="👥" label="عدد المستخدمين" steps={st.s} i={si} set={setSi} unit={(v) => fmt(v)} />}
             </div>
           </div>
         </div>

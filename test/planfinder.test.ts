@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recommendPlan, type FinderInput, type FinderPlan } from "../src/shared/planfinder";
+import { nearestStep, recommendPlan, stepsFor, type FinderInput, type FinderPlan } from "../src/shared/planfinder";
 import { OWNER_LIMITS, type PlanLimits } from "../src/shared/plans";
 
 const off = Object.fromEntries(Object.keys(OWNER_LIMITS).map((k) => [k, false])) as unknown as PlanLimits;
@@ -74,5 +74,18 @@ describe("plan points customers cannot use yet", () => {
     expect(await get()).toEqual(["whatsapp"]);
     await setSetting(DB, OWNER_TENANT, "whatsapp_customers", true);
     expect(await get()).toEqual([]);
+  });
+
+  it("the sliders follow the owner's plans: up to the biggest limit, then unlimited", () => {
+    // Messages: 15,000 at most, no unlimited plan.
+    expect(stepsFor([50, 5000, 10000, 15000, 20000, 30000], [100, 1000, 5000, 15000]).at(-1)).toBe(15000);
+    // Automations: 1 and 5 on the lower plans, unlimited on the two higher ones.
+    expect(stepsFor([1, 2, 3, 4, 5, 6, 8, 10, 30], [1, 5, null, null])).toEqual([1, 2, 3, 4, 5, Infinity]);
+    // A changed limit is a stop at once.
+    expect(stepsFor([1, 2, 3, 4, 5], [7, null])).toEqual([1, 2, 3, 4, 5, 7, Infinity]);
+    const st = [1, 2, 5, Infinity];
+    expect(nearestStep(st, Infinity)).toBe(3);
+    expect(nearestStep(st, 4)).toBe(2);
+    expect(nearestStep([1, 2, 5], Infinity)).toBe(2);
   });
 });
