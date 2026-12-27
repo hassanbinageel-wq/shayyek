@@ -198,11 +198,37 @@ export function Field({ label, hint, error, children }: { label: ReactNode; hint
   );
 }
 
-export function Spinner({ label = "جارٍ التحميل…" }: { label?: string }) {
+/**
+ * Loading state. Without a label: grey placeholder rows in the shape of a list (the page is filling in), instead of
+ * the words «جارٍ التحميل». With a label (a step that takes a while, e.g. fetching posts): a spinner and the text.
+ */
+export function Spinner({ label, rows = 3 }: { label?: string; rows?: number }) {
+  if (label)
+    return (
+      <div className="muted flex items-center gap-2 py-6" role="status">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        {label}
+      </div>
+    );
+  return <Skeleton rows={rows} />;
+}
+
+const SKEL_WIDTHS = ["72%", "55%", "64%", "48%", "68%"];
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="muted flex items-center gap-2 py-6" role="status">
-      <span className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-      {label}
+    <div className="space-y-3 py-2" role="status" aria-label="جارٍ التحميل" aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="skel h-11 w-11 shrink-0 rounded-xl" />
+          <div className="min-w-0 flex-1 space-y-2.5">
+            <div className="skel h-3.5 rounded-full" style={{ width: SKEL_WIDTHS[i % SKEL_WIDTHS.length] }} />
+            <div className="skel h-3 w-1/3 rounded-full" />
+          </div>
+          <div className="skel hidden h-8 w-20 shrink-0 rounded-lg sm:block" />
+        </div>
+      ))}
+      <span className="sr-only">جارٍ التحميل…</span>
     </div>
   );
 }
