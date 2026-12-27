@@ -58,6 +58,8 @@ export async function topupState(env: Env, tenantId: number, now = Date.now()) {
     out,
     gone,
     resets_at: cy.resets_at,
+    // Extra messages last to the end of this paid month: the counter's reset, else the subscription's end.
+    valid_until: cy.resets_at ?? (await first<{ e: number | null }>(env.DB, "SELECT plan_expires_at AS e FROM tenants WHERE id = ?", tenantId))?.e ?? null,
     cycle_key: cy.key,
     purchases: bought?.n ?? 0,
     packs,
@@ -111,11 +113,11 @@ export async function applyTopup(env: Env, o: { tenantId: number; messages: numb
   await audit(env.DB, o.tenantId, o.actor ?? "moyasar", "subscription.topup", String(o.messages), { payment: o.paymentId ?? null, manual: o.manualId ?? null, amount: o.amount ?? 0, cycle: cy.key });
   if (o.manualId) {
     const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
-    await notify(env, o.tenantId, "plan", `✅ اعتمدنا إيصالك وانضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription?tab=receipts" });
+    await notify(env, o.tenantId, "plan", `✅ اعتمدنا إيصالك وانضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين نهاية شهرك الحالي في الاشتراك.`, undefined, { link: "/subscription?tab=receipts" });
   } else if (o.paymentId) {
     const sar = ((o.amount ?? 0) / 100).toLocaleString("en-US");
     const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", o.tenantId);
-    await notify(env, o.tenantId, "plan", `✅ تم الشحن: انضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين يتجدد العدّاد.`, undefined, { link: "/subscription" });
+    await notify(env, o.tenantId, "plan", `✅ تم الشحن: انضافت ${n} رسالة لرصيدك (${sar} ر.س)، وتصلح لين نهاية شهرك الحالي في الاشتراك.`, undefined, { link: "/subscription" });
     await notify(env, OWNER_TENANT, "plan", `💳 شحن رسائل: «${t?.name ?? o.tenantId}» اشترى ${n} رسالة بـ ${sar} ر.س${isTestKey(env) ? " (تجريبي)" : ""}`, undefined, { link: "/owner?tab=topups" });
   } else if (o.messages > 0) {
     await notify(env, o.tenantId, "plan", `🎁 أضفنا لك ${n} رسالة على رصيد هذي الدورة.`, undefined, { link: "/subscription" });

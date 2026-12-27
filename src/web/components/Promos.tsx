@@ -59,7 +59,8 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
       setBusy(false);
     }
   };
-  const until = data?.resets_at ? new Date(data.resets_at).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }) : null;
+  const validTo = data?.valid_until ?? data?.resets_at;
+  const until = validTo ? new Date(validTo).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }) : null;
   return (
     <>
       {!data ? (
@@ -71,7 +72,7 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
           {/* Three short facts instead of one long sentence (the plan's end date and the monthly renewal differ). */}
           <ul className="grid gap-2 text-sm sm:grid-cols-3">
             <li className="surface-2 rounded-xl px-3 py-2"><b>⚡ تنضاف فورًا</b><span className="muted block text-xs">بعد الدفع مباشرة</span></li>
-            <li className="surface-2 rounded-xl px-3 py-2"><b>📅 صالحة{until ? ` لين ${until}` : " لين تجديد رسائلك"}</b><span className="muted block text-xs">{until ? "مع نهاية شهرك الحالي" : "مع نهاية اشتراكك"}</span></li>
+            <li className="surface-2 rounded-xl px-3 py-2"><b>📅 صالحة{until ? ` لين ${until}` : " لين تجديد رسائلك"}</b><span className="muted block text-xs">{data?.resets_at ? "مع نهاية شهرك الحالي" : "مع نهاية اشتراكك"}</span></li>
             <li className="surface-2 rounded-xl px-3 py-2"><b>🔁 تُستخدم بعد رسائل باقتك</b><span className="muted block text-xs">أول ما تخلص رسائل الشهر</span></li>
           </ul>
           <div className="grid gap-3 pt-2 sm:grid-cols-3" role="radiogroup" aria-label="الحزم">

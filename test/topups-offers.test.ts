@@ -71,6 +71,10 @@ describe("message top-ups", () => {
     st = (await call("/api/topups", h)).body;
     expect(st.show).toBe(true);
     expect(st.out).toBe(false);
+    // One paid month: extra messages last to the subscription's end (the same date the plan shows).
+    const t = await DB.prepare("SELECT plan_expires_at FROM tenants WHERE id = ?").bind(tid).first<any>();
+    if (st.resets_at === null) expect(st.valid_until).toBe(t.plan_expires_at);
+    else expect(st.valid_until).toBe(st.resets_at);
   });
 
   it("buying a pack: invoice for the pack price, credit added to this cycle once paid, limit raised for that customer only", async () => {
