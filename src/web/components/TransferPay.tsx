@@ -10,9 +10,18 @@ type Account = { id: number; holder: string; number: string; currency: string | 
 type Method = { id: number; name: string; kind: string; logo: string | null; accounts: Account[] };
 export type TransferInfo = { allowed: boolean; methods: Method[]; receipts: any[]; rates: { USD: number; SAR: number } };
 
+// Asked again each time a page that shows it opens (shared for 20 s only), so a change by the owner (opened /
+// closed for this account, a bank added) shows without signing out or reloading the app.
 let cache: Promise<TransferInfo> | null = null;
+let cacheAt = 0;
 const listeners = new Set<() => void>();
-const load = () => (cache ??= api<TransferInfo>("/api/manual-pay").catch(() => ({ allowed: false, methods: [], receipts: [], rates: { USD: 1, SAR: 3.75 } })));
+const load = () => {
+  if (!cache || Date.now() - cacheAt > 20_000) {
+    cacheAt = Date.now();
+    cache = api<TransferInfo>("/api/manual-pay").catch(() => ({ allowed: false, methods: [], receipts: [], rates: { USD: 1, SAR: 3.75 } }));
+  }
+  return cache;
+};
 const refresh = () => {
   cache = null;
   listeners.forEach((f) => f());

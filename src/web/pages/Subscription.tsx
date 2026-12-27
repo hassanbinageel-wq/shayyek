@@ -239,7 +239,7 @@ export function SubscriptionPage() {
           <AccountEmailCard title="📧 أكّد إيميلك لتفعيل الباقة المجانية" intro="الباقة المجانية تحتاج إيميل مؤكَّد (مو إيميل مؤقت). اكتب إيميلك ويوصلك رمز تأكيد." onVerified={reloadEmail} />
         </div>
       )}
-      <PlansShowcase catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} onTransfer={transfer?.allowed && !isStaff() ? payTransfer : undefined} />
+      <PlansShowcase lockBelow={!!data.active && !!data.plan?.id && !data.plans?.find((p: any) => p.id === data.plan?.id)?.free} catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} onTransfer={transfer?.allowed && !isStaff() ? payTransfer : undefined} />
       <TransferModal target={transferTo} onClose={() => setTransferTo(null)} />
       {/* Extra messages under the plans. */}
       {data.active && !isStaff() && <TopupCard />}

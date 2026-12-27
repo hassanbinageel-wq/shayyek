@@ -88,7 +88,7 @@ const ROW_COLS: Record<number, string> = { 1: "@4xl:grid-cols-1", 2: "@4xl:grid-
  * narrow (phones) a swipeable carousel that opens on the customer's plan (or the featured one), with the plan
  * names above and dots below; medium (tablets) two cards per row; wide (desktop) all plans on one row.
  */
-export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, onActivate, onTransfer, coupon = null, picked = null }: { catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => void; onTransfer?: (planId: string, coupon?: { code: string; percent: number }) => void; coupon?: Coupon; picked?: { id: string; at: number } | null }) {
+export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, onCardPay, onActivate, onTransfer, coupon = null, picked = null, lockBelow = false }: { lockBelow?: boolean; catalog: Catalog; cur: string; currentPlanId?: string | null; startPlanId?: string | null; onChoose?: () => void; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => void; onTransfer?: (planId: string, coupon?: { code: string; percent: number }) => void; coupon?: Coupon; picked?: { id: string; at: number } | null }) {
   const featured = catalog.featured ? catalog.featured.plan_id : catalog.plans.length >= 3 ? catalog.plans[1].id : null;
   const badge = catalog.featured?.label || "الأكثر طلبًا";
   const track = useRef<HTMLDivElement>(null);
@@ -157,6 +157,9 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
           const old = pct > 0 ? before : p.price_before ? convertPrice(p.price_before, p.price_currency, cur, catalog.rates) : null;
           const isFeatured = p.id === featured;
           const isCurrent = p.id === currentPlanId;
+          // Subscribed to a paid plan: the plans below it can't be bought now (no going down mid-subscription).
+          const curIdx = catalog.plans.findIndex((x) => x.id === currentPlanId);
+          const below = lockBelow && curIdx > 0 && i < curIdx;
           // An activation code that covers this plan: free, activated with one tap.
           const viaCode = coupon?.kind === "activation" && off(coupon, p.id) === 100;
           // A discount coupon that covers this plan goes with the card payment (the server checks it again).
@@ -182,7 +185,12 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                   <span className="font-display text-2xl font-extrabold text-violet-600 dark:text-violet-300">{p.price_label || "تواصل معنا"}</span>
                 )}
               </div>
-              {viaCode && onActivate ? (
+              {below ? (
+                <>
+                  <button type="button" disabled aria-disabled="true" className="btn btn-ghost mt-4 w-full cursor-not-allowed opacity-50 grayscale">{p.free ? "ابدأ مجانًا" : catalog.card_button_label || "اشترك الآن"}</button>
+                  <div className="muted mt-1 text-center text-[11px]">باقتك الحالية أعلى — تقدر تختارها بعد ما ينتهي اشتراكك</div>
+                </>
+              ) : viaCode && onActivate ? (
                 <>
                   <button type="button" onClick={() => onActivate(p.id, coupon!.code)} className="btn btn-primary mt-4 w-full">فعّل الحين</button>
                   <div className="mt-1 text-center text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">مجانًا بالكود ✓ — بدون دفع</div>
@@ -206,7 +214,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
                 <button type="button" onClick={onChoose} className={`btn mt-4 w-full ${isFeatured ? "btn-primary" : "btn-ghost"}`}>اشترك في {p.name}</button>
               ) : null}
               {/* Paying by transfer (bank / wallet + receipt): only for accounts the server allows. */}
-              {onTransfer && !p.free && !viaCode && (p.card_price || p.price_amount) ? (
+              {onTransfer && !below && !p.free && !viaCode && (p.card_price || p.price_amount) ? (
                 <button type="button" onClick={() => onTransfer(p.id, cpPay)} className="btn btn-ghost mt-2 w-full text-sm">💸 ادفع بالتحويل (محفظة / بنك)</button>
               ) : null}
               <div className="mt-4 flex-1"><Features limits={p.limits} order={catalog.feature_order} hidden={catalog.hidden_features} hideMissing /></div>
@@ -230,7 +238,7 @@ export function PlanCards({ catalog, cur, currentPlanId, startPlanId, onChoose, 
   );
 }
 
-export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, onActivate, onTransfer }: { catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => Promise<boolean>; onTransfer?: (planId: string, coupon?: { code: string; percent: number }) => void }) {
+export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, onActivate, onTransfer, lockBelow }: { lockBelow?: boolean; catalog: Catalog; currentPlanId?: string | null; startPlanId?: string | null; onCardPay?: (planId: string, coupon?: { code: string; percent: number }) => void; onActivate?: (planId: string, code: string) => Promise<boolean>; onTransfer?: (planId: string, coupon?: { code: string; percent: number }) => void }) {
   // Prices are shown in Saudi riyals only (converted with the owner's rates when a plan is priced in another currency).
   const cur = "SAR";
   const [coupon, setCoupon] = useState<Coupon>(null);
@@ -242,7 +250,7 @@ export function PlansShowcase({ catalog, currentPlanId, startPlanId, onCardPay, 
     <div className="space-y-4">
       {!PLAY_BUILD && catalog.plans.length >= 2 && <PlanFinder catalog={catalog} onPick={(id) => setPicked({ id, at: Date.now() })} />}
       {anyPrice && <CouponBox coupon={coupon} setCoupon={setCoupon} />}
-      <PlanCards catalog={catalog} cur={cur} currentPlanId={currentPlanId} startPlanId={startPlanId} picked={picked} onChoose={contact ? () => window.open(contact, "_blank", "noopener") : undefined} onCardPay={onCardPay} onTransfer={onTransfer} onActivate={onActivate ? async (pid, code) => { if (await onActivate(pid, code)) setCoupon(null); } : undefined} coupon={coupon} />
+      <PlanCards lockBelow={lockBelow} catalog={catalog} cur={cur} currentPlanId={currentPlanId} startPlanId={startPlanId} picked={picked} onChoose={contact ? () => window.open(contact, "_blank", "noopener") : undefined} onCardPay={onCardPay} onTransfer={onTransfer} onActivate={onActivate ? async (pid, code) => { if (await onActivate(pid, code)) setCoupon(null); } : undefined} coupon={coupon} />
     </div>
   );
 }
