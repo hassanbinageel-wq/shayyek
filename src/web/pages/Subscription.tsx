@@ -150,7 +150,7 @@ export function SubscriptionPage() {
     const why = useCoupon ? ` (بعد خصم الكود ${coupon!.code} ${coupon!.percent}%)` : plan.offer_pct ? ` (بعد خصم العرض ${plan.offer_pct}%)` : "";
     const ok = await askConfirm({
       title: `الدفع بالبطاقة — ${plan.name}`,
-      message: `راح تنتقل لصفحة الدفع الآمنة وتدفع ${price.toLocaleString("en-US")} ر.س${why} بمدى أو فيزا أو ماستركارد أو Apple Pay. بعد الدفع تتفعّل الباقة تلقائيًا${data.active && data.plan?.id === planId ? "، والمدة الجديدة تنضاف بعد تاريخ انتهاء اشتراكك الحالي" : data.active ? " — تنبيه: باقتك الحالية تتغيّر لهذي الباقة، والأيام المتبقية تنضاف لها" : ""}.`,
+      message: `راح تنتقل لصفحة الدفع وتدفع ${price.toLocaleString("en-US")} ر.س${why} بمدى أو فيزا أو ماستركارد أو Apple Pay. بعد الدفع تتفعّل الباقة تلقائيًا${data.active && data.plan?.id === planId ? "، والمدة الجديدة تنضاف بعد تاريخ انتهاء اشتراكك الحالي" : data.active ? " — تنبيه: باقتك الحالية تتغيّر لهذي الباقة، والأيام المتبقية تنضاف لها" : ""}.`,
       confirmLabel: "انتقل للدفع",
     });
     if (!ok) return;
@@ -403,7 +403,7 @@ function UpgradeCard({ data, onPay }: { data: any; onPay: (r: { id: number; url:
     if (!chosen || !quote) return;
     const ok = await askConfirm({
       title: `ترقية إلى ${chosen.name}`,
-      message: `تدفع ${quote.amount.toLocaleString("en-US")} ر.س عبر بوابة الدفع الآمنة، وتترقى باقتك فورًا بعد الدفع. تاريخ انتهاء اشتراكك يبقى نفسه.`,
+      message: `تدفع ${quote.amount.toLocaleString("en-US")} ر.س عبر بوابة الدفع، وتترقى باقتك فورًا بعد الدفع. تاريخ انتهاء اشتراكك يبقى نفسه.`,
       confirmLabel: "انتقل للدفع",
     });
     if (!ok) return;

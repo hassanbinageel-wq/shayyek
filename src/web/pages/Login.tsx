@@ -220,7 +220,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
           <div>
             <h1 className="text-[28px] font-extrabold leading-tight">{status?.needs_setup ? "إعداد حساب الإدارة" : register ? "أنشئ حسابك ✨" : "أهلًا بعودتك 👋"}</h1>
             <p className="muted mt-1.5 text-sm empty:hidden">
-              {status?.needs_setup ? "الإعداد الأولي لحساب الإدارة (مرة واحدة)" : cardSignup ? (payPlan?.free ? "أنشئ حسابك، أكّد إيميلك، وابدأ مجانًا." : "أنشئ حسابك، وبعدها تنتقل مباشرة لصفحة الدفع الآمنة.") : register ? "عندك كود تفعيل؟ أنشئ حسابك وابدأ مباشرة." : ""}
+              {status?.needs_setup ? "الإعداد الأولي لحساب الإدارة (مرة واحدة)" : cardSignup ? (payPlan?.free ? "أنشئ حسابك، أكّد إيميلك، وابدأ مجانًا." : "أنشئ حسابك، وبعدها تنتقل مباشرة لصفحة الدفع.") : register ? "عندك كود تفعيل؟ أنشئ حسابك وابدأ مباشرة." : ""}
             </p>
           </div>
           {isNative && !API_BASE && <Alert tone="bad">لم يُحدَّد عنوان الخادم في هذا الإصدار (VITE_API_BASE).</Alert>}
