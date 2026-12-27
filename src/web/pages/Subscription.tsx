@@ -40,6 +40,29 @@ function MessagesMeter({ label, used, max, extra = 0 }: { label: React.ReactNode
   );
 }
 
+/**
+ * One date per paid month: the current month (its messages end with it) and, when more months are already paid,
+ * the next one(s) up to the subscription's end.
+ */
+function PeriodLines({ resetsAt, expiresAt, perMonth }: { resetsAt: number | null; expiresAt: number | null; perMonth: number | null }) {
+  const msgs = perMonth && perMonth > 0 ? `${perMonth.toLocaleString("en-US")} رسالة` : null;
+  if (!resetsAt)
+    return <p className="muted -mt-1 text-xs">{expiresAt ? `📅 رسائلك واشتراكك ينتهون ${fmtDate(expiresAt)} — اللي ما تستخدمه ما ينتقل للتجديد` : "📅 رسائلك صالحة لين نهاية اشتراكك"}</p>;
+  const days = expiresAt ? Math.round((expiresAt - resetsAt) / 86_400_000) : 30;
+  const months = Math.max(1, Math.round(days / 30));
+  const rest = days < 28 ? `${days} يوم مدفوعة` : months > 1 ? `${months} أشهر مدفوعة` : "شهر مدفوع";
+  return (
+    <div className="-mt-1 space-y-1 text-xs">
+      <p className="muted">📅 شهرك الحالي: لين {fmtDate(resetsAt)}{msgs ? ` (${msgs})` : ""} — اللي ما تستخدمه ما ينتقل للشهر الجاي</p>
+      {expiresAt && (
+        <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+          ➕ بعده {rest}: من {fmtDate(resetsAt)} لين {fmtDate(expiresAt)}{msgs ? ` (${msgs} جديدة${days >= 28 && months > 1 ? " كل شهر" : ""})` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SubscriptionPage() {
   const { data, loading, error, reload } = useAsync(() => api<any>("/api/subscription"), []);
   // The sidebar's messages card follows what this page shows.
@@ -240,8 +263,8 @@ export function SubscriptionPage() {
         >
           {data.active ? (
             <div className="space-y-3">
-              <MessagesMeter label={<span className="inline-flex items-center gap-1">الرسائل <InfoDot text="كل رسالة يرسلها النظام تلقائيًا وتقبلها إنستقرام تنحسب وحدة: الرد العلني على التعليق، والرد الخاص على التعليق، والرسائل في الخاص (مثل رسالة الرابط والمتابعة). ما تنحسب: تجارب المحاكاة، والردود اللي ترسلها بيدك من صندوق الرسائل. العدّاد يتجدد كل 30 يوم من تاريخ تفعيل اشتراكك وما دام الاشتراك فعّال — وإذا انتهى الاشتراك يتجدد مع التجديد." /></span>} used={data.usage.messages} max={data.limits.monthly_messages} extra={data.extra_messages ?? 0} />
-              <p className="muted -mt-1 text-xs">{data.usage.resets_at ? `يتجدد عدّاد الرسائل والسحوبات في ${fmtDate(data.usage.resets_at)}` : "يتجدد عدّاد الرسائل والسحوبات مع تجديد اشتراكك"}</p>
+              <MessagesMeter label={<span className="inline-flex items-center gap-1">الرسائل <InfoDot text="كل رسالة يرسلها النظام تلقائيًا وتقبلها إنستقرام تنحسب وحدة: الرد العلني على التعليق، والرد الخاص على التعليق، والرسائل في الخاص (مثل رسالة الرابط والمتابعة). ما تنحسب: تجارب المحاكاة، والردود اللي ترسلها بيدك من صندوق الرسائل. رسائل كل شهر مدفوع صالحة لين نهاية ذاك الشهر، واللي ما تستخدمه ما ينتقل للشهر اللي بعده." /></span>} used={data.usage.messages} max={data.limits.monthly_messages} extra={data.extra_messages ?? 0} />
+              <PeriodLines resetsAt={data.usage.resets_at} expiresAt={data.expires_at} perMonth={data.limits.monthly_messages} />
               <Meter label="الأتمتة النشطة" used={data.usage.active_campaigns} max={data.limits.active_campaigns} />
               {data.limits.draws_per_month !== 0 && <Meter label="سحوبات الدورة الحالية" used={data.usage.draws_this_month} max={data.limits.draws_per_month} />}
             </div>
