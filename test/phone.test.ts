@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, resetDb, seedAccount } from "./helpers";
-import { normalizePhone, phoneCountry, validE164 } from "../src/shared/phone";
+import { detectTyped, normalizePhone, otherCountryFit, phoneCountry, validE164 } from "../src/shared/phone";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -46,6 +46,18 @@ describe("رقم الجوال", () => {
     expect(phoneCountry("+967771234567")?.iso).toBe("YE");
     expect(validE164("+967771234567")).toBe("+967771234567");
     expect(validE164("+96777")).toBeNull();
+  });
+
+  it("a number typed with its code switches the country; a Yemeni number under +966 is offered the switch", () => {
+    expect(detectTyped("966", "+967 77 123 4567")).toEqual({ dial: "967", local: "771234567" });
+    expect(detectTyped("966", "00967771234567")).toEqual({ dial: "967", local: "771234567" });
+    expect(detectTyped("966", "967771234567")).toEqual({ dial: "967", local: "771234567" });
+    expect(detectTyped("966", "0551234567")).toBeNull(); // a local number stays as typed
+    expect(detectTyped("967", "771234567")).toBeNull();
+    expect(otherCountryFit("966", "771234567")?.iso).toBe("YE");
+    expect(otherCountryFit("967", "551234567")?.iso).toBe("SA");
+    expect(otherCountryFit("966", "551234567")).toBeNull();
+    expect(normalizePhone("966", "771234567")).toBeNull(); // Saudi mobiles start with 5
   });
 
   it("sign-up stores the number; a bad one is refused before any account is made; old clients without it still sign up", async () => {

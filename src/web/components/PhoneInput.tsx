@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PHONE_COUNTRIES, normalizePhone, phoneCountry } from "../../shared/phone";
+import { PHONE_COUNTRIES, detectTyped, normalizePhone, otherCountryFit, phoneCountry, phoneHint } from "../../shared/phone";
 import { api } from "../api";
 import { Alert, Card, Modal, toast, useAsync } from "./ui";
 
@@ -9,12 +9,17 @@ export function PhoneInput({ initial, onChange, autoFocus }: { initial?: string 
   const [dial, setDial] = useState(start?.dial ?? "966");
   const [local, setLocal] = useState(start && initial ? initial.slice(1 + start.dial.length) : "");
   const [touched, setTouched] = useState(false);
-  const update = (d: string, l: string) => {
+  const update = (d0: string, l0: string) => {
+    // A number typed or pasted with its code (+967 77…) switches the country by itself.
+    const found = detectTyped(d0, l0);
+    const d = found?.dial ?? d0;
+    const l = found ? found.local : l0;
     setDial(d);
     setLocal(l);
     onChange(normalizePhone(d, l));
   };
   const bad = touched && local.trim() !== "" && !normalizePhone(dial, local);
+  const other = local.trim() ? otherCountryFit(dial, local) : null;
   return (
     <div className="space-y-1">
       <div className="flex gap-2" dir="ltr">
@@ -40,7 +45,13 @@ export function PhoneInput({ initial, onChange, autoFocus }: { initial?: string 
           aria-label="رقم الجوال"
         />
       </div>
-      {bad && <span className="block text-sm text-red-600">الرقم ما يناسب {PHONE_COUNTRIES.find((c) => c.dial === dial)?.name} — اكتبه بدون مفتاح الدولة</span>}
+      {other ? (
+        <button type="button" className="block text-sm font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => update(other.dial, local)}>
+          رقمك من {other.name}؟ اضغط هنا وغيّر المفتاح إلى +{other.dial} {other.flag}
+        </button>
+      ) : (
+        bad && <span className="block text-sm text-red-600">الرقم غير صحيح — {phoneHint(dial)}، بدون صفر وبدون مفتاح الدولة (المفتاح مختار جنبه)</span>
+      )}
     </div>
   );
 }

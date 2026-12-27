@@ -2353,24 +2353,20 @@ function ProviderCard({ p, first, last, reload }: { p: any; first: boolean; last
 
 /** Customer details: who sees the transfer methods. */
 function ManualPaySelect({ t, onSaved }: { t: any; onSaved: () => void }) {
-  const set = async (mode: string) => {
+  // Two states only: open or closed. A customer never set by hand follows the number (+967 = open).
+  const on = t.manual_pay === "on" || (t.manual_pay !== "off" && phoneCountry(t.phone)?.iso === "YE");
+  const set = async (v: boolean) => {
     try {
-      await api(`/api/owner/tenants/${t.id}/manual-pay`, { method: "PUT", body: { mode } });
-      toast("تم الحفظ");
+      await api(`/api/owner/tenants/${t.id}/manual-pay`, { method: "PUT", body: { mode: v ? "on" : "off" } });
+      toast(v ? "فُتح الدفع بالتحويل لهذا العميل" : "قُفل الدفع بالتحويل عن هذا العميل");
       onSaved();
     } catch (e: any) {
       toast(e.message, "bad");
     }
   };
-  const auto = phoneCountry(t.phone)?.iso === "YE";
   return (
-    <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-      <span className="font-semibold">🧾 الدفع بالتحويل:</span>
-      <select className="input min-h-8 w-auto py-1 text-xs" value={t.manual_pay ?? "auto"} onChange={(e) => set(e.target.value)}>
-        <option value="auto">حسب الرقم ({auto ? "يظهر له" : "ما يظهر له"})</option>
-        <option value="on">مفعّل دائمًا</option>
-        <option value="off">مقفل</option>
-      </select>
-    </label>
+    <div className="mt-2 rounded-2xl border border-amber-300/60 px-3 dark:border-amber-800/60">
+      <Toggle checked={on} onChange={set} label="🧾 الدفع بالتحويل (المحافظ والبنوك)" description="يشوف المحافظ والبنوك في «اشتراكي» والرسائل الإضافية" />
+    </div>
   );
 }

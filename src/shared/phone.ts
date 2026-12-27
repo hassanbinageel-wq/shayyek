@@ -3,12 +3,12 @@
  * number. Stored as E.164 ("+967771234567"). The country code later decides which payment methods the account
  * sees (the server reads it; nothing is shown before sign-up).
  */
-export type PhoneCountry = { iso: string; dial: string; name: string; flag: string; min: number; max: number };
+export type PhoneCountry = { iso: string; dial: string; name: string; flag: string; min: number; max: number; /** mobiles start with this digit (where known) */ lead?: string };
 
 /** Gulf and Arab countries first (most customers), then a few others. min/max = digits after the country code. */
 export const PHONE_COUNTRIES: PhoneCountry[] = [
-  { iso: "SA", dial: "966", name: "السعودية", flag: "🇸🇦", min: 9, max: 9 },
-  { iso: "YE", dial: "967", name: "اليمن", flag: "🇾🇪", min: 9, max: 9 },
+  { iso: "SA", dial: "966", name: "السعودية", flag: "🇸🇦", min: 9, max: 9, lead: "5" },
+  { iso: "YE", dial: "967", name: "اليمن", flag: "🇾🇪", min: 9, max: 9, lead: "7" },
   { iso: "AE", dial: "971", name: "الإمارات", flag: "🇦🇪", min: 8, max: 9 },
   { iso: "KW", dial: "965", name: "الكويت", flag: "🇰🇼", min: 8, max: 8 },
   { iso: "QA", dial: "974", name: "قطر", flag: "🇶🇦", min: 8, max: 8 },
@@ -53,7 +53,39 @@ export function normalizePhone(dial: string, local: string): string | null {
   if (!d.startsWith(c.dial)) return null;
   const rest = d.slice(c.dial.length).replace(/^0+/, "");
   if (rest.length < c.min || rest.length > c.max) return null;
+  if (c.lead && !rest.startsWith(c.lead)) return null;
   return `+${c.dial}${rest}`;
+}
+
+/**
+ * What was typed already carries a country code (+967…, 00967…, or 967… too long to be local): that country and
+ * the local part, so the picker can switch to it by itself instead of calling the number wrong.
+ */
+export function detectTyped(currentDial: string, typed: string): { dial: string; local: string } | null {
+  let d = toLatin(typed).replace(/[^\d+]/g, "");
+  const cur = PHONE_COUNTRIES.find((x) => x.dial === currentDial);
+  let explicit = false;
+  if (d.startsWith("+")) { d = d.slice(1); explicit = true; }
+  else if (d.startsWith("00")) { d = d.slice(2); explicit = true; }
+  d = d.replace(/\D/g, "");
+  if (!explicit && (!cur || d.length <= cur.max)) return null;
+  const c = phoneCountry(`+${d}`);
+  if (!c || d.length <= c.dial.length) return null;
+  return { dial: c.dial, local: d.slice(c.dial.length) };
+}
+
+/** The typed number doesn't fit the picked country but fits another one exactly (e.g. 7XXXXXXXX with +966 picked). */
+export function otherCountryFit(currentDial: string, typed: string): PhoneCountry | null {
+  if (normalizePhone(currentDial, typed)) return null;
+  return PHONE_COUNTRIES.find((c) => c.lead && c.dial !== currentDial && normalizePhone(c.dial, typed)) ?? null;
+}
+
+/** «9 أرقام يبدأ بـ 5» — what the picked country expects, for the error under the field. */
+export function phoneHint(dial: string): string {
+  const c = PHONE_COUNTRIES.find((x) => x.dial === dial);
+  if (!c) return "";
+  const len = c.min === c.max ? `${c.min} أرقام` : `${c.min}–${c.max} أرقام`;
+  return `رقم ${c.name} ${len}${c.lead ? ` يبدأ بـ ${c.lead}` : ""}`;
 }
 
 /** A stored number back to its country (the longest matching code), or null. */

@@ -1095,7 +1095,7 @@ export function createApp() {
       return apiError(c, 422, "code_required", "أدخل كود التفعيل، أو اختر باقة من صفحة الباقات وادفع بالبطاقة");
     }
     const phone = p.data.phone ? validE164(p.data.phone) : null;
-    if (p.data.phone && !phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — اختر الدولة واكتب الرقم بدون مفتاحها");
+    if (p.data.phone && !phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — تأكد من الدولة المختارة وعدد الأرقام");
     if (await first(c.env.DB, "SELECT 1 FROM admin_users WHERE username = ? COLLATE NOCASE", p.data.username)) return apiError(c, 409, "username_taken", "اسم الحساب هذا مسجّل من قبل — اختر غيره");
     // The free plan: a confirmed, lasting email (the code from the form) and the weekly cap per network; it then
     // starts right away. Without email sending, only the network cap applies.
@@ -1459,7 +1459,7 @@ export function createApp() {
     const p = await parseBody(c, z.object({ phone: z.string().trim().max(20) }));
     if (!p.ok) return p.res;
     const phone = validE164(p.data.phone);
-    if (!phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — اختر الدولة واكتب الرقم بدون مفتاحها");
+    if (!phone) return apiError(c, 422, "invalid_phone", "رقم الجوال غير صحيح — تأكد من الدولة المختارة وعدد الأرقام");
     const prev = await first<{ phone: string | null }>(c.env.DB, "SELECT phone FROM tenants WHERE id = ?", T(c));
     await run(c.env.DB, "UPDATE tenants SET phone = ?, phone_at = ?, updated_at = ? WHERE id = ?", phone, Date.now(), Date.now(), T(c));
     // The audit keeps only the country code, not the number.
