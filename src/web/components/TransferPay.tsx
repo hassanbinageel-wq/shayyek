@@ -195,19 +195,39 @@ const STATUS: Record<string, [string, string]> = {
 /** «اشتراكي»: the account's own receipts and where each stands. */
 export function MyReceipts() {
   const info = useTransfer();
+  const [busy, setBusy] = useState(false);
   if (!info?.receipts.length) return null;
-  const cancel = async (id: number) => {
-    if (!(await askConfirm({ title: "تسحب هذا الإيصال؟", message: "استخدمها إذا رفعت إيصال غلط. تقدر ترفع الصحيح بعدها.", confirmLabel: "اسحبه" }))) return;
+  const remove = async (r: any) => {
+    const waiting = r.status === "pending";
+    const ok = await askConfirm({
+      title: "تحذف هذا الإيصال من قائمتك؟",
+      message: waiting ? "الإيصال لسا قيد المراجعة — بينسحب وما راح نراجعه. تقدر ترفع الصحيح بعدها." : "ينحذف من قائمتك بس. اشتراكك ورسائلك ما تتأثر.",
+      confirmLabel: "احذفه",
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await api(`/api/manual-pay/${id}`, { method: "DELETE" });
-      toast("تم سحب الإيصال");
+      await api(`/api/manual-pay/${r.id}`, { method: "DELETE" });
+      toast(waiting ? "انسحب الإيصال وانحذف" : "انحذف الإيصال من قائمتك");
       refresh();
     } catch (e: any) {
       toast(e.message, "bad");
     }
   };
+  const exportPdf = async () => {
+    setBusy(true);
+    try {
+      const d = await api<{ name: string; receipts: any[] }>("/api/manual-pay/export");
+      const { customerReceiptsPdf } = await import("../lib/receiptsPdf");
+      await customerReceiptsPdf(d.name, d.receipts);
+    } catch (e: any) {
+      toast(e.message || "ما قدرنا نجهّز الملف", "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Card title="🧾 إيصالاتك">
+    <Card title="🧾 إيصالاتك" action={<button className="btn btn-ghost min-h-9 text-xs" disabled={busy} onClick={exportPdf}>{busy ? "…" : "📄 تصدير PDF"}</button>}>
       <ul className="space-y-2 text-sm">
         {info.receipts.map((r) => (
           <li key={r.id} className="rounded-2xl border border-[var(--border)] px-3 py-2.5">
@@ -218,7 +238,7 @@ export function MyReceipts() {
             </div>
             <div className="muted mt-0.5 text-[11px]">{fmtTime(r.created_at)} · رقم العملية <bdi dir="ltr">{r.txn_ref}</bdi></div>
             {r.status === "rejected" && r.reject_reason && <div className="mt-1 text-xs text-red-600">السبب: {r.reject_reason}</div>}
-            {r.status === "pending" && <button className="mt-1 text-xs font-semibold text-red-600 underline" onClick={() => cancel(r.id)}>سحب الإيصال</button>}
+            <button className="mt-1 text-xs font-semibold text-red-600 underline" onClick={() => remove(r)}>{r.status === "pending" ? "سحب وحذف" : "حذف"}</button>
           </li>
         ))}
       </ul>

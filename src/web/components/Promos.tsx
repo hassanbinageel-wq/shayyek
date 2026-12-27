@@ -106,12 +106,12 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
             <p className="text-center text-sm text-amber-700 dark:text-amber-300">الدفع بالبطاقة غير متاح حاليًا — تواصل معنا من «الدعم».</p>
           ) : (
             <div className="flex gap-2">
-              <button className="btn btn-primary flex-1" disabled={!pack || busy} onClick={pay}>{busy ? "…" : `ادفع ${pack ? n(pack.price) : ""} ر.س عبر بوابة الدفع الآمنة`}</button>
+              <button className="btn btn-primary flex-1" disabled={!pack || busy} onClick={pay}>{busy ? "…" : `💳 الدفع بالبطاقة — ${pack ? n(pack.price) : ""} ر.س`}</button>
               {onCancel && <button className="btn btn-ghost" onClick={onCancel}>لاحقًا</button>}
             </div>
           )}
           {!data.capped && transfer?.allowed && pack && (
-            <button className="btn btn-ghost w-full" onClick={() => setTransferTo({ purpose: "topup", packId: pack.id, title: `${n(pack.messages)} رسالة`, amount: pack.price })}>💸 ادفع بالتحويل (محفظة / بنك)</button>
+            <button className="btn btn-ghost w-full" onClick={() => setTransferTo({ purpose: "topup", packId: pack.id, title: `${n(pack.messages)} رسالة`, amount: pack.price })}>{`💸 الدفع بالتحويل (محفظة / بنك) — ${n(pack.price)} ر.س`}</button>
           )}
           <TransferModal target={transferTo} onClose={() => setTransferTo(null)} />
           {data.card && <p className="muted text-center text-xs">بطاقة · مدى · Apple Pay — تنتقل لصفحة الدفع وترجع تلقائيًا</p>}

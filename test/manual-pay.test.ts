@@ -129,9 +129,24 @@ describe("الدفع بالتحويل (الإيصالات)", () => {
     expect((await call("/api/owner/manual-payments", a.h)).status).toBe(403);
     expect((await SELF.fetch(new Request(`${BASE}/api/owner/manual-payments/${ids[0]}/file`, { headers: a.h }))).status).toBe(403);
     expect((await call(`/api/owner/manual-payments/${ids[0]}/approve`, b.h, "POST", {})).status).toBe(403);
-    // Its own: withdrawn.
+    // Its own: withdrawn and gone from its list (and its PDF export); the owner still has the record.
     expect((await call(`/api/manual-pay/${ids[0]}`, a.h, "DELETE")).status).toBe(200);
-    expect((await call("/api/manual-pay", a.h)).body.receipts.find((r: any) => r.id === ids[0]).status).toBe("canceled");
+    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(ids[0]).first<any>()).status).toBe("canceled");
+    expect((await call("/api/manual-pay", a.h)).body.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1]]);
+    expect((await call(`/api/manual-pay/${ids[0]}`, a.h, "DELETE")).status).toBe(404);
+    const ex = (await call("/api/manual-pay/export", a.h)).body;
+    expect(ex.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1]]);
+    expect((await call("/api/manual-pay/export", b.h)).body.receipts).toEqual([]);
+    // A reviewed one deleted by the customer: only hidden, still approved for the owner.
+    await call(`/api/owner/manual-payments/${ids[1]}/approve`, OWNER, "POST", {});
+    expect((await call(`/api/manual-pay/${ids[1]}`, a.h, "DELETE")).status).toBe(200);
+    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(ids[1]).first<any>()).status).toBe("approved");
+    const repR = await call(`/api/owner/manual-payments/report?from=0&to=${Date.now() + 1000}`, OWNER);
+    const rep = repR.body.receipts;
+    expect(rep.filter((r: any) => ids.includes(r.id)).map((r: any) => [r.id, r.status])).toEqual([[ids[2], "pending"], [ids[1], "approved"], [ids[0], "canceled"]]);
+    expect(rep.find((r: any) => r.id === ids[2])).toMatchObject({ username: "shop_a", phone: "+967771111111" });
+    expect((await call(`/api/owner/manual-payments/report?from=1&to=2`, a.h)).status).toBe(403);
+    expect((await call(`/api/owner/manual-payments/report?from=5&to=2`, OWNER)).status).toBe(422);
     // A staff login of the account cannot pay.
     await DB.prepare("UPDATE plans SET limits = json_set(limits, '$.staff', 3) WHERE id = 'basic'").run();
     expect((await call("/api/staff", a.h, "POST", { username: "staff_a1", display_name: "مستخدم", password: "staff-strong-password-1", perms: ["inbox"] })).status).toBe(200);

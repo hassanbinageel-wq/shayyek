@@ -196,13 +196,29 @@ export async function rejectReceipt(env: Env, id: number, reason: string, actor:
 }
 
 /** The account's own receipts (newest first), as it sees them. */
-export async function ownReceipts(db: D1Database, tenantId: number) {
+/** The customer's own receipts (not the ones they removed from their list); up to `limit` (the export takes more). */
+export async function ownReceipts(db: D1Database, tenantId: number, limit = 10) {
   return all(
     db,
-    `SELECT m.id, m.purpose, m.plan_id, p.name AS plan_name, m.messages, m.amount, m.provider_name, m.txn_ref, m.status, m.reject_reason, m.created_at, m.reviewed_at
-       FROM manual_payments m LEFT JOIN plans p ON p.id = m.plan_id WHERE m.tenant_id = ? ORDER BY m.id DESC LIMIT 10`,
+    `SELECT m.id, m.purpose, m.plan_id, p.name AS plan_name, m.days, m.messages, m.amount, m.coupon_pct, m.provider_name, m.txn_ref, m.status, m.reject_reason, m.created_at, m.reviewed_at
+       FROM manual_payments m LEFT JOIN plans p ON p.id = m.plan_id WHERE m.tenant_id = ? AND m.customer_hidden = 0 ORDER BY m.id DESC LIMIT ?`,
     tenantId,
+    Math.min(Math.max(1, Math.floor(limit)), 1000),
   );
+}
+
+/** The owner's receipts report for a period (by upload date): every receipt with its customer, and the totals. */
+export async function receiptsReport(db: D1Database, from: number, to: number) {
+  const rows = await all<{ id: number; tenant_name: string | null; username: string | null; phone: string | null; purpose: string; plan_name: string | null; plan_id: string | null; days: number; messages: number | null; amount: number; coupon_pct: number | null; provider_name: string; txn_ref: string; status: string; reject_reason: string | null; created_at: number; reviewed_at: number | null; reviewed_by: string | null }>(
+    db,
+    `SELECT m.id, t.name AS tenant_name, (SELECT u.username FROM admin_users u WHERE u.tenant_id = m.tenant_id ORDER BY u.id LIMIT 1) AS username, t.phone,
+            m.purpose, p.name AS plan_name, m.plan_id, m.days, m.messages, m.amount, m.coupon_pct, m.provider_name, m.txn_ref, m.status, m.reject_reason, m.created_at, m.reviewed_at, m.reviewed_by
+       FROM manual_payments m LEFT JOIN tenants t ON t.id = m.tenant_id LEFT JOIN plans p ON p.id = m.plan_id
+      WHERE m.created_at >= ? AND m.created_at < ? ORDER BY m.id DESC LIMIT 5000`,
+    from,
+    to,
+  );
+  return rows;
 }
 
 /** The owner's review list, with the duplicate marks (the same file or transfer number used on another receipt). */

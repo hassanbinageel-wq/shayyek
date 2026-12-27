@@ -109,7 +109,7 @@ import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp }
 import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
-import { approveReceipt, deleteTenantReceiptFiles, MANUAL_MODES, ManualPayError, manualPayAllowed, manualPlanQuote, ownReceipts, RECEIPT_MAX_BYTES, receiptsForOwner, rejectReceipt, submitReceipt, transferMethods } from "./services/manualpay";
+import { approveReceipt, deleteTenantReceiptFiles, receiptsReport, MANUAL_MODES, ManualPayError, manualPayAllowed, manualPlanQuote, ownReceipts, RECEIPT_MAX_BYTES, receiptsForOwner, rejectReceipt, submitReceipt, transferMethods } from "./services/manualpay";
 import { knownDevices, noteLogin } from "./services/logins";
 import { REPORT_SETTING, reportOffTenant } from "./services/monthlyreport";
 import { LOGIN_CHECK_AFTER, loginFailures, turnstileOn, verifyTurnstile } from "./services/turnstile";
@@ -1761,9 +1761,20 @@ export function createApp() {
   api.delete("/manual-pay/:id", async (c) => {
     const no = holderPay(c);
     if (no) return no;
-    const r = await run(c.env.DB, "UPDATE manual_payments SET status = 'canceled', reviewed_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'", Date.now(), Number(c.req.param("id")) || 0, T(c));
-    if (!r.meta.changes) return apiError(c, 404, "not_found", "الإيصال غير موجود أو تمت مراجعته");
+    // «حذف» from the customer's list: a receipt still waiting is withdrawn too; the owner's record stays.
+    const id = Number(c.req.param("id")) || 0;
+    const now = Date.now();
+    await run(c.env.DB, "UPDATE manual_payments SET status = 'canceled', reviewed_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'", now, id, T(c));
+    const r = await run(c.env.DB, "UPDATE manual_payments SET customer_hidden = 1 WHERE id = ? AND tenant_id = ? AND customer_hidden = 0", id, T(c));
+    if (!r.meta.changes) return apiError(c, 404, "not_found", "الإيصال غير موجود");
     return c.json({ ok: true });
+  });
+  // All of the customer's receipts (as in their list) for the PDF they download.
+  api.get("/manual-pay/export", async (c) => {
+    const no = holderPay(c);
+    if (no) return no;
+    const t = await first<{ name: string }>(c.env.DB, "SELECT name FROM tenants WHERE id = ?", T(c));
+    return c.json({ name: t?.name ?? "", receipts: await ownReceipts(c.env.DB, T(c), 1000) });
   });
 
   // ---- Message top-ups (the customer's own cycle) and what the app shows on top: the out-of-messages window, offers.
@@ -3031,6 +3042,13 @@ export function createApp() {
   });
 
   // ---- Transfer receipts: review (approve = activate / add messages, reject = with a reason)
+  owner.get("/manual-payments/report", async (c) => {
+    const to = Number(c.req.query("to")) || Date.now();
+    const from = Number(c.req.query("from")) || 0;
+    // from = 0 is «كل الفترة»; the list is capped at 5,000 receipts.
+    if (from < 0 || to <= from) return apiError(c, 422, "invalid_range", "الفترة غير صحيحة");
+    return c.json({ from, to, receipts: await receiptsReport(c.env.DB, from, to) });
+  });
   owner.get("/manual-payments", async (c) => {
     const status = c.req.query("status") === "done" ? "done" : "pending";
     const [rows, pending] = await Promise.all([receiptsForOwner(c.env.DB, status), first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id WHERE m.status = 'pending'")]);

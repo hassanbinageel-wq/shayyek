@@ -2042,6 +2042,7 @@ function ReceiptsTab() {
         <button role="tab" aria-selected={view === "done"} className={view === "done" ? "on" : ""} onClick={() => setView("done")}>📁 السابقة</button>
         <button role="tab" aria-selected={view === "methods"} className={view === "methods" ? "on" : ""} onClick={() => setView("methods")}>🏦 البنوك والمحافظ</button>
       </div>
+      {view !== "methods" && <ReceiptsExport />}
       {view === "methods" ? (
         <TransferMethodsEditor />
       ) : !data ? (
@@ -2053,6 +2054,44 @@ function ReceiptsTab() {
           {data.receipts.map((r) => <ReceiptCard key={r.id} r={r} onDone={reload} />)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The receipts report as a PDF for a period (by upload date), like the payments report. */
+function ReceiptsExport() {
+  const ymd = (d: Date) => new Date(d.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
+  const now = new Date();
+  const [from, setFrom] = useState(() => ymd(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))));
+  const [to, setTo] = useState(() => ymd(now));
+  const [busy, setBusy] = useState(false);
+  // Riyadh days: from 00:00 of the first day to the end of the last one.
+  const ms = (v: string, end = false) => (v ? Date.parse(`${v}T00:00:00+03:00`) + (end ? 86_400_000 : 0) : 0);
+  const run = async (all = false) => {
+    const f = all ? 0 : ms(from);
+    const t = all ? Date.now() + 60_000 : ms(to, true);
+    if (!all && (!f || !t || t <= f)) return toast("اختر فترة صحيحة", "bad");
+    setBusy(true);
+    try {
+      const d = await api<{ receipts: any[] }>(`/api/owner/manual-payments/report?from=${f}&to=${t}`);
+      const { ownerReceiptsPdf } = await import("../lib/receiptsPdf");
+      await ownerReceiptsPdf(f, Math.min(t, Date.now()), d.receipts);
+    } catch (e: any) {
+      toast(e.message || "ما قدرنا نجهّز الملف", "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card flex flex-wrap items-end gap-3 p-4">
+      <div className="min-w-[10rem] flex-1">
+        <b className="text-sm">📄 تقرير الإيصالات (PDF)</b>
+        <p className="muted text-xs">كل الإيصالات في الفترة مع العميل والجهة ورقم العملية، والمعتمد حسب البنك والمحفظة.</p>
+      </div>
+      <label className="text-xs">من<input type="date" className="input mt-1 min-h-9 w-auto py-1 text-sm" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="text-xs">إلى<input type="date" className="input mt-1 min-h-9 w-auto py-1 text-sm" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <button className="btn btn-primary min-h-9 text-sm" disabled={busy} onClick={() => run()}>{busy ? "…" : "تنزيل PDF"}</button>
+      <button className="btn btn-ghost min-h-9 text-sm" disabled={busy} onClick={() => run(true)}>كل الفترة</button>
     </div>
   );
 }
