@@ -238,7 +238,7 @@ export function MyReceipts() {
             </div>
             <div className="muted mt-0.5 text-[11px]">{fmtTime(r.created_at)} · رقم العملية <bdi dir="ltr">{r.txn_ref}</bdi></div>
             {r.status === "rejected" && r.reject_reason && <div className="mt-1 text-xs text-red-600">السبب: {r.reject_reason}</div>}
-            <button className="mt-1 text-xs font-semibold text-red-600 underline" onClick={() => remove(r)}>{r.status === "pending" ? "سحب وحذف" : "حذف"}</button>
+            <button className="mt-1 text-xs font-semibold text-red-600 underline" onClick={() => remove(r)}>حذف</button>
           </li>
         ))}
       </ul>

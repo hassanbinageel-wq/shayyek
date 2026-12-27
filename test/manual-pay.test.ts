@@ -185,4 +185,42 @@ describe("الدفع بالتحويل (الإيصالات)", () => {
     expect((await call(`/api/owner/manual-payments/${up.body.id}/approve`, OWNER, "POST", {})).status).toBe(200);
     expect(await uses()).toBe(1);
   });
+
+  it("approving in Yemeni riyals with a rate: the report has it in SAR; the owner can correct it, and delete receipts", async () => {
+    const ye = await register("shop_cur", "+967771234567");
+    const a = await upload(ye.h, { purpose: "plan", plan_id: "basic", txn: "CUR-1" }, png("cur1"));
+    // A bad rate is refused before anything is activated.
+    expect((await call(`/api/owner/manual-payments/${a.body.id}/approve`, OWNER, "POST", { paid: { currency: "YER_SAN", amount: 5460 } })).body.error.code).toBe("paid_rate");
+    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(a.body.id).first<any>()).status).toBe("pending");
+    expect((await call(`/api/owner/manual-payments/${a.body.id}/approve`, OWNER, "POST", { paid: { currency: "YER_SAN", amount: 5460, rate: 140 } })).status).toBe(200);
+    const row = await DB.prepare("SELECT paid_currency, paid_amount, paid_rate, sar_value FROM manual_payments WHERE id = ?").bind(a.body.id).first<any>();
+    expect(row).toEqual({ paid_currency: "YER_SAN", paid_amount: 5460, paid_rate: 140, sar_value: 3900 });
+    // The rate is offered next time.
+    expect((await call("/api/owner/manual-payments", OWNER)).body.rates).toMatchObject({ YER_SAN: 140 });
+    // Corrected afterwards (dollars), only for approved ones.
+    expect((await call(`/api/owner/manual-payments/${a.body.id}/paid`, OWNER, "PUT", { currency: "USD", amount: 10, rate: 3.75 })).status).toBe(200);
+    expect((await DB.prepare("SELECT sar_value FROM manual_payments WHERE id = ?").bind(a.body.id).first<any>()).sar_value).toBe(3750);
+    const b = await upload(ye.h, { purpose: "plan", plan_id: "basic", txn: "CUR-2" }, png("cur2"));
+    expect((await call(`/api/owner/manual-payments/${b.body.id}/paid`, OWNER, "PUT", { currency: "SAR", amount: 39 })).status).toBe(409);
+    expect((await call(`/api/owner/manual-payments/${b.body.id}/paid`, ye.h, "PUT", { currency: "SAR", amount: 39 })).status).toBe(403);
+    // Approve without a currency = SAR, the price asked.
+    const c3 = await upload(ye.h, { purpose: "topup", pack_id: (await DB.prepare("SELECT id FROM topup_packs ORDER BY id LIMIT 1").first<any>())?.id ?? 1, txn: "CUR-3" }, png("cur3"));
+    if (c3.status === 200) {
+      await call(`/api/owner/manual-payments/${c3.body.id}/approve`, OWNER, "POST", {});
+      expect((await DB.prepare("SELECT paid_currency, sar_value, amount FROM manual_payments WHERE id = ?").bind(c3.body.id).first<any>()).paid_currency).toBe("SAR");
+    }
+    // Owner deletes: a waiting one is closed without activating; gone from lists, reports and the customer.
+    expect((await call(`/api/owner/manual-payments/${b.body.id}`, ye.h, "DELETE")).status).toBe(403);
+    expect((await call(`/api/owner/manual-payments/${b.body.id}`, OWNER, "DELETE")).status).toBe(200);
+    expect((await DB.prepare("SELECT status, file_key FROM manual_payments WHERE id = ?").bind(b.body.id).first<any>())).toEqual({ status: "canceled", file_key: "" });
+    expect((await call(`/api/owner/manual-payments/${a.body.id}`, OWNER, "DELETE")).status).toBe(200);
+    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(a.body.id).first<any>()).status).toBe("approved");
+    const ids = [a.body.id, b.body.id];
+    for (const st of ["pending", "done"]) expect((await call(`/api/owner/manual-payments?status=${st}`, OWNER)).body.receipts.filter((r: any) => ids.includes(r.id))).toEqual([]);
+    expect((await call(`/api/owner/manual-payments/report?from=0&to=${Date.now() + 1000}`, OWNER)).body.receipts.filter((r: any) => ids.includes(r.id))).toEqual([]);
+    expect((await call("/api/manual-pay", ye.h)).body.receipts.filter((r: any) => ids.includes(r.id))).toEqual([]);
+    expect((await call(`/api/owner/manual-payments/${a.body.id}`, OWNER, "DELETE")).status).toBe(404);
+    // The approved one deleted still blocks reusing its file.
+    expect((await upload(ye.h, { purpose: "plan", plan_id: "basic", txn: "CUR-9" }, png("cur1"))).body.error.code).toBe("duplicate");
+  });
 });

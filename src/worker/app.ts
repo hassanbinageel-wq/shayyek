@@ -109,7 +109,7 @@ import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp }
 import { APP_UPDATE_TEMPLATE, DEFAULT_MESSAGE_TEMPLATES, OUT_OF_MESSAGES_TEMPLATE, type MessageTemplates } from "../shared/messageTemplates";
 const MESSAGE_LINK_PATHS = MESSAGE_LINKS.map((l) => l.to) as [string, ...string[]];
 import { listPaymentMethods } from "./services/payments";
-import { approveReceipt, deleteTenantReceiptFiles, receiptsReport, MANUAL_MODES, ManualPayError, manualPayAllowed, manualPlanQuote, ownReceipts, RECEIPT_MAX_BYTES, receiptsForOwner, rejectReceipt, submitReceipt, transferMethods } from "./services/manualpay";
+import { approveReceipt, deleteReceipt, deleteTenantReceiptFiles, lastRates, PAID_CURRENCIES, receiptsReport, setReceiptPaid, MANUAL_MODES, ManualPayError, manualPayAllowed, manualPlanQuote, ownReceipts, RECEIPT_MAX_BYTES, receiptsForOwner, rejectReceipt, submitReceipt, transferMethods } from "./services/manualpay";
 import { knownDevices, noteLogin } from "./services/logins";
 import { REPORT_SETTING, reportOffTenant } from "./services/monthlyreport";
 import { LOGIN_CHECK_AFTER, loginFailures, turnstileOn, verifyTurnstile } from "./services/turnstile";
@@ -3051,8 +3051,8 @@ export function createApp() {
   });
   owner.get("/manual-payments", async (c) => {
     const status = c.req.query("status") === "done" ? "done" : "pending";
-    const [rows, pending] = await Promise.all([receiptsForOwner(c.env.DB, status), first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id WHERE m.status = 'pending'")]);
-    return c.json({ receipts: rows, pending: pending?.n ?? 0 });
+    const [rows, pending, rates] = await Promise.all([receiptsForOwner(c.env.DB, status), first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id WHERE m.status = 'pending' AND m.owner_deleted_at IS NULL"), lastRates(c.env.DB)]);
+    return c.json({ receipts: rows, pending: pending?.n ?? 0, rates });
   });
   owner.get("/manual-payments/:id/file", async (c) => {
     const m = await first<{ file_key: string; file_mime: string }>(c.env.DB, "SELECT file_key, file_mime FROM manual_payments WHERE id = ? AND file_key != ''", Number(c.req.param("id")) || 0);
@@ -3060,9 +3060,32 @@ export function createApp() {
     if (!obj) return c.text("not found", 404);
     return new Response(obj.body, { headers: { "Content-Type": m!.file_mime, "Cache-Control": "private, max-age=600", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } });
   });
+  const paidSchema = z.object({ currency: z.enum(PAID_CURRENCIES), amount: z.number().positive().max(1e12), rate: z.number().positive().max(1e7).nullish() });
   owner.post("/manual-payments/:id/approve", async (c) => {
+    const p = await parseBody(c, z.object({ paid: paidSchema.nullish() }));
+    if (!p.ok) return p.res;
     try {
-      await approveReceipt(c.env, Number(c.req.param("id")) || 0, c.get("session").username);
+      await approveReceipt(c.env, Number(c.req.param("id")) || 0, c.get("session").username, Date.now(), p.data.paid ?? null);
+      return c.json({ ok: true });
+    } catch (e) {
+      if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);
+      throw e;
+    }
+  });
+  owner.put("/manual-payments/:id/paid", async (c) => {
+    const p = await parseBody(c, paidSchema);
+    if (!p.ok) return p.res;
+    try {
+      await setReceiptPaid(c.env, Number(c.req.param("id")) || 0, p.data, c.get("session").username);
+      return c.json({ ok: true });
+    } catch (e) {
+      if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);
+      throw e;
+    }
+  });
+  owner.delete("/manual-payments/:id", async (c) => {
+    try {
+      await deleteReceipt(c.env, Number(c.req.param("id")) || 0, c.get("session").username);
       return c.json({ ok: true });
     } catch (e) {
       if (e instanceof ManualPayError) return apiError(c, e.status as any, e.code, e.message);

@@ -160,9 +160,58 @@ async function describe(db: D1Database, purpose: string, planId: string | null, 
 type Row = { id: number; tenant_id: number; purpose: "plan" | "topup"; plan_id: string | null; days: number; pack_id: number | null; messages: number | null; amount: number; status: string; coupon_id: number | null };
 
 /** Owner approves: the plan period starts (or extends) / the messages are added, once. */
-export async function approveReceipt(env: Env, id: number, actor: string, now = Date.now()): Promise<void> {
-  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status, coupon_id FROM manual_payments WHERE id = ?", id);
+/** What the customer sent: SAR by default; another currency with its amount and exchange rate. */
+export type PaidInput = { currency: "SAR" | "YER" | "YER_SAN" | "USD"; amount: number; rate?: number | null };
+export const PAID_CURRENCIES = ["SAR", "YER", "YER_SAN", "USD"] as const;
+
+/** The paid amount in SAR halalas. YER / YER_SAN: rate = units for 1 SAR; USD: rate = SAR for 1 USD. */
+export function paidToSar(p: PaidInput): number {
+  if (!(p.amount > 0)) throw new ManualPayError("paid_amount", "اكتب المبلغ اللي وصلك");
+  if (p.currency === "SAR") return Math.round(p.amount * 100);
+  if (!p.rate || !(p.rate > 0)) throw new ManualPayError("paid_rate", "اكتب سعر الصرف");
+  return Math.round((p.currency === "USD" ? p.amount * p.rate : p.amount / p.rate) * 100);
+}
+
+async function savePaid(env: Env, id: number, p: PaidInput) {
+  const sar = paidToSar(p);
+  await run(env.DB, "UPDATE manual_payments SET paid_currency = ?, paid_amount = ?, paid_rate = ?, sar_value = ? WHERE id = ?", p.currency, p.amount, p.currency === "SAR" ? null : p.rate, sar, id);
+  // The last rate used for that currency is offered next time.
+  if (p.currency !== "SAR" && p.rate) await run(env.DB, "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", `t${OWNER_TENANT}:manual_rate_${p.currency}`, JSON.stringify(p.rate), Date.now());
+}
+
+/** The owner corrects what was received on an approved receipt (currency / amount / rate). */
+export async function setReceiptPaid(env: Env, id: number, p: PaidInput, actor: string): Promise<void> {
+  const m = await first<{ status: string; tenant_id: number }>(env.DB, "SELECT status, tenant_id FROM manual_payments WHERE id = ? AND owner_deleted_at IS NULL", id);
   if (!m) throw new ManualPayError("not_found", "الإيصال غير موجود", 404);
+  if (m.status !== "approved") throw new ManualPayError("not_approved", "تقدر تعدّل المبلغ المدفوع بعد اعتماد الإيصال", 409);
+  paidToSar(p);
+  await savePaid(env, id, p);
+  await audit(env.DB, OWNER_TENANT, actor, "manual_pay.paid", String(id), { tenant: m.tenant_id, currency: p.currency, amount: p.amount, rate: p.rate ?? null });
+}
+
+/** The last exchange rates the owner used (to prefill the approve form). */
+export async function lastRates(db: D1Database): Promise<Record<string, number>> {
+  const rows = await all<{ key: string; value: string }>(db, "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?)", ...["YER", "YER_SAN", "USD"].map((c) => `t${OWNER_TENANT}:manual_rate_${c}`));
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.key.split("manual_rate_")[1]] = Number(JSON.parse(r.value)) || 0;
+  return out;
+}
+
+/** The owner deletes a receipt: gone from the review list, the reports and the customer's list; its file too. */
+export async function deleteReceipt(env: Env, id: number, actor: string, now = Date.now()): Promise<void> {
+  const m = await first<{ tenant_id: number; file_key: string; status: string }>(env.DB, "SELECT tenant_id, file_key, status FROM manual_payments WHERE id = ? AND owner_deleted_at IS NULL", id);
+  if (!m) throw new ManualPayError("not_found", "الإيصال غير موجود", 404);
+  // A receipt still waiting is closed (nothing is activated). An approved one keeps its state so the same file
+  // or transfer number can't be used again.
+  await run(env.DB, "UPDATE manual_payments SET status = CASE WHEN status = 'pending' THEN 'canceled' ELSE status END, reviewed_at = COALESCE(reviewed_at, ?), owner_deleted_at = ?, customer_hidden = 1, file_key = '' WHERE id = ?", now, now, id);
+  if (m.file_key && env.MEDIA) await env.MEDIA.delete(m.file_key).catch(() => undefined);
+  await audit(env.DB, OWNER_TENANT, actor, "manual_pay.deleted", String(id), { tenant: m.tenant_id, status: m.status });
+}
+
+export async function approveReceipt(env: Env, id: number, actor: string, now = Date.now(), paid?: PaidInput | null): Promise<void> {
+  const m = await first<Row>(env.DB, "SELECT id, tenant_id, purpose, plan_id, days, pack_id, messages, amount, status, coupon_id FROM manual_payments WHERE id = ? AND owner_deleted_at IS NULL", id);
+  if (!m) throw new ManualPayError("not_found", "الإيصال غير موجود", 404);
+  if (paid) paidToSar(paid); // a bad amount / rate is refused before anything is activated
   if (m.status !== "pending") throw new ManualPayError("done", "هذا الإيصال تمت مراجعته من قبل", 409);
   if (m.purpose === "plan") {
     const block = await planChangeBlock(env, m.tenant_id, m.plan_id ?? "", now);
@@ -171,6 +220,7 @@ export async function approveReceipt(env: Env, id: number, actor: string, now = 
   // Atomic: two presses (or two owners) cannot apply it twice.
   const claimed = await run(env.DB, "UPDATE manual_payments SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'", actor, now, id);
   if (!claimed.meta.changes) throw new ManualPayError("done", "هذا الإيصال تمت مراجعته من قبل", 409);
+  await savePaid(env, id, paid ?? { currency: "SAR", amount: m.amount / 100 });
   const sar = (m.amount / 100).toLocaleString("en-US");
   if (m.purpose === "topup") {
     await applyTopup(env, { tenantId: m.tenant_id, messages: m.messages ?? 0, packId: m.pack_id, amount: m.amount, actor, manualId: m.id }, now);
@@ -212,9 +262,10 @@ export async function receiptsReport(db: D1Database, from: number, to: number) {
   const rows = await all<{ id: number; tenant_name: string | null; username: string | null; phone: string | null; purpose: string; plan_name: string | null; plan_id: string | null; days: number; messages: number | null; amount: number; coupon_pct: number | null; provider_name: string; txn_ref: string; status: string; reject_reason: string | null; created_at: number; reviewed_at: number | null; reviewed_by: string | null }>(
     db,
     `SELECT m.id, t.name AS tenant_name, (SELECT u.username FROM admin_users u WHERE u.tenant_id = m.tenant_id ORDER BY u.id LIMIT 1) AS username, t.phone,
-            m.purpose, p.name AS plan_name, m.plan_id, m.days, m.messages, m.amount, m.coupon_pct, m.provider_name, m.txn_ref, m.status, m.reject_reason, m.created_at, m.reviewed_at, m.reviewed_by
+            m.purpose, p.name AS plan_name, m.plan_id, m.days, m.messages, m.amount, m.coupon_pct, m.provider_name, m.txn_ref, m.status, m.reject_reason, m.created_at, m.reviewed_at, m.reviewed_by,
+            m.paid_currency, m.paid_amount, m.paid_rate, m.sar_value
        FROM manual_payments m LEFT JOIN tenants t ON t.id = m.tenant_id LEFT JOIN plans p ON p.id = m.plan_id
-      WHERE m.created_at >= ? AND m.created_at < ? ORDER BY m.id DESC LIMIT 5000`,
+      WHERE m.created_at >= ? AND m.created_at < ? AND m.owner_deleted_at IS NULL ORDER BY m.id DESC LIMIT 5000`,
     from,
     to,
   );
@@ -227,10 +278,10 @@ export async function receiptsForOwner(db: D1Database, status: "pending" | "done
     db,
     `SELECT m.id, m.tenant_id, t.name AS tenant_name, t.phone, (SELECT u.username FROM admin_users u WHERE u.tenant_id = m.tenant_id ORDER BY u.id LIMIT 1) AS username,
             m.purpose, m.plan_id, p.name AS plan_name, m.days, m.messages, m.amount, m.coupon_pct, (SELECT c.code FROM sub_coupons c WHERE c.id = m.coupon_id) AS coupon_code, m.provider_name, m.txn_ref, m.file_mime, m.file_size, m.file_key != '' AS has_file,
-            m.status, m.reject_reason, m.reviewed_by, m.reviewed_at, m.created_at,
+            m.status, m.reject_reason, m.reviewed_by, m.reviewed_at, m.created_at, m.paid_currency, m.paid_amount, m.paid_rate, m.sar_value,
             (SELECT COUNT(*) FROM manual_payments x WHERE x.id != m.id AND (x.file_hash = m.file_hash OR (x.txn_norm = m.txn_norm AND x.provider_id IS m.provider_id))) AS dup_count
        FROM manual_payments m JOIN tenants t ON t.id = m.tenant_id LEFT JOIN plans p ON p.id = m.plan_id
-      WHERE ${status === "pending" ? "m.status = 'pending'" : "m.status != 'pending'"}
+      WHERE m.owner_deleted_at IS NULL AND ${status === "pending" ? "m.status = 'pending'" : "m.status != 'pending'"}
       ORDER BY m.id ${status === "pending" ? "ASC" : "DESC"} LIMIT 100`,
   );
 }

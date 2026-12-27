@@ -2033,17 +2033,19 @@ const sarNum = (halalas: number) => (halalas / 100).toLocaleString("en-US");
 const receiptWhat = (r: any) => (r.purpose === "topup" ? `${Number(r.messages ?? 0).toLocaleString("en-US")} رسالة إضافية` : `${/^(ال)?باقة/.test(r.plan_name ?? "") ? r.plan_name : `باقة ${r.plan_name ?? r.plan_id}`} · ${r.days} يوم`);
 
 function ReceiptsTab() {
-  const [view, setView] = useState<"pending" | "done" | "methods">("pending");
-  const { data, reload } = useAsync(() => api<{ receipts: any[]; pending: number }>(`/api/owner/manual-payments?status=${view === "done" ? "done" : "pending"}`), [view]);
+  const [view, setView] = useState<"pending" | "done" | "methods" | "reports">("pending");
+  const { data, reload } = useAsync(() => api<{ receipts: any[]; pending: number; rates: Record<string, number> }>(`/api/owner/manual-payments?status=${view === "done" ? "done" : "pending"}`), [view]);
   return (
     <div className="space-y-4">
       <div className="seg w-fit max-w-full overflow-x-auto" role="tablist">
         <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "on" : ""} onClick={() => setView("pending")}>⏳ بانتظار المراجعة{data && data.pending ? ` (${data.pending})` : ""}</button>
         <button role="tab" aria-selected={view === "done"} className={view === "done" ? "on" : ""} onClick={() => setView("done")}>📁 السابقة</button>
         <button role="tab" aria-selected={view === "methods"} className={view === "methods" ? "on" : ""} onClick={() => setView("methods")}>🏦 البنوك والمحافظ</button>
+        <button role="tab" aria-selected={view === "reports"} className={view === "reports" ? "on" : ""} onClick={() => setView("reports")}>📄 التقارير</button>
       </div>
-      {view !== "methods" && <ReceiptsExport />}
-      {view === "methods" ? (
+      {view === "reports" ? (
+        <ReceiptsExport />
+      ) : view === "methods" ? (
         <TransferMethodsEditor />
       ) : !data ? (
         <Spinner />
@@ -2051,7 +2053,7 @@ function ReceiptsTab() {
         <Empty title={view === "pending" ? "ما فيه إيصالات تنتظر المراجعة" : "ما فيه إيصالات سابقة بعد"} />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
-          {data.receipts.map((r) => <ReceiptCard key={r.id} r={r} onDone={reload} />)}
+          {data.receipts.map((r) => <ReceiptCard key={r.id} r={r} rates={data.rates ?? {}} onDone={reload} />)}
         </div>
       )}
     </div>
@@ -2120,24 +2122,29 @@ function useReceiptFile(id: number, enabled: boolean) {
   return { url, blob };
 }
 
-function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
+function ReceiptCard({ r, rates, onDone }: { r: any; rates: Record<string, number>; onDone: () => void }) {
   const isPdf = r.file_mime === "application/pdf";
   const { url, blob } = useReceiptFile(r.id, !!r.has_file);
   const [open, setOpen] = useState(false);
+  const [paidFor, setPaidFor] = useState<"approve" | "edit" | null>(null);
   const [busy, setBusy] = useState(false);
   const c = phoneCountry(r.phone);
-  const approve = async () => {
-    if (!(await askConfirm({ title: "اعتماد الإيصال؟", message: `${r.purpose === "topup" ? "تنضاف" : "تتفعّل"} ${receiptWhat(r)} لـ «${r.tenant_name}» — المبلغ ${sarNum(r.amount)} ر.س. تأكد إن التحويل وصل حسابك قبل الاعتماد.`, confirmLabel: "اعتمد وفعّل" }))) return;
-    setBusy(true);
+  const approve = () => setPaidFor("approve");
+  const remove = async () => {
+    const ok = await askConfirm({
+      title: "حذف الإيصال نهائيًا؟",
+      message: `${r.status === "pending" ? "الإيصال لسا ما انراجع — بينقفل بدون تفعيل وما يوصل العميل إشعار. للإيصال الغلط الأفضل «رفض» عشان يعرف السبب. " : ""}ينحذف من القائمة والتقارير وعند العميل، والملف ينحذف. ${r.status === "approved" ? "اللي تفعّل للعميل يبقى كما هو." : ""}`,
+      confirmLabel: "احذف",
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await api(`/api/owner/manual-payments/${r.id}/approve`, { body: {} });
-      toast("تم الاعتماد ✅ ووصل العميل إشعار");
+      await api(`/api/owner/manual-payments/${r.id}`, { method: "DELETE" });
+      toast("انحذف الإيصال");
       setOpen(false);
       onDone();
     } catch (e: any) {
       toast(e.message, "bad");
-    } finally {
-      setBusy(false);
     }
   };
   const reject = async () => {
@@ -2160,10 +2167,12 @@ function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
     const { saveFile } = await import("../lib/save");
     await saveFile(blob, `receipt-${r.id}.${isPdf ? "pdf" : (r.file_mime.split("/")[1] ?? "jpg").replace("jpeg", "jpg")}`);
   };
-  const actions = r.status === "pending" && (
-    <div className="flex gap-2">
-      <button className="btn btn-primary flex-1" disabled={busy} onClick={approve}>✅ اعتمد وفعّل</button>
-      <button className="btn btn-ghost text-red-600" disabled={busy} onClick={reject}>رفض</button>
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      {r.status === "pending" && <button className="btn btn-primary flex-1" disabled={busy} onClick={approve}>✅ اعتمد وفعّل</button>}
+      {r.status === "pending" && <button className="btn btn-ghost text-red-600" disabled={busy} onClick={reject}>رفض</button>}
+      {r.status === "approved" && <button className="btn btn-ghost flex-1 text-sm" onClick={() => setPaidFor("edit")}>💱 تعديل المبلغ اللي وصلك</button>}
+      <button className="btn btn-ghost text-sm" title="حذف الإيصال" aria-label="حذف الإيصال" onClick={remove}>🗑</button>
     </div>
   );
   return (
@@ -2183,6 +2192,7 @@ function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
           <div className="text-xs">على <b>{r.provider_name}</b> · رقم العملية: <b dir="ltr" className="font-mono">{r.txn_ref}</b></div>
           <div className="muted text-[11px]">{fmtTime(r.created_at)}{r.reviewed_at ? ` · راجعه ${r.reviewed_by ?? ""} ${fmtTime(r.reviewed_at)}` : ""}</div>
           {r.reject_reason && <div className="text-xs text-red-600">السبب: {r.reject_reason}</div>}
+          {r.status === "approved" && r.paid_currency && r.paid_currency !== "SAR" && <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">وصلك: {paidText(r)}</div>}
         </div>
       </div>
       {r.dup_count > 0 && <Alert tone="warn">⚠️ نفس ملف الإيصال أو نفس رقم العملية موجود في {r.dup_count} إيصال ثاني — تأكد قبل الاعتماد.</Alert>}
@@ -2191,7 +2201,111 @@ function ReceiptCard({ r, onDone }: { r: any; onDone: () => void }) {
         <ReceiptViewer url={url} isPdf={isPdf} onSave={save} />
         <div className="mt-3">{actions}</div>
       </Modal>
+      <PaidModal
+        r={r}
+        mode={paidFor}
+        rates={rates}
+        onClose={() => setPaidFor(null)}
+        onDone={() => {
+          setPaidFor(null);
+          setOpen(false);
+          onDone();
+        }}
+      />
     </div>
+  );
+}
+
+const PAID_CUR: Array<[string, string, string]> = [["SAR", "ريال سعودي", "ر.س"], ["YER", "ريال يمني (عدن)", "ر.ي"], ["YER_SAN", "ريال يمني (صنعاء)", "ر.ي صنعاء"], ["USD", "دولار", "$"]];
+const curShort = (k: string) => PAID_CUR.find((x) => x[0] === k)?.[2] ?? k;
+/** Halalas of SAR for what was received (same rule as the server). */
+const paidSar = (cur: string, amount: number, rate: number) => (cur === "SAR" ? amount : !(rate > 0) ? NaN : cur === "USD" ? amount * rate : amount / rate);
+function paidText(r: any) {
+  const a = Number(r.paid_amount).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const rate = r.paid_currency === "USD" ? `1 $ = ${r.paid_rate} ر.س` : `1 ر.س = ${r.paid_rate} ${curShort(r.paid_currency)}`;
+  return `${a} ${curShort(r.paid_currency)} (${rate}) = ${sarNum(r.sar_value ?? 0)} ر.س`;
+}
+
+/**
+ * Approving (or correcting after approval): what the customer actually sent — in SAR, or Yemeni riyals (Aden /
+ * Sana'a) or dollars with the exchange rate, so the reports total everything in SAR.
+ */
+function PaidModal({ r, mode, rates, onClose, onDone }: { r: any; mode: "approve" | "edit" | null; rates: Record<string, number>; onClose: () => void; onDone: () => void }) {
+  const [cur, setCur] = useState("SAR");
+  const [amount, setAmount] = useState("");
+  const [rate, setRate] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!mode) return;
+    const c0 = mode === "edit" && r.paid_currency ? r.paid_currency : "SAR";
+    setCur(c0);
+    setAmount(mode === "edit" && r.paid_amount ? String(r.paid_amount) : String(r.amount / 100));
+    setRate(mode === "edit" && r.paid_rate ? String(r.paid_rate) : rates[c0] ? String(rates[c0]) : "");
+  }, [mode]);
+  const pick = (k: string) => {
+    setCur(k);
+    setRate(rates[k] ? String(rates[k]) : "");
+    if (k === "SAR") setAmount(String(r.amount / 100));
+    else setAmount("");
+  };
+  const toNum = (v: string) => Number(v.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[,،\s]/g, ""));
+  const a = toNum(amount);
+  const rt = toNum(rate);
+  const sar = paidSar(cur, a, rt);
+  const diff = Number.isFinite(sar) ? Math.round(sar * 100) - r.amount : 0;
+  const submit = async () => {
+    if (!(a > 0)) return toast("اكتب المبلغ اللي وصلك", "bad");
+    if (cur !== "SAR" && !(rt > 0)) return toast("اكتب سعر الصرف", "bad");
+    const paid = { currency: cur, amount: a, rate: cur === "SAR" ? null : rt };
+    setBusy(true);
+    try {
+      if (mode === "approve") await api(`/api/owner/manual-payments/${r.id}/approve`, { body: { paid } });
+      else await api(`/api/owner/manual-payments/${r.id}/paid`, { method: "PUT", body: paid });
+      toast(mode === "approve" ? "تم الاعتماد ✅ ووصل العميل إشعار" : "تم الحفظ");
+      onDone();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={!!mode} onClose={onClose} title={mode === "approve" ? "اعتماد الإيصال" : "المبلغ اللي وصلك"} center>
+      <div className="space-y-3 text-sm">
+        {mode === "approve" && <p>{r.purpose === "topup" ? "تنضاف" : "تتفعّل"} <b>{receiptWhat(r)}</b> لـ «{r.tenant_name}». المطلوب <b>{sarNum(r.amount)} ر.س</b> — تأكد إن التحويل وصل حسابك.</p>}
+        <div>
+          <div className="mb-1 font-semibold">بأي عملة وصلك؟</div>
+          <div className="flex flex-wrap gap-2">
+            {PAID_CUR.map(([k, label]) => (
+              <button key={k} type="button" onClick={() => pick(k)} className={`chip cursor-pointer px-3 py-1.5 text-xs ${cur === k ? "bg-violet-600 text-white" : "bg-[var(--surface-2)]"}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <label className="block">
+          <span className="font-semibold">المبلغ اللي وصلك ({curShort(cur)})</span>
+          <input className="input mt-1" inputMode="decimal" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
+        </label>
+        {cur !== "SAR" && (
+          <label className="block">
+            <span className="font-semibold">سعر الصرف</span>
+            <div className="mt-1 flex items-center gap-2" dir="ltr">
+              {cur === "USD" ? <span className="shrink-0">1 $ =</span> : <span className="shrink-0">1 ر.س =</span>}
+              <input className="input min-w-0 flex-1" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={cur === "USD" ? "3.75" : "0"} />
+              <span className="shrink-0">{cur === "USD" ? "ر.س" : curShort(cur)}</span>
+            </div>
+            <span className="muted text-xs">نحفظ آخر سعر تكتبه ونقترحه المرة الجاية.</span>
+          </label>
+        )}
+        <div className="surface-2 rounded-2xl p-3">
+          يعادل: <b>{Number.isFinite(sar) && sar > 0 ? `${sar.toLocaleString("en-US", { maximumFractionDigits: 2 })} ر.س` : "—"}</b>
+          {Number.isFinite(sar) && sar > 0 && diff !== 0 && <span className={`mr-2 text-xs font-semibold ${diff < 0 ? "text-red-600" : "text-emerald-700 dark:text-emerald-300"}`}>{diff < 0 ? `أقل من المطلوب بـ ${sarNum(-diff)} ر.س` : `أكثر من المطلوب بـ ${sarNum(diff)} ر.س`}</span>}
+        </div>
+        <div className="flex gap-2">
+          <button className="btn btn-primary flex-1" disabled={busy} onClick={submit}>{busy ? "…" : mode === "approve" ? "✅ اعتمد وفعّل" : "حفظ"}</button>
+          <button className="btn btn-ghost" onClick={onClose}>إلغاء</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

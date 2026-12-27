@@ -6,6 +6,15 @@ export type ReceiptRow = {
   id: number; purpose: string; plan_name?: string | null; plan_id?: string | null; days?: number; messages?: number | null; amount: number;
   coupon_pct?: number | null; provider_name: string; txn_ref: string; status: string; reject_reason?: string | null; created_at: number; reviewed_at?: number | null;
   tenant_name?: string | null; username?: string | null; phone?: string | null;
+  paid_currency?: string | null; paid_amount?: number | null; paid_rate?: number | null; sar_value?: number | null;
+};
+const CUR: Record<string, string> = { SAR: "ر.س", YER: "ر.ي (عدن)", YER_SAN: "ر.ي (صنعاء)", USD: "$" };
+/** What came in, in SAR halalas: the converted amount where the owner set one, else the price asked. */
+const sarOf = (r: ReceiptRow) => (r.status === "approved" && r.sar_value != null ? r.sar_value : r.amount);
+const paidCell = (r: ReceiptRow) => {
+  if (r.status !== "approved" || !r.paid_currency || r.paid_currency === "SAR") return "";
+  const rate = r.paid_currency === "USD" ? `1$ = ${r.paid_rate} ر.س` : `1 ر.س = ${r.paid_rate}`;
+  return `<div class="muted">وصل ${n(Number(r.paid_amount ?? 0))} ${esc(CUR[r.paid_currency] ?? r.paid_currency)} · ${esc(rate)}</div>`;
 };
 
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
@@ -21,14 +30,24 @@ const what = (r: ReceiptRow) => {
 
 function html(title: string, sub: string, rows: ReceiptRow[], owner: boolean): string {
   const ok = rows.filter((r) => r.status === "approved");
-  const sum = (xs: ReceiptRow[]) => xs.reduce((a, r) => a + r.amount, 0) / 100;
+  const sum = (xs: ReceiptRow[]) => xs.reduce((a, r) => a + sarOf(r), 0) / 100;
   const count = (s: string) => rows.filter((r) => r.status === s).length;
   const byProvider = new Map<string, { c: number; v: number }>();
   for (const r of ok) {
     const g = byProvider.get(r.provider_name) ?? { c: 0, v: 0 };
     g.c++;
-    g.v += r.amount / 100;
+    g.v += sarOf(r) / 100;
     byProvider.set(r.provider_name, g);
+  }
+  // Approved by the currency that came in (amount in it, and its value in SAR).
+  const byCur = new Map<string, { c: number; a: number; v: number }>();
+  for (const r of ok) {
+    const k = r.paid_currency || "SAR";
+    const g = byCur.get(k) ?? { c: 0, a: 0, v: 0 };
+    g.c++;
+    g.a += k === "SAR" ? sarOf(r) / 100 : Number(r.paid_amount ?? 0);
+    g.v += sarOf(r) / 100;
+    byCur.set(k, g);
   }
   const provRows = [...byProvider.entries()].sort((a, b) => b[1].v - a[1].v);
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
@@ -44,12 +63,13 @@ tr{break-inside:avoid}.s{display:inline-block;border-radius:6px;padding:0 6px;fo
 </style></head><body>
 <header><div><h1>${esc(title)}</h1><div class="muted">شيّك Shayyek · ${esc(sub)}</div></div><div class="muted">أُنشئ ${esc(date(Date.now()))}</div></header>
 <div class="kpis"><div class="kpi ok"><b>${n(sum(ok))} ر.س</b><span>المعتمد (${n(ok.length)})</span></div><div class="kpi"><b>${n(count("pending"))}</b><span>قيد المراجعة (${n(sum(rows.filter((r) => r.status === "pending")))} ر.س)</span></div><div class="kpi"><b>${n(count("rejected"))}</b><span>مرفوض</span></div><div class="kpi"><b>${n(rows.length)}</b><span>كل الإيصالات</span></div></div>
+${owner && byCur.size > 1 ? `<h2>المعتمد حسب العملة</h2><table><thead><tr><th>العملة</th><th>الإيصالات</th><th>المبلغ اللي وصل</th><th>بالريال السعودي</th></tr></thead><tbody>${[...byCur.entries()].map(([k, g]) => `<tr><td><b>${esc(CUR[k] ?? k)}</b></td><td>${n(g.c)}</td><td>${n(g.a)} ${esc(CUR[k] ?? k)}</td><td>${n(g.v)} ر.س</td></tr>`).join("")}</tbody></table>` : ""}
 ${owner && provRows.length ? `<h2>المعتمد حسب البنك / المحفظة</h2><table><thead><tr><th>الجهة</th><th>الإيصالات</th><th>المبلغ</th></tr></thead><tbody>${provRows.map(([k, g]) => `<tr><td><b>${esc(k)}</b></td><td>${n(g.c)}</td><td>${n(g.v)} ر.س</td></tr>`).join("")}</tbody></table>` : ""}
 <h2>الإيصالات (${n(rows.length)})</h2>
 ${rows.length ? `<table><thead><tr><th>#</th><th>التاريخ</th>${owner ? "<th>العميل</th>" : ""}<th>البند</th><th>المبلغ</th><th>الجهة</th><th>رقم العملية</th><th>الحالة</th></tr></thead><tbody>${rows
-    .map((r) => `<tr><td>${r.id}</td><td>${esc(date(r.created_at))}</td>${owner ? `<td><b>${esc(r.tenant_name ?? "—")}</b>${r.username ? `<div class="muted ltr">@${esc(r.username)}</div>` : ""}${r.phone ? `<div class="muted ltr">${esc(r.phone)}</div>` : ""}</td>` : ""}<td>${esc(what(r))}${r.coupon_pct ? `<div class="muted">خصم كود ${r.coupon_pct}%</div>` : ""}</td><td>${n(r.amount / 100)} ر.س</td><td>${esc(r.provider_name)}</td><td class="ltr">${esc(r.txn_ref)}</td><td><span class="s ${esc(r.status)}">${esc(RECEIPT_STATUS[r.status] ?? r.status)}</span>${r.status === "rejected" && r.reject_reason ? `<div class="muted">${esc(r.reject_reason)}</div>` : ""}</td></tr>`)
+    .map((r) => `<tr><td>${r.id}</td><td>${esc(date(r.created_at))}</td>${owner ? `<td><b>${esc(r.tenant_name ?? "—")}</b>${r.username ? `<div class="muted ltr">@${esc(r.username)}</div>` : ""}${r.phone ? `<div class="muted ltr">${esc(r.phone)}</div>` : ""}</td>` : ""}<td>${esc(what(r))}${r.coupon_pct ? `<div class="muted">خصم كود ${r.coupon_pct}%</div>` : ""}</td><td>${n(sarOf(r) / 100)} ر.س${owner ? paidCell(r) : ""}${owner && r.status === "approved" && r.sar_value != null && r.sar_value !== r.amount ? `<div class="muted">المطلوب ${n(r.amount / 100)} ر.س</div>` : ""}</td><td>${esc(r.provider_name)}</td><td class="ltr">${esc(r.txn_ref)}</td><td><span class="s ${esc(r.status)}">${esc(RECEIPT_STATUS[r.status] ?? r.status)}</span>${r.status === "rejected" && r.reject_reason ? `<div class="muted">${esc(r.reject_reason)}</div>` : ""}</td></tr>`)
     .join("")}</tbody></table>` : `<p class="muted">ما فيه إيصالات.</p>`}
-<p class="muted" style="margin-top:16px">المبالغ بالريال السعودي كما طُلبت وقت رفع الإيصال (شاملة الضريبة). «المعتمد» = إيصالات راجعناها وتفعّلت.</p>
+<p class="muted" style="margin-top:16px">المبالغ بالريال السعودي (شاملة الضريبة). ${owner ? "للإيصال المعتمد: المبلغ اللي وصلك محوّل بسعر الصرف اللي كتبته وقت الاعتماد؛ لغير المعتمد: المبلغ المطلوب. " : ""}«المعتمد» = إيصالات راجعناها وتفعّلت.</p>
 </body></html>`;
 }
 

@@ -68,7 +68,12 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
         <p className="muted py-6 text-center text-sm">ما فيه حزم شحن متاحة لباقتك حاليًا — تقدر ترقّي باقتك من «اشتراكي».</p>
       ) : (
         <div className="space-y-4">
-          <p className="muted text-sm">تنضاف لرصيدك فورًا وتصلح لين يتجدد العدّاد{until ? ` (${until})` : ""}، وتنصرف بعد رسائل باقتك.</p>
+          {/* Three short facts instead of one long sentence (the plan's end date and the monthly renewal differ). */}
+          <ul className="grid gap-2 text-sm sm:grid-cols-3">
+            <li className="surface-2 rounded-xl px-3 py-2"><b>⚡ تنضاف فورًا</b><span className="muted block text-xs">بعد الدفع مباشرة</span></li>
+            <li className="surface-2 rounded-xl px-3 py-2"><b>📅 صالحة{until ? ` لين ${until}` : " لين تجديد رسائلك"}</b><span className="muted block text-xs">موعد تجديد رسائلك الشهرية — مو نهاية اشتراكك</span></li>
+            <li className="surface-2 rounded-xl px-3 py-2"><b>🔁 تُستخدم بعد رسائل باقتك</b><span className="muted block text-xs">أول ما تخلص رسائل الشهر</span></li>
+          </ul>
           <div className="grid gap-3 pt-2 sm:grid-cols-3" role="radiogroup" aria-label="الحزم">
             {data.packs.map((p: Pack) => (
               <button
@@ -96,7 +101,7 @@ export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
           </div>
           {pack && (
             <div className="surface-2 flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm">
-              <span>{n(pack.messages)} رسالة إضافية{until ? ` · تنتهي ${until}` : ""}</span>
+              <span>{n(pack.messages)} رسالة إضافية{until ? ` · صالحة لين ${until}` : ""}</span>
               <b>الإجمالي: {pack.price_before && <s className="muted font-normal">{n(pack.price_before)}</s>} {n(pack.price)} ر.س <span className="muted font-normal">(شامل الضريبة)</span></b>
             </div>
           )}
