@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { askConfirm } from "../components/Confirm";
 import { isStaff } from "../lib/me";
 import { isNative, openExternal, PLAY_BUILD } from "../platform";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { PlansShowcase } from "../components/PlansShowcase";
-import { MyReceipts, TransferModal, useTransfer, type TransferTarget } from "../components/TransferPay";
+import { MyReceipts, RECEIPT_SENT, TransferModal, useTransfer, type TransferTarget } from "../components/TransferPay";
 import { TopupPicker } from "../components/Promos";
 import { AccountEmailCard } from "../components/AccountEmail";
 import { extraNote, messagesUsed, usageBarStyle } from "../lib/messagesBar";
@@ -59,6 +59,33 @@ function PeriodLines({ resetsAt, expiresAt, perMonth }: { resetsAt: number | nul
           ➕ بعده {rest}: من {fmtDate(resetsAt)} لين {fmtDate(expiresAt)}{msgs ? ` (${msgs} جديدة${days >= 28 && months > 1 ? " كل شهر" : ""})` : ""}
         </p>
       )}
+    </div>
+  );
+}
+
+/** «وصلنا إيصالك» under the tabs, its arrow pointing at «إيصالاتي» (measured, so it fits phones and tablets). */
+function SentBubble({ anchor, onOpen, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; onOpen: () => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current?.getBoundingClientRect();
+      const b = box.current?.getBoundingClientRect();
+      if (a && b) setX(Math.min(b.width - 24, Math.max(8, a.left + a.width / 2 - b.left - 8)));
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [anchor]);
+  return (
+    <div ref={box} role="status" className="relative mt-3 w-full max-w-[340px] rounded-2xl bg-violet-600 px-4 py-3 text-sm leading-relaxed text-white shadow-lg shadow-violet-500/30">
+      {x !== null && <span aria-hidden className="absolute -top-2 size-4 rotate-45 bg-violet-600" style={{ left: x }} />}
+      <b>📨 وصلنا إيصالك!</b>
+      <p className="mt-0.5 opacity-95">تابع حالته هنا في «إيصالاتي» — أول ما نراجعه يوصلك إشعار.</p>
+      <div className="mt-2 flex items-center gap-3">
+        <button type="button" onClick={onOpen} className="rounded-xl bg-white px-3 py-1.5 font-extrabold text-violet-800">شوف إيصالاتي</button>
+        <button type="button" onClick={onClose} className="opacity-90 underline-offset-2 hover:underline">تمام</button>
+      </div>
     </div>
   );
 }
@@ -169,8 +196,20 @@ export function SubscriptionPage() {
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
+  // Just sent a receipt: a bubble under «إيصالاتي» shows where to follow it.
+  const [sent, setSent] = useState(false);
+  const receiptsTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const h = () => {
+      setSent(true);
+      scrollTo({ top: 0, behavior: "smooth" });
+    };
+    window.addEventListener(RECEIPT_SENT, h);
+    return () => window.removeEventListener(RECEIPT_SENT, h);
+  }, []);
   const pickTab = (t: "plan" | "receipts") => {
     setTab(t);
+    setSent(false);
     history.replaceState(null, "", `${location.pathname}${location.search}#/subscription${t === "receipts" ? "?tab=receipts" : ""}`);
     scrollTo({ top: 0 });
   };
@@ -223,11 +262,12 @@ export function SubscriptionPage() {
       {receipts.length > 0 && (
         <div className="seg mt-3 w-fit" role="tablist" aria-label="أقسام اشتراكي">
           <button role="tab" aria-selected={tab === "plan"} className={tab === "plan" ? "on" : ""} onClick={() => pickTab("plan")}>⭐ باقتي</button>
-          <button role="tab" aria-selected={tab === "receipts"} className={tab === "receipts" ? "on" : ""} onClick={() => pickTab("receipts")}>
+          <button ref={receiptsTab} role="tab" aria-selected={tab === "receipts"} className={`${tab === "receipts" ? "on" : ""} ${sent ? "rounded-xl ring-2 ring-violet-500" : ""}`} onClick={() => pickTab("receipts")}>
             🧾 إيصالاتي{waiting > 0 && <span className="chip mr-1.5 bg-amber-100 px-1.5 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{waiting}</span>}
           </button>
         </div>
       )}
+      {sent && receipts.length > 0 && tab === "plan" && <SentBubble anchor={receiptsTab} onOpen={() => pickTab("receipts")} onClose={() => setSent(false)} />}
     </header>
   );
   if (tab === "receipts" && receipts.length > 0)

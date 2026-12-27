@@ -57,6 +57,9 @@ function typed(file: File): Blob {
   return t ? new Blob([file], { type: t }) : file;
 }
 
+/** Fired after a receipt was sent (the subscription page shows where to follow it). */
+export const RECEIPT_SENT = "shayyek:receipt-sent";
+
 export type TransferTarget = { purpose: "plan"; planId: string; title: string; coupon?: string } | { purpose: "topup"; packId: number; title: string; amount: number };
 
 /** The window: pick the bank / wallet, see its accounts and the amount, then upload the receipt and the transfer number. */
@@ -104,7 +107,9 @@ export function TransferModal({ target, onClose }: { target: TransferTarget | nu
     setProgress(0);
     try {
       await uploadFile(`/api/manual-pay?${q}`, typed(file), setProgress);
-      toast("📨 وصلنا إيصالك — نراجعه ونبلغك أول ما يتفعّل");
+      // On «اشتراكي» a bubble points at «إيصالاتي»; elsewhere a toast says it.
+      if (location.hash.startsWith("#/subscription")) window.dispatchEvent(new Event(RECEIPT_SENT));
+      else toast("📨 وصلنا إيصالك — تابع حالته من «اشتراكي» ← «إيصالاتي»");
       refresh();
       onClose();
     } catch (e: any) {
