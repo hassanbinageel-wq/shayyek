@@ -1717,9 +1717,7 @@ export function createApp() {
       ownReceipts(c.env.DB, T(c)),
       getSetting<ExchangeRates>(c.env.DB, OWNER_TENANT, "exchange_rates", DEFAULT_RATES),
     ]);
-    // Why not (for support): closed for this account, or no bank / wallet has an account yet.
-    const reason = !allowed ? "closed" : methods.length ? null : "no_accounts";
-    return c.json({ allowed: allowed && methods.length > 0, reason, methods, receipts, rates: knownRates(rates) });
+    return c.json({ allowed: allowed && methods.length > 0, methods, receipts, rates: knownRates(rates) });
   });
   // The price of a plan period by transfer (same as by card, less a running offer), before uploading.
   api.get("/manual-pay/quote", async (c) => {
