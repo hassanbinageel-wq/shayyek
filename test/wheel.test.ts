@@ -155,8 +155,11 @@ describe("«عجلة الحظ» in an Instagram automation", () => {
   });
 
   it("a prize capped at N winners stops after N; «حظ أوفر» takes over", async () => {
-    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "شحن مجاني", code: "SHIP", weight: 100, max: 1 }, { label: "حظ أوفر", lose: true, weight: 1 }] });
+    // «حظ أوفر» has no chance in the first spin (so it always wins), and gets one before the second.
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [{ label: "شحن مجاني", code: "SHIP", weight: 100, max: 1 }, { label: "حظ أوفر", lose: true, weight: 0 }] });
     const a = (await spin((await linkFor(1)).token!)).body;
+    const saved = (await call(`/api/wheels/campaign/${cid}`, OWNER)).body.wheel.prizes;
+    await call(`/api/wheels/campaign/${cid}`, OWNER, "PUT", { enabled: true, prizes: [saved[0], { ...saved[1], weight: 1 }] });
     const b = (await spin((await linkFor(2)).token!)).body;
     expect([a.won, b.won].filter(Boolean)).toHaveLength(1);
     expect(b.won).toBe(false);
