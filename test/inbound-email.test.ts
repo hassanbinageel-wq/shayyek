@@ -155,3 +155,107 @@ describe("support attachments through the API", () => {
     expect([409, 422]).toContain(bad.status);
   });
 });
+
+describe("a new email from the support page", () => {
+  const BASE = "https://hsn.example.workers.dev";
+  async function login() {
+    const { exports } = await import("cloudflare:workers");
+    const SELF = (exports as any).default;
+    const raw = (p: string, init?: RequestInit) => SELF.fetch(new Request(p.startsWith("http") ? p : BASE + p, init)) as Promise<Response>;
+    const json = { "Content-Type": "application/json" };
+    await raw("/api/auth/setup", { method: "POST", headers: json, body: JSON.stringify({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }) });
+    const sign = async (username: string, password: string) => {
+      const lr = await raw("/api/auth/login", { method: "POST", headers: json, body: JSON.stringify({ username, password }) });
+      return { Cookie: (lr.headers.get("Set-Cookie") ?? "").split(";")[0], "X-CSRF-Token": ((await lr.json()) as any).csrf_token as string };
+    };
+    const h = await sign("admin", "a-very-strong-password");
+    const post = async (p: string, body: unknown, who: Record<string, string> = h) => {
+      const r = await raw(p, { method: "POST", headers: { ...who, ...json }, body: JSON.stringify(body) });
+      return { status: r.status, body: (await r.json()) as any };
+    };
+    return { raw, h, post, sign };
+  }
+  const sentMails = () => calls.filter((c) => c.url === "https://api.resend.com/emails").map((c) => JSON.parse(String(c.init.body)));
+  const msg = { to: "Sara@Example.com", subject: "عرض خاص", body: "هلا سارة" };
+  let old: unknown;
+  beforeEach(async () => {
+    const { env: w } = await import("cloudflare:workers");
+    old = (w as any).RESEND_API_KEY;
+    (w as any).RESEND_API_KEY = "re_test";
+  });
+  afterEach(async () => {
+    const { env: w } = await import("cloudflare:workers");
+    (w as any).RESEND_API_KEY = old;
+  });
+
+  it("is sent, opens a ticket, and the person's answer comes back to it", async () => {
+    const { post } = await login();
+    const r = await post("/api/owner/support/compose", msg);
+    expect(r.status).toBe(200);
+    expect(sentMails()).toHaveLength(1);
+    expect(sentMails()[0]).toMatchObject({ to: ["sara@example.com"], subject: `عرض خاص [#${r.body.number}]`, text: "هلا سارة" });
+    mail = { ...mail, from: "sara@example.com", subject: `Re: عرض خاص [#${r.body.number}]`, text: "تمام" };
+    expect(await handleInboundEmail(env, ev("em_answer_1"))).toBe(r.body.id);
+  });
+
+  it("refuses bad and own addresses, and keeps nothing when the email could not be sent", async () => {
+    const { post } = await login();
+    for (const to of ["not an email", "a@b.co, c@d.co", "support@shayyek.sa"]) expect((await post("/api/owner/support/compose", { ...msg, to })).status).toBe(422);
+    setInboundFetch(async () => new Response("no", { status: 500 }));
+    expect((await post("/api/owner/support/compose", msg)).status).toBe(503);
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM support_threads").first<any>()).n).toBe(0);
+  });
+
+  it("is only for the service owner; a customer sees a ticket only when the address is theirs", async () => {
+    const { post, sign, raw } = await login();
+    for (const n of ["a", "b"]) await post("/api/owner/tenants", { name: `متجر ${n}`, username: `shop_${n}`, password: "another-strong-password" });
+    await DB.prepare("UPDATE admin_users SET email = 'sara@example.com', email_verified_at = 1 WHERE username = 'shop_a'").run();
+    const a = await sign("shop_a", "another-strong-password");
+    const b = await sign("shop_b", "another-strong-password");
+    expect((await post("/api/owner/support/compose", msg, a)).status).toBe(403);
+    const { id } = (await post("/api/owner/support/compose", msg)).body;
+    expect((await raw(`/api/support/${id}`, { headers: a })).status).toBe(200);
+    expect((await raw(`/api/support/${id}`, { headers: b })).status).toBe(404);
+  });
+
+  it("goes out with its image attached, once", async () => {
+    const { post, raw, h } = await login();
+    const { id, message_id } = (await post("/api/owner/support/compose", { ...msg, defer_email: true })).body;
+    expect(sentMails()).toHaveLength(0);
+    const path = `/api/owner/support/${id}/messages/${message_id}`;
+    const img = new Uint8Array([1, 2, 3, 4]);
+    expect((await raw(`${path}/attachment`, { method: "PUT", headers: { ...h, "Content-Type": "image/png", "Content-Length": "4", "X-File-Name": "a.png" }, body: img })).status).toBe(200);
+    expect((await post(`${path}/email`, {})).status).toBe(200);
+    expect((await post(`${path}/email`, {})).status).toBe(409);
+    expect(sentMails()).toHaveLength(1);
+    expect(sentMails()[0]).toMatchObject({ subject: `عرض خاص [#${1000 + id}]`, attachments: [{ filename: "a.png", content: "AQIDBA==" }] });
+    expect((await raw(path, { method: "DELETE", headers: h })).status).toBe(404); // sent: cannot be dropped
+  });
+
+  it("sends a big video as a signed link that plays in parts, and a held message can be sent again or dropped", async () => {
+    const { post, raw, h } = await login();
+    const { id, message_id } = (await post("/api/owner/support/compose", { ...msg, defer_email: true })).body;
+    const path = `/api/owner/support/${id}/messages/${message_id}`;
+    const size = 11 * 1024 * 1024;
+    expect((await raw(`${path}/attachment`, { method: "PUT", headers: { ...h, "Content-Type": "video/mp4", "Content-Length": String(size), "X-File-Name": "v.mp4" }, body: new Uint8Array(size).fill(5) })).status).toBe(200);
+    const good = async (input: any, init: any) => (calls.push({ url: String(input), init: init ?? {} }), Response.json({ id: "s" }));
+    setInboundFetch(async () => new Response("no", { status: 500 }));
+    expect((await post(`${path}/email`, {})).status).toBe(503);
+    setInboundFetch(good as any);
+    expect((await post(`${path}/email`, {})).status).toBe(200);
+    const m = sentMails()[0];
+    expect(m.attachments).toBeUndefined();
+    const url = /https:\/\/\S+\/m\/\S+/.exec(m.text)![0];
+    const local = BASE + new URL(url).pathname + new URL(url).search;
+    const part = await raw(local, { headers: { Range: "bytes=0-1" } });
+    expect([part.status, part.headers.get("Content-Range")]).toEqual([206, `bytes 0-1/${size}`]);
+    expect((await part.arrayBuffer()).byteLength).toBe(2);
+    const forged = await raw(local.replace(/s=./, (x) => (x === "s=0" ? "s=1" : "s=0")));
+    expect(forged.status).toBe(404);
+    await forged.text();
+    // Its file never arrived: the message and its empty ticket go.
+    const two = (await post("/api/owner/support/compose", { ...msg, defer_email: true })).body;
+    expect((await raw(`/api/owner/support/${two.id}/messages/${two.message_id}`, { method: "DELETE", headers: h })).status).toBe(200);
+    expect(await DB.prepare("SELECT id FROM support_threads WHERE id = ?").bind(two.id).first()).toBeNull();
+  });
+});

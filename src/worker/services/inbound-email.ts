@@ -70,6 +70,8 @@ export function emailText(text: string | null | undefined, html: string | null |
 }
 
 const TAG = /\[#(\d{4,})\]/;
+/** The subject of an email the team starts: its own words plus the tag that brings the answer back to the same ticket. */
+export const newSubject = (subject: string, id: number) => `${subject.replace(TAG, "").trim()} [#${ticketNo(id)}]`;
 export const replySubject = (subject: string, id: number) => `${/^re:/i.test(subject) ? "" : "Re: "}${subject.replace(TAG, "").trim()} [#${ticketNo(id)}]`;
 
 /** Handles one verified email.received event. Returns the ticket id (or null when skipped). */
@@ -164,8 +166,15 @@ async function saveAttachments(env: Env, emailId: string, thread: { id: number; 
     await run(env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at) VALUES (?, 'customer', ?, ?)", thread.id, `📎 مرفقات ما انحفظت (نوع أو حجم غير مدعوم — صورة 5 ميجا، فيديو 25 ميجا، PDF 10 ميجا): ${skipped.slice(0, 10).join("، ")}`, now);
 }
 
-/** Sends the team's reply on an email ticket, as a reply in the sender's thread. */
-export async function sendSupportReply(env: Env, t: { id: number; subject: string; email_from: string; email_last_message_id: string | null }, body: string, file?: { filename: string; content: string }): Promise<{ ok: boolean; error?: string }> {
+/** A file up to this size travels inside the email; a bigger one (a video) goes as a link, which every mailbox accepts. */
+export const EMAIL_ATTACH_BYTES = 10 * 1024 * 1024;
+export const EMAIL_LINK_TTL_MS = 30 * 86_400_000;
+
+/**
+ * Sends the team's reply on an email ticket, as a reply in the sender's thread (or, with `fresh`, the email that
+ * starts the ticket). `link`: a file too big for an email, as a button.
+ */
+export async function sendSupportReply(env: Env, t: { id: number; subject: string; email_from: string; email_last_message_id: string | null }, body: string, file?: { filename: string; content: string }, opts: { fresh?: boolean; link?: { url: string; label: string } } = {}): Promise<{ ok: boolean; error?: string }> {
   if (!env.RESEND_API_KEY) return { ok: false, error: "email_not_configured" };
   const from = env.SUPPORT_EMAIL_FROM || "دعم شيّك <support@shayyek.sa>";
   const headers: Record<string, string> = {};
@@ -174,15 +183,17 @@ export async function sendSupportReply(env: Env, t: { id: number; subject: strin
     headers.References = t.email_last_message_id;
   }
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const link = opts.link;
+  const button = link ? `<p dir="rtl" style="font-family:Tahoma,Arial,sans-serif"><a href="${esc(link.url)}" style="display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;padding:12px 22px;border-radius:12px;font-weight:bold">${esc(link.label)}</a><br><span style="color:#777;font-size:12px">الرابط صالح 30 يوم</span></p>` : "";
   const r = await fetchImpl("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from,
       to: [t.email_from],
-      subject: replySubject(t.subject, t.id),
-      text: body,
-      html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.7;white-space:pre-wrap">${esc(body)}</div>`,
+      subject: opts.fresh ? newSubject(t.subject, t.id) : replySubject(t.subject, t.id),
+      text: link ? `${body}\n\n${link.label}: ${link.url}\n(الرابط صالح 30 يوم)` : body,
+      html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.7;white-space:pre-wrap">${esc(body)}</div>${button}`,
       headers,
       ...(file ? { attachments: [file] } : {}),
     }),

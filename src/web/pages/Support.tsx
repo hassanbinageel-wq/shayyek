@@ -98,6 +98,7 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
       <div className={`card min-w-0 p-2 sm:p-3 ${open !== null || creating ? "hidden lg:block" : ""}`}>
         {mode === "customer" && <button className="btn btn-primary mb-2 w-full" onClick={() => { setCreating(true); setOpen(null); }}><Icon name="plus" size={16} />فتح طلب دعم</button>}
+        {mode === "owner" && <button className="btn btn-primary mb-2 w-full" onClick={() => { setCreating(true); setOpen(null); }}><Icon name="mail" size={16} />إيميل جديد</button>}
         <div className="mb-2 space-y-2">
           {mode === "owner" && (
             <div className="flex gap-1 rounded-xl bg-[var(--surface-2)] p-1 text-xs font-bold" role="tablist" aria-label="مصدر الطلب">
@@ -157,7 +158,9 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
         )}
       </div>
       <div className={`card min-w-0 p-3 sm:p-4 ${open === null && !creating ? "hidden lg:block" : ""}`}>
-        {creating ? (
+        {creating && mode === "owner" ? (
+          <NewEmail onDone={(id) => { setCreating(false); load(); if (id) setOpen(id); }} />
+        ) : creating ? (
           <NewTicket onDone={(id) => { setCreating(false); load(); if (id) setOpen(id); }} openTicket={list?.find((x) => x.state !== "resolved")?.id ?? null} />
         ) : open === null ? (
           <p className="muted py-10 text-center text-sm">اختر طلبًا.</p>
@@ -289,10 +292,82 @@ function NewTicket({ onDone, openTicket }: { onDone: (id?: number) => void; open
         <textarea className="input min-h-[9rem]" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
       <FilePick file={file} onChange={setFile} />
-      {progress !== null && <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]"><div className="grad h-full" style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
+      <UploadBar value={progress} />
       <div className="flex gap-2">
         <button className="btn btn-primary" disabled={busy || subject.trim().length < 3 || !body.trim()} onClick={send}>{busy ? "…" : "إرسال الطلب"}</button>
         <button className="btn btn-ghost" onClick={() => onDone()}>إلغاء</button>
+      </div>
+    </div>
+  );
+}
+
+/** The bar under a file while it uploads. */
+function UploadBar({ value }: { value: number | null }) {
+  if (value === null) return null;
+  return <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]"><div className="grad h-full transition-[width]" style={{ width: `${Math.round(value * 100)}%` }} /></div>;
+}
+
+/** Attaches the file to a held-back message, then emails both. A failed upload drops the message (nothing was sent). */
+async function sendHeldEmail(ticketId: number, messageId: number, file: File, onProgress: (p: number) => void): Promise<{ emailed: boolean }> {
+  const path = `/api/owner/support/${ticketId}/messages/${messageId}`;
+  try {
+    await uploadFile(`${path}/attachment`, file, onProgress);
+  } catch (e: any) {
+    await api(path, { method: "DELETE" }).catch(() => undefined);
+    throw new Error(`ما انرسل الإيميل لأن المرفق ما انرفع: ${e.message}`);
+  }
+  try {
+    await api(`${path}/email`, { body: {} });
+    return { emailed: true };
+  } catch (e: any) {
+    toast(e.message, "bad"); // kept on the ticket with «أعد الإرسال بالإيميل»
+    return { emailed: false };
+  }
+}
+
+/** The owner writes a new email from support@: it becomes a ticket, and the person's answer comes back to it. */
+function NewEmail({ onDone }: { onDone: (id?: number) => void }) {
+  const [to, setTo] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const okTo = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to.trim());
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ id: number; message_id: number }>("/api/owner/support/compose", { body: { to: to.trim(), subject, body, ...(file ? { defer_email: true } : {}) } });
+      let emailed = true;
+      if (file) {
+        setProgress(0);
+        emailed = (await sendHeldEmail(r.id, r.message_id, file, setProgress)).emailed;
+      }
+      if (emailed) toast("انرسل الإيميل ✅");
+      onDone(r.id);
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <button className="btn btn-ghost h-9 w-9 p-0 lg:hidden" aria-label="رجوع" onClick={() => onDone()}>→</button>
+        <b className="font-display text-lg">إيميل جديد</b>
+      </div>
+      <p className="muted text-xs">يوصل من <span dir="ltr">support@shayyek.sa</span>، ورد الشخص يرجع لك هنا في نفس المحادثة.</p>
+      <Field label="إلى"><input className="input text-left" type="email" dir="ltr" inputMode="email" autoComplete="off" maxLength={200} placeholder="name@example.com" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      <Field label="العنوان"><input className="input" maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
+      <Field label="الرسالة"><textarea className="input min-h-[11rem]" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+      <FilePick file={file} onChange={setFile} />
+      {file && file.size > 10 * 1024 * 1024 && <p className="muted text-xs">الملف كبير على الإيميل، فبيوصله كزر يفتح الفيديو (صالح 30 يوم).</p>}
+      <UploadBar value={progress} />
+      <div className="flex gap-2">
+        <button className="btn btn-primary" disabled={busy || !okTo || subject.trim().length < 2 || !body.trim()} onClick={send}>{busy ? "جارٍ الإرسال…" : "إرسال"}</button>
+        <button className="btn btn-ghost" disabled={busy} onClick={() => onDone()}>إلغاء</button>
       </div>
     </div>
   );
@@ -333,6 +408,7 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
   const [file, setFile] = useState<File | null>(null);
   const [replyState, setReplyState] = useState<"waiting" | "in_progress" | "resolved">("waiting");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { data: canned } = useAsync(() => (mode === "owner" ? api<any[]>("/api/owner/support-canned") : Promise.resolve([])), [mode]);
   const load = () => api(`${base}/${id}`).then(setData).catch((e) => toast(e.message, "bad"));
@@ -353,10 +429,10 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
       const emailTicket = mode === "owner" && data?.thread?.channel === "email";
       // An email ticket with a file: save the reply, attach the file, then email both together.
       const r = await api<{ message_id: number }>(`${base}/${id}/reply`, { body: mode === "owner" ? { body, state: replyState, ...(emailTicket && file ? { defer_email: true } : {}) } : { body } });
-      if (file) {
+      if (file && emailTicket) await sendHeldEmail(id, r.message_id, file, setProgress);
+      else if (file) {
         const path = mode === "owner" ? `/api/owner/support/${id}/messages/${r.message_id}/attachment` : `/api/support/${id}/messages/${r.message_id}/attachment`;
-        await uploadFile(path, file).catch((e) => toast(`انحفظ الرد لكن ما انرفع المرفق: ${e.message}`, "bad"));
-        if (emailTicket) await api(`/api/owner/support/${id}/messages/${r.message_id}/email`, { body: {} }).catch((e) => toast(e.message, "bad"));
+        await uploadFile(path, file, setProgress).catch((e) => toast(`انحفظ الرد لكن ما انرفع المرفق: ${e.message}`, "bad"));
       }
       setText("");
       setFile(null);
@@ -366,6 +442,19 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
       toast(e.message, "bad");
     } finally {
       setBusy(false);
+      setProgress(null);
+    }
+  };
+  const resend = async (mid: number) => {
+    setBusy(true);
+    try {
+      await api(`/api/owner/support/${id}/messages/${mid}/email`, { body: {} });
+      toast("انرسل الإيميل ✅");
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+      load();
     }
   };
   const meta = async (body: { state?: TicketState; priority?: TicketPriority }) => {
@@ -411,6 +500,9 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
               <div className="mb-0.5 text-[10.5px] opacity-75">{m.sender === "owner" ? "🎧 الدعم" : mode === "owner" ? t.tenant_name : "أنت"}</div>
               <div className="whitespace-pre-wrap break-words">{m.body}</div>
               <Attachment m={m} mode={mode} />
+              {mode === "owner" && m.email_state === "pending" && !busy && (
+                <div className="mt-2 rounded-xl bg-white/15 p-2 text-xs">⚠️ ما انرسلت بالإيميل. <button type="button" className="font-bold underline" onClick={() => resend(m.id)}>أعد الإرسال بالإيميل</button></div>
+              )}
               <div className="mt-1 flex items-center gap-2 text-[10.5px]">
                 <span className="opacity-70">{fmtTime(m.created_at)}</span>
                 {/* The owner's reply: whether the customer opened the ticket after it (an emailed ticket cannot tell). */}
@@ -438,6 +530,7 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
           <button className="btn btn-primary" disabled={busy || (!text.trim() && !file) || (mode === "customer" && data.hold)} onClick={send}>{busy ? "…" : "إرسال"}</button>
         </div>
         {mode === "owner" && <FilePick file={file} onChange={setFile} />}
+        <UploadBar value={progress} />
         {mode === "customer" ? (
           <FilePick file={file} onChange={setFile} />
         ) : (

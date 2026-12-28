@@ -69,7 +69,7 @@ import { claimsDelivery, claimsFollowRequired, publicReplyVariants } from "../sh
 import { validE164 } from "../shared/phone";
 import { cacheMediaStmt, refreshMediaThumb } from "./services/media";
 import { INBOX_LABELS, markRead, recordMessage, refreshAvatars, type InboxLabel } from "./services/inbox";
-import { handleInboundEmail, sendSupportReply, verifySvix } from "./services/inbound-email";
+import { EMAIL_ATTACH_BYTES, EMAIL_LINK_TTL_MS, handleInboundEmail, parseAddress, sendSupportReply, verifySvix } from "./services/inbound-email";
 import { deviceCount, fcmConfigured, pushToTenant, removeSubscription, saveSubscription, vapidPublicKey } from "./services/push";
 import { buildDailyReport, deleteOwnerMessage, detectChat, getNotifySettings, hasBotToken, isTelegramToken, notify, receiptUpdate, remindOwnerMessage, saveBotToken, sendOwnerMessage, sendTelegram } from "./services/notify";
 import { HUMAN_AGENT_WINDOW_MS, MESSAGING_WINDOW_MS } from "./engine/context";
@@ -87,7 +87,7 @@ import { auditCampaignComments } from "./services/audit";
 import { activateWithCode, activationLookup, listFixedCodes } from "./services/fixedcodes";
 import { handleMessages, simulateFb, messagesOf, MESSENGER_WINDOW_MS, recordFbMessage, sendMessenger } from "./services/messenger";
 import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, rulePosts, type FbRule } from "./services/fbreplies";
-import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
+import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, signedMediaUrl, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
 import { deleteDraws, DrawFailure, entriesPage, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, prepareEligibility, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
@@ -419,10 +419,25 @@ export function createApp() {
   app.on(["GET", "HEAD"], "/m/:key", async (c) => {
     const key = c.req.param("key");
     if (!c.env.MEDIA || !/^[A-Za-z0-9._-]{8,120}$/.test(key) || !(await verifyMediaUrl(c.env, key, c.req.query("e"), c.req.query("s")))) return c.text("not found", 404);
+    // A support video opened from an email: iPhone only plays it when the server answers partial requests.
+    const range = key.startsWith("sup-") && c.req.method === "GET" ? /^bytes=(\d+)-(\d*)$/.exec(c.req.header("Range") ?? "") : null;
+    if (range) {
+      const head = await c.env.MEDIA.head(key);
+      if (!head) return c.text("not found", 404);
+      const from = Number(range[1]);
+      const to = Math.min(range[2] ? Number(range[2]) : head.size - 1, head.size - 1);
+      if (from > to) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${head.size}` } });
+      const part = await c.env.MEDIA.get(key, { range: { offset: from, length: to - from + 1 } });
+      if (!part) return c.text("not found", 404);
+      return new Response(part.body, {
+        status: 206,
+        headers: { "Content-Type": head.httpMetadata?.contentType ?? "application/octet-stream", "Content-Length": String(to - from + 1), "Content-Range": `bytes ${from}-${to}/${head.size}`, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
+      });
+    }
     const obj = await c.env.MEDIA.get(key);
     if (!obj) return c.text("not found", 404);
     return new Response(c.req.method === "HEAD" ? null : obj.body, {
-      headers: { "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream", "Content-Length": String(obj.size), "Cache-Control": "private, max-age=3600" },
+      headers: { "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream", "Content-Length": String(obj.size), "Cache-Control": "private, max-age=3600", ...(key.startsWith("sup-") ? { "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff" } : {}) },
     });
   });
 
@@ -2061,7 +2076,7 @@ export function createApp() {
   };
   // Email tickets from someone without an account show the sender (name and address) instead of a customer.
   const TICKET_NAME = `CASE WHEN t.channel = 'email' AND t.tenant_id = ${OWNER_TENANT} THEN COALESCE(t.email_name, t.email_from) WHEN t.channel = 'email' THEN n.name ELSE n.name END`;
-  const MSG_COLS = "id, sender, body, created_at, read_at, att_mime, att_size, att_name, (att_key IS NOT NULL AND att_deleted_at IS NULL) AS has_att, (att_deleted_at IS NOT NULL) AS att_removed";
+  const MSG_COLS = "id, sender, body, created_at, read_at, att_mime, att_size, att_name, (att_key IS NOT NULL AND att_deleted_at IS NULL) AS has_att, (att_deleted_at IS NOT NULL) AS att_removed, email_state";
   owner.get("/support", async (c) =>
     c.json(
       await all(
@@ -2278,14 +2293,76 @@ export function createApp() {
     const t = await first<{ id: number; subject: string; channel: string; email_from: string | null; email_last_message_id: string | null }>(c.env.DB, "SELECT id, subject, channel, email_from, email_last_message_id FROM support_threads WHERE id = ?", id);
     const m = await first<{ id: number; sender: string; body: string; att_key: string | null; att_mime: string | null; att_name: string | null }>(c.env.DB, "SELECT id, sender, body, att_key, att_mime, att_name FROM support_messages WHERE id = ? AND thread_id = ?", Number(c.req.param("mid")) || 0, id);
     if (!t || !m || m.sender !== "owner" || t.channel !== "email" || !t.email_from) return apiError(c, 404, "not_found", "الرسالة غير موجودة");
-    let file: { filename: string; content: string } | undefined;
-    if (m.att_key && c.env.MEDIA) {
-      const obj = await c.env.MEDIA.get(m.att_key);
-      if (obj) file = { filename: m.att_name || `attachment.${(m.att_mime ?? "").split("/")[1] || "bin"}`, content: bytesToB64(new Uint8Array(await obj.arrayBuffer())) };
+    // Claimed first, so two presses never email it twice; given back when the sending fails.
+    const claimed = await first(c.env.DB, "UPDATE support_messages SET email_state = 'sent' WHERE id = ? AND email_state = 'pending' RETURNING id", m.id);
+    if (!claimed) return apiError(c, 409, "already_sent", "الرسالة انرسلت بالإيميل من قبل");
+    const release = () => run(c.env.DB, "UPDATE support_messages SET email_state = 'pending' WHERE id = ?", m.id);
+    try {
+      let file: { filename: string; content: string } | undefined;
+      let link: { url: string; label: string } | undefined;
+      if (m.att_key && c.env.MEDIA) {
+        const head = await c.env.MEDIA.head(m.att_key);
+        if (head && head.size > EMAIL_ATTACH_BYTES) link = { url: await signedMediaUrl(c.env, m.att_key, Date.now(), EMAIL_LINK_TTL_MS), label: (m.att_mime ?? "").startsWith("video/") ? "🎬 شاهد الفيديو" : "📎 افتح الملف" };
+        else {
+          const obj = head && (await c.env.MEDIA.get(m.att_key));
+          if (obj) file = { filename: m.att_name || `attachment.${(m.att_mime ?? "").split("/")[1] || "bin"}`, content: bytesToB64(new Uint8Array(await obj.arrayBuffer())) };
+        }
+        if (!file && !link) throw new Error("file missing");
+      }
+      const fresh = !(await first(c.env.DB, "SELECT 1 FROM support_messages WHERE thread_id = ? AND id < ? LIMIT 1", id, m.id));
+      const sent = await sendSupportReply(c.env, { id: t.id, subject: t.subject, email_from: t.email_from, email_last_message_id: t.email_last_message_id }, m.body, file, { fresh, link });
+      if (!sent.ok) throw new Error(sent.error);
+    } catch (e) {
+      console.error("support email", String((e as Error)?.message ?? e).slice(0, 200));
+      await release();
+      return apiError(c, 503, "email_failed", "انحفظت الرسالة، بس ما قدرنا نرسلها بالإيميل الحين — اضغط «أعد الإرسال بالإيميل» بعد شوي");
     }
-    const sent = await sendSupportReply(c.env, { id: t.id, subject: t.subject, email_from: t.email_from, email_last_message_id: t.email_last_message_id }, m.body, file);
-    if (!sent.ok) return apiError(c, 503, "email_failed", "انحفظ الرد، بس ما قدرنا نرسله بالإيميل الحين — اضغط «أعد الإرسال بالإيميل» بعد شوي");
     return c.json({ ok: true });
+  });
+  // Drops a message that was held back and never emailed (its file did not upload); an empty ticket goes with it.
+  owner.delete("/support/:id/messages/:mid", async (c) => {
+    const id = idParam(c) ?? 0;
+    const m = await first<{ id: number; att_key: string | null }>(c.env.DB, "DELETE FROM support_messages WHERE id = ? AND thread_id = ? AND sender = 'owner' AND email_state = 'pending' RETURNING id, att_key", Number(c.req.param("mid")) || 0, id);
+    if (!m) return apiError(c, 404, "not_found", "الرسالة غير موجودة أو انرسلت");
+    if (m.att_key) await c.env.MEDIA?.delete(m.att_key).catch(() => undefined);
+    await run(c.env.DB, "DELETE FROM support_threads WHERE id = ? AND NOT EXISTS (SELECT 1 FROM support_messages WHERE thread_id = ?)", id, id);
+    // The reply never went out: a ticket whose last word is the customer's is back with the team.
+    await run(c.env.DB, "UPDATE support_threads SET last_from = 'customer', state = 'in_progress', status = 'open', closed_at = NULL WHERE id = ? AND (SELECT sender FROM support_messages WHERE thread_id = ? ORDER BY id DESC LIMIT 1) = 'customer'", id, id);
+    return c.json({ ok: true });
+  });
+  // A new email the team starts (from support@): opens an email ticket, so the person's answer comes back to it.
+  // With a file (defer_email) it is saved first; the app attaches the file and then calls …/email.
+  owner.post("/support/compose", async (c) => {
+    const p = await parseBody(c, z.object({ to: z.string().trim().max(200), subject: z.string().trim().min(2).max(150), body: z.string().trim().min(1).max(4000), defer_email: z.boolean().optional() }));
+    if (!p.ok) return p.res;
+    const to = parseAddress(p.data.to);
+    if (!to || /[\s,;<>"]/.test(to.email)) return apiError(c, 422, "bad_email", "اكتب إيميل واحد صحيح");
+    if (/@shayyek\.sa$/i.test(to.email)) return apiError(c, 422, "own_email", "هذا إيميل شيّك نفسه — اكتب إيميل الشخص اللي تبغى ترسل له");
+    if (!c.env.RESEND_API_KEY) return apiError(c, 503, "email_off", "إرسال الإيميل غير مفعّل على الخادم");
+    // The mail plan is shared with the password-recovery emails (100 a day): leave them room.
+    if (!(await rateLimit(c.env.DB, "support_compose", 40, 86_400_000))) return apiError(c, 429, "rate_limited", "وصلت حد الإيميلات الجديدة اليوم (40) — جرّب بكرة");
+    const now = Date.now();
+    // A customer's confirmed address: the ticket is theirs, like an email they send us.
+    const cust = await first<{ tenant_id: number }>(c.env.DB, "SELECT tenant_id FROM admin_users WHERE email = ? COLLATE NOCASE AND email_verified_at IS NOT NULL LIMIT 1", to.email);
+    const tenantId = cust?.tenant_id ?? OWNER_TENANT;
+    const t = await first<{ id: number }>(
+      c.env.DB,
+      `INSERT INTO support_threads (tenant_id, subject, status, last_from, owner_read_at, created_at, updated_at, category, state, priority, channel, email_from, email_name)
+       VALUES (?, ?, 'open', 'owner', ?, ?, ?, 'question', 'waiting', 'normal', 'email', ?, ?) RETURNING id`,
+      tenantId, p.data.subject, now, now, now, to.email, to.name,
+    );
+    const m = await first<{ id: number }>(c.env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at, email_state) VALUES (?, 'owner', ?, ?, ?) RETURNING id", t!.id, p.data.body, now, p.data.defer_email ? "pending" : "sent");
+    if (!p.data.defer_email) {
+      const sent = await sendSupportReply(c.env, { id: t!.id, subject: p.data.subject, email_from: to.email, email_last_message_id: null }, p.data.body, undefined, { fresh: true }).catch(() => ({ ok: false }));
+      if (!sent.ok) {
+        // Nothing is kept when it could not be sent.
+        await run(c.env.DB, "DELETE FROM support_messages WHERE thread_id = ?", t!.id);
+        await run(c.env.DB, "DELETE FROM support_threads WHERE id = ?", t!.id);
+        return apiError(c, 503, "email_failed", "ما قدرنا نرسل الإيميل الحين — حاول بعد شوي");
+      }
+    }
+    await audit(c.env.DB, T(c), c.get("session").username, "support.compose", String(t!.id));
+    return c.json({ id: t!.id, number: ticketNo(t!.id), message_id: m!.id });
   });
   owner.get("/support/:id", async (c) => {
     const id = idParam(c);
@@ -2313,7 +2390,7 @@ export function createApp() {
     }
     const now = Date.now();
     const state = p.data.state ?? (p.data.close ? "resolved" : "waiting");
-    const m = await first<{ id: number }>(c.env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at) VALUES (?, 'owner', ?, ?) RETURNING id", id, p.data.body, now);
+    const m = await first<{ id: number }>(c.env.DB, "INSERT INTO support_messages (thread_id, sender, body, created_at, email_state) VALUES (?, 'owner', ?, ?, ?) RETURNING id", id, p.data.body, now, p.data.defer_email && t.channel === "email" ? "pending" : null);
     await run(c.env.DB, "UPDATE support_threads SET last_from = 'owner', owner_read_at = ? WHERE id = ?", now, id);
     await setState(c.env.DB, t.id, state, now);
     if (!(t.channel === "email" && t.tenant_id === OWNER_TENANT)) await notify(c.env, t.tenant_id, "support_reply", `🎧 رد الدعم على طلبك رقم ${ticketNo(t.id)} (${STATES[state]}): ${t.subject}\n${p.data.body.slice(0, 300)}`, undefined, { link: `/support?thread=${t.id}` });
