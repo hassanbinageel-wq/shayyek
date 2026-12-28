@@ -9,7 +9,7 @@ type Rule = { re: RegExp; perms: StaffPerm[] | "any"; read?: boolean };
 
 const RULES: Rule[] = [
   // Every staff member: their own login, the bell, and read-only views the app shell needs.
-  { re: /^\/auth\/(me|logout|sessions|devices|sessions\/revoke-others|totp(\/(setup|enable|disable))?)$/, perms: "any" },
+  { re: /^\/auth\/(me|menu|logout|sessions|devices|sessions\/revoke-others|totp(\/(setup|enable|disable))?)$/, perms: "any" },
   { re: /^\/account\/email(\/verify)?$/, perms: "any" },
   { re: /^\/account\/password(\/confirm)?$/, perms: "any" },
   { re: /^\/app-notifications(\/.*)?$/, perms: "any" },

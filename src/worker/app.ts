@@ -100,6 +100,7 @@ import { toCsv } from "../shared/csv";
 import { DEFAULT_RATES, EVENT_LABELS, FEATURE_LABELS, formatPrice, MESSAGE_LINKS, normalizeCode, orderFeatures, type ExchangeRates, type PlanLimits } from "../shared/plans";
 import { diagnoseTenant } from "./services/diagnose";
 import { parsePerms, parsePlatforms } from "./services/staff";
+import { MAX_PINS, MENU_PAGES, parsePins } from "../shared/nav";
 import { STAFF_PLATFORMS, permsFor, type StaffPlatform } from "../shared/staff";
 
 const MAX_STAFF = 10;
@@ -1342,7 +1343,14 @@ export function createApp() {
     const s = c.get("session");
     // A customer's account holder without a mobile number yet (signed up before it was asked) is asked once.
     const needsPhone = !s.is_owner && s.role !== "staff" && !(await first(c.env.DB, "SELECT 1 FROM tenants WHERE id = ? AND phone IS NOT NULL", s.tenant_id));
-    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined, needs_phone: needsPhone });
+    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined, needs_phone: needsPhone, menu_pins: parsePins((await first<{ menu_pins: string | null }>(c.env.DB, "SELECT menu_pins FROM admin_users WHERE id = ?", s.user_id))?.menu_pins) });
+  });
+  // «المزيد»: the big cards this login chose and their order (null = back to the original). Only ever its own.
+  api.put("/auth/menu", async (c) => {
+    const p = await parseBody(c, z.object({ pins: z.array(z.enum(MENU_PAGES)).min(1).max(MAX_PINS).refine((a) => new Set(a).size === a.length, "قسم مكرر").nullable() }));
+    if (!p.ok) return p.res;
+    await run(c.env.DB, "UPDATE admin_users SET menu_pins = ? WHERE id = ?", p.data.pins ? JSON.stringify(p.data.pins) : null, c.get("session").user_id);
+    return c.json({ ok: true });
   });
 
   api.post("/auth/logout", async (c) => {

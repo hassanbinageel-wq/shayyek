@@ -1,13 +1,14 @@
 import { autoAskNative, disablePush, initNativePush } from "./lib/push";
 import { PhonePrompt } from "./components/PhoneInput";
 import { PushPrompt } from "./components/PushPrompt";
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
 import { deviceToken, initNative, isNative, PLAY_BUILD, setStatusBarDark, watchNetwork } from "./platform";
 import { Alert, Modal, Spinner, ToastHost, setTipsShown, setTz, tipsShown, toast } from "./components/ui";
 import { FEATURE_LABELS, type PlanLimits } from "../shared/plans";
 import { enableBio, takeBioOffer } from "./lib/biometric";
 import { Icon } from "./components/Icon";
+import { MoreMenu } from "./components/MoreMenu";
 import { NotificationBell } from "./components/NotificationBell";
 import { HelpWidget, IncidentBanner, useSupportCenter } from "./components/HelpWidget";
 import { PromoLayer } from "./components/Promos";
@@ -224,6 +225,9 @@ export function App() {
   }, [auth]);
   const [online, setOnline] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  // «المزيد»: this login's own big cards (null = the original ones).
+  const [pins, setPins] = useState<string[] | null>(null);
+  const [planName, setPlanName] = useState<string | null>(null);
   const menuRef = useRef(false);
   menuRef.current = menuOpen;
   const [refreshKey, setRefreshKey] = useState(0);
@@ -231,7 +235,8 @@ export function App() {
   const checkAuth = useCallback(async () => {
     try {
       if (isNative && !(await deviceToken.get())) return setAuth("out");
-      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null; needs_phone?: boolean }>("/api/auth/me");
+      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null; needs_phone?: boolean; menu_pins?: string[] | null }>("/api/auth/me");
+      setPins(me.menu_pins ?? null);
       setNeedsPhone(!!me.needs_phone);
       setCsrf(me.csrf_token);
       setUsername(me.role === "staff" && me.display_name ? me.display_name : me.username);
@@ -248,6 +253,7 @@ export function App() {
             setSub({ active: x.active, expires_at: x.expires_at, reason: x.reason });
             setDownloadUrl(x.app_download_url ?? null);
             setLimits(x.active ? x.limits : null);
+            setPlanName(x.active ? x.plan?.name ?? null : null);
           })
           .catch(() => undefined);
       else {
@@ -424,19 +430,19 @@ export function App() {
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
     return null;
   };
-  const NavLink = ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => {
+  const NavLink = ({ to, className, style, children }: { to: string; className?: string; style?: CSSProperties; children: ReactNode }) => {
     const locked = lockedFeature(to);
     if (locked)
       return (
-        <button type="button" className={`${className ?? ""} w-full text-right`} onClick={() => { setMenuOpen(false); setBlocked(PLAY_BUILD ? `باقتك لا تشمل: ${locked}` : `باقتك لا تشمل: ${locked} — رقِّ باقتك من صفحة «اشتراكي»`); }}>
+        <button type="button" className={`${className ?? ""} w-full text-right`} style={style} onClick={() => { setMenuOpen(false); setBlocked(PLAY_BUILD ? `باقتك لا تشمل: ${locked}` : `باقتك لا تشمل: ${locked} — رقِّ باقتك من صفحة «اشتراكي»`); }}>
           {children}
           <Icon name="lock" size={14} className="mr-auto opacity-60" />
         </button>
       );
     return to === "/download" && downloadUrl ? (
-      <a href={downloadUrl} download rel="noopener" className={className}>{children}</a>
+      <a href={downloadUrl} download rel="noopener" className={className} style={style}>{children}</a>
     ) : (
-      <Link to={to} className={className} aria-current={isActive(to) ? "page" : undefined}>{children}</Link>
+      <Link to={to} className={className} style={style} aria-current={isActive(to) ? "page" : undefined}>{children}</Link>
     );
   };
   const acc = shell.account;
@@ -597,26 +603,25 @@ export function App() {
             </Link>
           );
         })()}
-        <button onClick={() => setMenuOpen(true)} className="font-display muted flex flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-bold" aria-haspopup="menu">
+        <button onClick={() => setMenuOpen(true)} className="font-display muted flex flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-bold" aria-haspopup="dialog">
           <Icon name="menu" size={22} />المزيد
         </button>
       </nav>
 
       {menuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 lg:hidden" onClick={() => setMenuOpen(false)}>
-          <div className="card safe-bottom absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-b-none p-4" onClick={(e) => e.stopPropagation()} role="menu">
-            <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[var(--border)]" />
-            <div className="grid grid-cols-3 gap-2">
-              {NAV.filter((n) => !MOBILE_TABS.includes(n.to) && can(n.to) && (isOwner ? n.to !== "/subscription" && n.to !== "/support" : n.to !== "/owner" && n.to !== "/owner-support" && n.to !== "/usage")).map((n) => (
-                <NavLink key={n.to} to={n.to} className={`flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--border)] px-2 py-3.5 text-center text-xs font-bold ${isActive(n.to) ? "border-violet-400 bg-violet-500/10 text-violet-700 dark:text-violet-300" : ""}`}>
-                  <Icon name={n.icon} size={22} />
-                  {n.label}
-                </NavLink>
-              ))}
-            </div>
-            <button onClick={logout} className="btn btn-ghost mt-3 w-full text-red-600"><Icon name="logout" size={18} />تسجيل الخروج ({username})</button>
-          </div>
-        </div>
+        <MoreMenu
+          items={NAV.filter((n) => n.to !== "/" && can(n.to) && (isOwner ? n.to !== "/subscription" && n.to !== "/support" : n.to !== "/owner" && n.to !== "/owner-support" && n.to !== "/usage"))}
+          pins={pins}
+          isOwner={isOwner}
+          name={username}
+          sub={role === "staff" ? "مستخدم في الحساب" : isOwner ? "إدارة الخدمة" : planName ? (planName.startsWith("الباقة") ? planName : `الباقة ${planName}`) : sub && !sub.active ? "بدون اشتراك فعّال" : "حسابك"}
+          unread={shell.unread}
+          isActive={isActive}
+          NavLink={NavLink}
+          onSaved={setPins}
+          onClose={() => setMenuOpen(false)}
+          onLogout={logout}
+        />
       )}
       {route === "/" && <HelpWidget center={supportCenter} isOwner={isOwner} />}
       {!isOwner && !PLAY_BUILD && <PromoLayer route={route} />}
