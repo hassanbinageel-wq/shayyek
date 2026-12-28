@@ -1326,12 +1326,12 @@ export function createApp() {
   // Presence: the open app/site says it is in front of the customer (about once a minute while visible), or that it
   // was closed / sent to the background. At most one write a minute per session.
   api.post("/presence", async (c) => {
-    const p = await parseBody(c, z.object({ state: z.enum(["here", "left"]), version: z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,4}$/).optional() }));
+    const p = await parseBody(c, z.object({ state: z.enum(["here", "left"]), mobile: z.boolean().optional(), version: z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,4}$/).optional() }));
     if (!p.ok) return p.res;
     const now = Date.now();
     const id = c.get("session").id;
-    // The phone app, or the site on a phone / a computer (from the browser's own User-Agent).
-    const client = clientOf(c.get("session").kind, c.req.header("User-Agent") ?? "");
+    // The phone app, or the site on a phone / a computer (from the browser's own User-Agent, and what the page saw).
+    const client = clientOf(c.get("session").kind, c.req.header("User-Agent") ?? "", p.data.mobile);
     if (p.data.state === "left") await run(c.env.DB, "UPDATE sessions SET left_at = ? WHERE id = ? AND left_at IS NULL", now, id);
     // In use = stays signed in: the expiry slides forward with presence too.
     // The app's version (the phone app's own build): kept so the owner knows who still runs an old one.

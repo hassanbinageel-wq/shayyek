@@ -64,8 +64,9 @@ export async function createSession(
   return { token, csrf, expiresAt };
 }
 
-/** Where a session runs: the phone app, or the site on a phone / a computer (from the browser's User-Agent). */
-export const clientOf = (kind: string, ua: string) => (kind === "device" ? "app" : /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? "web-mobile" : "web-desktop");
+/** Where a session runs: the phone app, or the site on a phone / a computer (from the browser's User-Agent, or `mobile`: the
+ * page saw a phone whose browser calls itself a computer, «Request Desktop Site»). */
+export const clientOf = (kind: string, ua: string, mobile = false) => (kind === "device" ? "app" : mobile || /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? "web-mobile" : "web-desktop");
 
 async function lookup(db: D1Database, token: string, kind: "web" | "device", ua = ""): Promise<SessionInfo | null> {
   if (!token || token.length > 128) return null;
@@ -83,8 +84,9 @@ async function lookup(db: D1Database, token: string, kind: "web" | "device", ua 
   if (now - s.last_seen_at > 5 * 60_000) {
     // Sliding expiry: in use means signed in (web and app alike).
     const newExp = Math.max(s.expires_at, now + sessionTtl(!!s.is_owner));
-    // Also records the device, so even a page that does not send presence yet shows phone / computer.
-    await run(db, "UPDATE sessions SET last_seen_at = ?, expires_at = ?, client = ? WHERE id = ?", now, newExp, clientOf(kind, ua), s.id);
+    // Also records the device, so even a page that does not send presence yet shows phone / computer. Presence knows
+    // better: a session it recorded as a phone is not turned into a computer by the User-Agent alone.
+    await run(db, "UPDATE sessions SET last_seen_at = ?, expires_at = ?, client = CASE WHEN client = 'web-mobile' THEN client ELSE ? END WHERE id = ?", now, newExp, clientOf(kind, ua), s.id);
   }
   return {
     id: s.id,

@@ -1,5 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { isHandheld } from "../src/web/lib/device";
 import { DB, resetDb, seedAccount } from "./helpers";
 
 const BASE = "https://hsn.example.workers.dev";
@@ -78,17 +79,38 @@ describe("who is online now", () => {
   });
 
   it("the site tells a phone from a computer (by the browser), the app is the app", async () => {
-    const web = async (ua: string) => {
+    let last: H = {};
+    const web = async (ua: string, mobile?: boolean) => {
       const r = await SELF.fetch(new Request(BASE + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": ua }, body: JSON.stringify({ username: "shop_b", password: "another-strong-password", client: "web" }) }));
       const cookie = (r.headers.get("Set-Cookie") ?? "").split(";")[0];
       const csrf = ((await r.json()) as any).csrf_token;
-      await SELF.fetch(new Request(BASE + "/api/presence", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie, "X-CSRF-Token": csrf, "User-Agent": ua, Origin: BASE }, body: JSON.stringify({ state: "here" }) }));
+      await SELF.fetch(new Request(BASE + "/api/presence", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie, "X-CSRF-Token": csrf, "User-Agent": ua, Origin: BASE }, body: JSON.stringify({ state: "here", mobile }) }));
+      last = { Cookie: cookie, "User-Agent": ua };
     };
     await web("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1");
     expect((await row(tB)).online_kind).toBe("web-mobile");
     await DB.prepare("UPDATE sessions SET last_seen_at = last_seen_at - 3600000 WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_b')").run();
     await web("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36");
     expect((await row(tB)).online_kind).toBe("web-desktop");
+    // A phone with «Request Desktop Site» on: its browser says Mac, the page says phone — and later requests keep it.
+    await DB.prepare("UPDATE sessions SET last_seen_at = last_seen_at - 3600000 WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_b')").run();
+    await web("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15", true);
+    expect((await row(tB)).online_kind).toBe("web-mobile");
+    await DB.prepare("UPDATE sessions SET last_seen_at = last_seen_at - 600000 WHERE user_id = (SELECT id FROM admin_users WHERE username = 'shop_b')").run();
+    expect((await call("/api/auth/me", last)).status).toBe(200);
+    expect((await row(tB)).online_kind).toBe("web-mobile");
+  });
+
+  it("the page knows a phone behind «Request Desktop Site», and never takes a real computer for one", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.0 Safari/605.1.15";
+    const linux = "Mozilla/5.0 (X11; Linux x86_64) Chrome/140 Safari/537.36";
+    const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36";
+    expect(isHandheld({ userAgent: mac, maxTouchPoints: 5 }, true)).toBe(true); // iPhone / iPad
+    expect(isHandheld({ userAgent: linux, maxTouchPoints: 5 }, true)).toBe(true); // Android
+    expect(isHandheld({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", maxTouchPoints: 5 }, true)).toBe(true);
+    expect(isHandheld({ userAgent: mac, maxTouchPoints: 0 }, false)).toBe(false);
+    expect(isHandheld({ userAgent: linux, maxTouchPoints: 10 }, false)).toBe(false);
+    expect(isHandheld({ userAgent: win, maxTouchPoints: 10 }, true)).toBe(false); // touch laptop
   });
 
   it("stays signed in while in use (sliding): 30 days for customers, 7 for the service owner; ends after that long unused", async () => {

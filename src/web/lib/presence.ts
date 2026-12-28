@@ -1,5 +1,6 @@
 import { api } from "../api";
 import { APP_VERSION, isNative } from "../platform";
+import { isHandheld } from "./device";
 
 /**
  * Tells the server the app is open in front of the customer: «here» right away and about once a minute while
@@ -8,14 +9,15 @@ import { APP_VERSION, isNative } from "../platform";
  * browsers there report a window behind another one as hidden. The owner's customer list shows who is online now.
  * Returns a function that stops it.
  */
+const HANDHELD = isHandheld(navigator, !!globalThis.matchMedia?.("(pointer: coarse)").matches);
 // Only a computer needs the wait: on a phone or in the app, a hidden page means the customer really left it.
-const HIDDEN_GRACE_MS = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 0 : 45_000;
+const HIDDEN_GRACE_MS = HANDHELD ? 0 : 45_000;
 
 export function startPresence(): () => void {
   let beat: ReturnType<typeof setInterval> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
   // The phone app also says which version it is (the site is always the latest).
-  const send = (state: "here" | "left") => void api("/api/presence", { body: { state, ...(isNative ? { version: APP_VERSION } : {}) }, keepalive: state === "left" }).catch(() => undefined);
+  const send = (state: "here" | "left") => void api("/api/presence", { body: { state, ...(isNative ? { version: APP_VERSION } : { mobile: HANDHELD }) }, keepalive: state === "left" }).catch(() => undefined);
   const visible = () => {
     if (leaving) clearTimeout(leaving);
     leaving = null;
