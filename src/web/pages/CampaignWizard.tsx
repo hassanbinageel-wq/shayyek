@@ -944,13 +944,29 @@ export function CampaignWizard({ id }: { id: number | null }) {
       </header>
 
       {!id && (
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="seg" role="group" aria-label="طريقة الإعداد">
-            {([["quick", "سريع"], ["advanced", "متقدم"], ["menu", "قائمة تفاعلية"]] as const).map(([m, l]) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{l}</button>
-            ))}
-          </div>
-          <span className="muted text-xs">{quick ? `${labels.length} خطوات، والباقي بقيم افتراضية آمنة تقدر تعدّلها لاحقًا.` : menuMode ? "يعلّق بالكلمة ← توصله قائمة أزرار في الخاص يتنقل فيها." : "كل الخيارات: النوع، الاستثناءات، الرد العام، الجدولة، والمزيد."}</span>
+        <div className="grid grid-cols-3 gap-2 sm:max-w-[600px] sm:gap-3" role="group" aria-label="طريقة الإعداد">
+          {([
+            ["quick", "سريع", "zap", `${quickList.length} خطوات وتشتغل`],
+            ["advanced", "متقدم", "sliders", "كل الخيارات"],
+            ["menu", "قائمة تفاعلية", "buttons", "أزرار داخل الخاص"],
+          ] as const).map(([m, l, icon, hint]) => {
+            const on = mode === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={on}
+                onClick={() => !on && setMode(m)}
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1.5 py-2.5 text-center ring-inset transition sm:flex-row sm:gap-3 sm:px-4 sm:py-3 sm:text-start ${on ? "bg-violet-500/10 ring-2 ring-violet-600 dark:ring-violet-400" : "bg-[var(--surface)] ring-1 ring-[var(--border)] hover:ring-violet-300"}`}
+              >
+                <Icon name={icon} size={20} className={`shrink-0 ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
+                <span className="min-w-0">
+                  <b className={`font-display block text-[13px] sm:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}</b>
+                  <span className="muted block text-[11px] leading-snug sm:text-xs">{hint}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

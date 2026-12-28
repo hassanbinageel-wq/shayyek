@@ -13,6 +13,8 @@ const PATHS: Record<string, string> = {
   whatsapp: `<path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.5-4.3A8.5 8.5 0 1 1 20.5 11.7z"/><path d="M9 8.5c.3 2.6 2.4 5 5.5 6l1.4-1.3-1.9-1.1-.9.8c-1-.4-2-1.4-2.4-2.4l.8-.9-1.1-1.9z"/>`,
   logout: `<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>`,
   moon: `<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>`,
+  sliders: `<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>`,
+  buttons: `<rect x="4" y="3" width="16" height="5" rx="2"/><rect x="4" y="10" width="16" height="5" rx="2"/><path d="M8 19h8"/>`,
   menu: `<path d="M4 6h16M4 12h16M4 18h16"/>`,
   x: `<path d="M18 6 6 18M6 6l12 12"/>`,
   grid: `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`,
