@@ -8,7 +8,7 @@ import { normalizeText } from "../../shared/normalize";
 import { emptyMenu, keywordsProblem, menuProblem, MENU_LIMITS, newKey, type DmMenu, type MenuNode } from "../../shared/menu";
 
 /** Buttons under a message hold 3 (a link takes one); with more, they go out as quick replies (up to 13). */
-const withStyles = (n: MenuNode): MenuNode => ({
+export const withStyles = (n: MenuNode): MenuNode => ({
   ...n,
   style: n.children.length + (n.link ? 1 : 0) > MENU_LIMITS.buttons ? "quick" : "buttons",
   children: n.children.map(withStyles),
@@ -16,7 +16,7 @@ const withStyles = (n: MenuNode): MenuNode => ({
 const blankOption = (): MenuNode => ({ key: newKey(), label: "", text: "", link: null, style: "buttons", children: [] });
 
 /** The chain of nodes from the root down to `key` (empty when not found). */
-function pathTo(root: MenuNode, key: string): MenuNode[] {
+export function pathTo(root: MenuNode, key: string): MenuNode[] {
   if (root.key === key) return [root];
   for (const c of root.children) {
     const p = pathTo(c, key);
@@ -25,7 +25,7 @@ function pathTo(root: MenuNode, key: string): MenuNode[] {
   return [];
 }
 /** A copy of the tree with the node `key` replaced (or removed when `next` is null). */
-function replaceNode(root: MenuNode, key: string, next: MenuNode | null): MenuNode {
+export function replaceNode(root: MenuNode, key: string, next: MenuNode | null): MenuNode {
   return { ...root, children: root.children.flatMap((c) => (c.key === key ? (next ? [next] : []) : [replaceNode(c, key, next)])) };
 }
 
@@ -136,19 +136,8 @@ export function DmMenuEditor({ platform = "instagram" }: { platform?: "instagram
   );
 }
 
-/** A campaign's own «قائمة تفاعلية»: the same tree editor, saved with the campaign. */
-export function CampaignMenuEditor({ root, onChange }: { root: MenuNode; onChange: (root: MenuNode) => void }) {
-  const problem = menuProblem(withStyles(root));
-  return (
-    <div className="space-y-3">
-      <TreeEditor root={root} onChange={(r) => onChange(withStyles(r))} taps={{}} stacked />
-      {problem && <Alert tone="warn">{problem}</Alert>}
-    </div>
-  );
-}
-
 /** The side panel (the selected box) and the tree; `rootExtra` is shown under the first message's fields. */
-function TreeEditor({ root, onChange, taps, rootExtra, stacked }: { root: MenuNode; onChange: (root: MenuNode) => void; taps: Record<string, number>; rootExtra?: ReactNode; /** One column (inside a narrow page such as the campaign wizard). */ stacked?: boolean }) {
+function TreeEditor({ root, onChange, taps, rootExtra }: { root: MenuNode; onChange: (root: MenuNode) => void; taps: Record<string, number>; rootExtra?: ReactNode }) {
   const [sel, setSel] = useState<string | null>(null);
   const selKey = sel && pathTo(root, sel).length ? sel : root.key;
   const path = pathTo(root, selKey);
@@ -161,8 +150,7 @@ function TreeEditor({ root, onChange, taps, rootExtra, stacked }: { root: MenuNo
     setNode({ ...parent, children: [...parent.children, c] });
     setSel(c.key);
   };
-  const toEdit = () => (stacked ? document.getElementById("menu-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" }) : toPanel());
-  const pick = (k: string) => { setSel(k); toEdit(); };
+  const pick = (k: string) => { setSel(k); toPanel(); };
   const remove = (n: MenuNode) => {
     onChange(replaceNode(root, n.key, null));
     setSel(path[path.length - 2]?.key ?? null);
@@ -178,9 +166,9 @@ function TreeEditor({ root, onChange, taps, rootExtra, stacked }: { root: MenuNo
     setNode({ ...parent, children: ch });
   };
   return (
-    <div className={`grid gap-4 ${stacked ? "" : "lg:grid-cols-[360px_minmax(0,1fr)]"}`}>
+    <div className={`grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]`}>
       {/* side panel: the selected box */}
-      <div id="menu-panel" className={`card scroll-mt-20 space-y-3 p-4 ${stacked ? "" : "lg:sticky lg:top-4 lg:self-start"}`}>
+      <div id="menu-panel" className={`card scroll-mt-20 space-y-3 p-4 lg:sticky lg:top-4 lg:self-start`}>
         <b className="font-display block text-base">✏️ {depth === 0 ? "الرسالة الأولى" : `تعديل: «${node.label || "زر جديد"}»`}</b>
         {depth > 0 && (
           <Field label="عنوان الزر" hint={`${node.label.length}/${MENU_LIMITS.label}`}>
@@ -209,7 +197,7 @@ function TreeEditor({ root, onChange, taps, rootExtra, stacked }: { root: MenuNo
       <div className="card min-w-0 p-4">
         <p className="muted mb-3 text-xs">اضغط أي مربع لتعديله — «+» يضيف زر تحته. كبّر وصغّر بإصبعين أو بالأزرار، واسحب الشجرة بإصبع.</p>
         <ZoomView>
-          <TreeNode node={root} depth={0} selected={selKey} taps={taps} onSelect={pick} onAdd={(n) => { addChild(n); toEdit(); }} />
+          <TreeNode node={root} depth={0} selected={selKey} taps={taps} onSelect={pick} onAdd={(n) => { addChild(n); toPanel(); }} />
         </ZoomView>
       </div>
     </div>
@@ -474,7 +462,7 @@ function WordsInput({ words, onChange }: { words: string[]; onChange: (w: string
 }
 
 /** «+ رابط» or the link's title and address. */
-function LinkEditor({ node, onChange }: { node: MenuNode; onChange: (n: MenuNode) => void }) {
+export function LinkEditor({ node, onChange }: { node: MenuNode; onChange: (n: MenuNode) => void }) {
   if (!node.link)
     return <button type="button" className="mt-2 text-xs font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => onChange({ ...node, link: { title: "افتح الرابط", url: "https://" } })}>+ إضافة رابط</button>;
   return (

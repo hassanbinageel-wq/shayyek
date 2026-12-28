@@ -7,7 +7,7 @@ import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
 import { clampCooldown } from "../../shared/limits";
-import { CampaignMenuEditor } from "../components/DmMenuEditor";
+import { CampaignMenuEditor } from "../components/ChatMenuEditor";
 import { PhonePreview, type ChatMsg, type CommentMsg } from "../components/PhonePreview";
 import { localInputToUtc, utcToLocalInput } from "../lib/tzInput";
 import { Icon } from "../components/Icon";
@@ -789,7 +789,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
         return (
           <div className="space-y-3">
             <p className="muted text-sm">لما يعلّق الشخص بالكلمة يوصله في الخاص أول رسالة مع أزرارها، وكل زر يرسل رده وأزراره. هذي القائمة خاصة بهالأتمتة وما تأثر على «الردود السريعة» في الرسائل.</p>
-            <CampaignMenuEditor root={form.menu_root ?? firstRoot()} onChange={(r) => set("menu_root", r)} />
+            <CampaignMenuEditor root={form.menu_root ?? firstRoot()} onChange={(r) => set("menu_root", r)} username={account?.username ?? "your_account"} avatarUrl={account?.profile_picture_url} />
             <p className="muted text-xs">Meta تسمح برسالة خاصة واحدة لكل تعليق خلال 7 أيام؛ التنقل بعدها يكمل لما يضغط الشخص زر. كل رسالة ينحسب من رسائل باقتك.</p>
           </div>
         );
@@ -919,6 +919,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
     const cid = await save();
     if (cid) navigate(`/simulator?campaign=${cid}`);
   };
+  // The menu step is itself a conversation on a phone: no second preview beside it.
+  const showPreview = ids[step] !== 13;
   const next = () => setStep((st) => Math.min(labels.length - 1, st + 1));
 
   return (
@@ -962,7 +964,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
         ))}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)_330px]">
+      <div className={`grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)] ${showPreview ? "xl:grid-cols-[250px_minmax(0,1fr)_330px]" : ""}`}>
         <nav className="card hidden h-fit p-3 lg:sticky lg:top-20 lg:block" aria-label="الخطوات">
           <ol className="space-y-1">
             {labels.map((label, i) => (
@@ -987,14 +989,14 @@ export function CampaignWizard({ id }: { id: number | null }) {
           <Card title={labels[step]} action={<span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">الخطوة {step + 1} من {labels.length}</span>}>
             {stepBody()}
           </Card>
-          <button type="button" className="btn btn-ghost touch-only w-full xl:hidden" onClick={() => setPreviewOpen(true)}><Icon name="eye" size={18} />معاينة الرسالة</button>
+          {showPreview && <button type="button" className="btn btn-ghost touch-only w-full xl:hidden" onClick={() => setPreviewOpen(true)}><Icon name="eye" size={18} />معاينة الرسالة</button>}
           <div className="flex justify-between gap-2">
             <button className="btn btn-ghost" disabled={step === 0} onClick={() => setStep((st) => st - 1)}><Icon name="arrowL" size={18} className="rotate-180" />السابق</button>
             {step < labels.length - 1 && <button className="btn btn-primary" onClick={next}>التالي<Icon name="arrowL" size={18} /></button>}
           </div>
         </div>
 
-        <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">{preview}</aside>
+        {showPreview && <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">{preview}</aside>}
       </div>
       <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title="معاينة الرسالة">{previewOpen && preview}</Modal>
     </div>
