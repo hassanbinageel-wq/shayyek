@@ -124,10 +124,10 @@ export function CampaignMenuEditor({ root, onChange, username, avatarUrl }: { ro
   return (
     <div ref={wrap} className="space-y-3">
       <p className="muted text-sm">اضغط أي رسالة أو زر على الشاشة عشان تعدّله.</p>
-      <div className={wide ? "grid grid-cols-[340px_minmax(0,1fr)] items-start gap-6" : ""}>
+      <div className={wide ? "grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6" : ""}>
         {chat}
         {wide && (
-          <div className="rounded-2xl border border-[var(--border)] p-4 lg:sticky lg:top-20">
+          <div className="order-first rounded-2xl border border-[var(--border)] p-4 lg:sticky lg:top-20">
             <b className="font-display mb-3 block text-base">✏️ {title}</b>
             {form}
             <p className="muted mt-3 text-xs">التعديل يظهر على الشاشة وأنت تكتب.</p>
