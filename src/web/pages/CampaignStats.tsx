@@ -267,7 +267,7 @@ function CommentAudit({ id, mediaById, mediaIds }: { id: number; mediaById: Map<
               {r.posts.map((p: any) => (
                 <li key={p.media_id} className="flex justify-between gap-2">
                   <span className="truncate">{postName(p.media_id)}</span>
-                  <span className={`shrink-0 tabular-nums ${p.complete ? "muted" : "text-amber-600 dark:text-amber-400"}`}>{p.read} تعليق{p.complete ? " · كامل" : " · جزئي — افحصه لحاله"}</span>
+                  <span className={`shrink-0 tabular-nums ${p.complete ? "muted" : "text-amber-700 dark:text-amber-400"}`}>{p.read} تعليق{p.complete ? " · كامل" : " · جزئي — افحصه لحاله"}</span>
                 </li>
               ))}
             </ul>
@@ -440,8 +440,8 @@ export function CampaignStatsPage({ id }: { id: number }) {
                     <Metric label="وصلتهم الرسالة" value={m.reached} tone="text-sky-600 dark:text-sky-400" onClick={() => show("reached", m.media_id ?? "")} />
                     {gated && <Metric label="متابعون جدد" value={m.new_followers} tone="text-fuchsia-600 dark:text-fuchsia-400" onClick={() => show("new_follower", m.media_id ?? "")} />}
                     {gated && <Metric label="متابعون أصلًا" value={m.already_following} onClick={() => show("already_following", m.media_id ?? "")} />}
-                    {gated && <Metric label="لم يتابعوا" value={m.not_followed} tone="text-amber-600 dark:text-amber-400" onClick={() => show("not_followed", m.media_id ?? "")} />}
-                    <Metric label="استلموا المحتوى" value={m.delivered} tone="text-emerald-600 dark:text-emerald-400" onClick={() => show("delivered", m.media_id ?? "")} />
+                    {gated && <Metric label="لم يتابعوا" value={m.not_followed} tone="text-amber-700 dark:text-amber-400" onClick={() => show("not_followed", m.media_id ?? "")} />}
+                    <Metric label="استلموا المحتوى" value={m.delivered} tone="text-emerald-700 dark:text-emerald-400" onClick={() => show("delivered", m.media_id ?? "")} />
                     <Metric label="ضغطوا الرابط" value={m.clicked} tone="text-teal-600 dark:text-teal-400" onClick={() => show("clicked", m.media_id ?? "")} />
                     <Metric label="بالانتظار" value={m.waiting} onClick={() => show("waiting", m.media_id ?? "")} />
                   </div>

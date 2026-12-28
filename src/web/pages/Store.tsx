@@ -178,7 +178,7 @@ export function StorePage() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold">{c.name}</div>
                         <div className="muted flex flex-wrap items-center gap-1.5 text-[11px]">
-                          {c.coupon ? <span className="chip bg-[var(--surface)] font-mono" dir="ltr">{c.coupon}</span> : <span className="text-amber-600">بدون كود خصم</span>}
+                          {c.coupon ? <span className="chip bg-[var(--surface)] font-mono" dir="ltr">{c.coupon}</span> : <span className="text-amber-700 dark:text-amber-400">بدون كود خصم</span>}
                           {c.product && <span className="truncate">🛍️ {c.product.name}</span>}
                         </div>
                       </div>
@@ -191,7 +191,7 @@ export function StorePage() {
                     </div>
                     <div className="muted mt-2 text-[11px]">{fmt(c.delivered)} استلموا · {fmt(c.clickers)} ضغطوا{c.orders !== null ? ` · تحويل ${pct(c.orders, c.clickers)}` : ""}</div>
                     {c.stock && <div className="mt-1.5 text-[11px] font-semibold text-rose-600">📦 المنتج نفد من المخزون · {c.stock.paused ? "الأتمتة موقوفة لين يرجع" : c.stock.action === "waitlist" ? "ترد بقائمة الانتظار" : "الأتمتة مستمرة"}</div>}
-                    {c.shared_coupon && <div className="mt-1 text-[11px] text-amber-600">⚠️ نفس الكود مستخدم في أتمتة ثانية — الأرقام مشتركة بينهم</div>}
+                    {c.shared_coupon && <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">⚠️ نفس الكود مستخدم في أتمتة ثانية — الأرقام مشتركة بينهم</div>}
                   </button>
                 ))}
               </div>
@@ -260,7 +260,7 @@ export function StorePage() {
                     <div className="text-left text-sm">
                       <div className="font-semibold tabular-nums">{fmt(p.orders)} طلب</div>
                       <div className="muted text-xs tabular-nums">{fmt(p.units)} قطعة{p.revenue ? ` · ${money(p.revenue, cur)}` : ""}</div>
-                      {p.profit !== null && <div className={`text-xs font-semibold tabular-nums ${p.profit < 0 ? "text-rose-600" : "text-emerald-600"}`}>ربح {money(p.profit, cur)}</div>}
+                      {p.profit !== null && <div className={`text-xs font-semibold tabular-nums ${p.profit < 0 ? "text-rose-600" : "text-emerald-700 dark:text-emerald-400"}`}>ربح {money(p.profit, cur)}</div>}
                     </div>
                   </div>
                 ))}
@@ -280,7 +280,7 @@ function Tile({ label, value, info, sub, d, big, tone }: { label: string; value:
   return (
     <div className={`rounded-2xl p-3 ${big ? "card" : "surface-2"}`}>
       <div className="flex items-center justify-between gap-1"><span className="muted text-xs">{label}</span><InfoDot text={info} /></div>
-      <div className={`font-display mt-1 font-extrabold tabular-nums ${big ? "text-xl" : "text-base"} ${tone === "bad" ? "text-rose-600" : tone === "good" && value !== "—" ? "text-emerald-600 dark:text-emerald-400" : ""}`}>{value}</div>
+      <div className={`font-display mt-1 font-extrabold tabular-nums ${big ? "text-xl" : "text-base"} ${tone === "bad" ? "text-rose-600" : tone === "good" && value !== "—" ? "text-emerald-700 dark:text-emerald-400" : ""}`}>{value}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         {d && <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${d.up ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-rose-500/15 text-rose-700 dark:text-rose-300"}`} title="مقارنة بالفترة السابقة">{d.up ? "▲" : "▼"} {d.text}</span>}
         {sub && <span className="muted text-[11px]">{sub}</span>}
@@ -375,7 +375,7 @@ function Mini({ label, value, tone }: { label: string; value: string; tone?: "go
   return (
     <div className="rounded-xl bg-[var(--surface)] px-1.5 py-1.5">
       <div className="muted text-[10px]">{label}</div>
-      <div className={`truncate text-sm font-bold tabular-nums ${tone === "bad" ? "text-rose-600" : tone === "good" ? "text-emerald-600 dark:text-emerald-400" : ""}`}>{value}</div>
+      <div className={`truncate text-sm font-bold tabular-nums ${tone === "bad" ? "text-rose-600" : tone === "good" ? "text-emerald-700 dark:text-emerald-400" : ""}`}>{value}</div>
     </div>
   );
 }
@@ -458,7 +458,7 @@ function CampaignStore({ id, range, onClose }: { id: number; range: { from: numb
                       </span>
                     </div>
                     <div className="h-3 overflow-hidden rounded-full bg-[var(--surface-2)]"><div className="grad h-full rounded-full" style={{ width: `${s.value ? Math.max(2, (s.value / max) * 100) : 0}%` }} /></div>
-                    {c && <div className={`mt-0.5 text-[11px] ${c.up ? "text-emerald-600" : "text-rose-600"}`}>{c.up ? "▲ أعلى من" : "▼ أقل من"} {c.text}</div>}
+                    {c && <div className={`mt-0.5 text-[11px] ${c.up ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600"}`}>{c.up ? "▲ أعلى من" : "▼ أقل من"} {c.text}</div>}
                   </li>
                 );
               })}
@@ -541,7 +541,7 @@ function PostsBySales({ range, cur }: { range: { from: number; to: number }; cur
                 <td className="px-2 py-2 tabular-nums">{fmt(p.clickers)}</td>
                 <td className="px-2 py-2 font-semibold tabular-nums">{p.orders ?? <span className="muted" title="ما فيه أتمتة بكود على هذا المنشور لوحده">—</span>}</td>
                 <td className="px-2 py-2 tabular-nums">{p.revenue != null ? money(p.revenue, cur) : "—"}</td>
-                <td className={`px-2 py-2 tabular-nums ${p.profit != null ? (p.profit < 0 ? "text-rose-600" : "text-emerald-600") : ""}`}>{p.profit != null ? money(p.profit, cur) : "—"}</td>
+                <td className={`px-2 py-2 tabular-nums ${p.profit != null ? (p.profit < 0 ? "text-rose-600" : "text-emerald-700 dark:text-emerald-400") : ""}`}>{p.profit != null ? money(p.profit, cur) : "—"}</td>
               </tr>
             ))}
           </tbody>

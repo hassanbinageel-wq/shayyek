@@ -205,7 +205,7 @@ function WheelEditor({ campaigns, cid: initial, spun = 0, onClose, onSaved }: { 
               ))}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <button className="btn btn-ghost !min-h-8 px-3 text-xs" disabled={f.prizes.length >= 8} onClick={() => set({ prizes: [...f.prizes, { label: "", code: "", weight: 0, color: COLORS[f.prizes.length % COLORS.length] }] })}>+ جائزة</button>
-                <span className={total === 100 ? "text-emerald-600" : "text-amber-600"}>مجموع النسب: {total}%{total !== 100 ? " — النظام يوزّعها بنفس النسبة بينها" : " ✅"}</span>
+                <span className={total === 100 ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>مجموع النسب: {total}%{total !== 100 ? " — النظام يوزّعها بنفس النسبة بينها" : " ✅"}</span>
               </div>
             </div>
             <Alert tone="info">أنشئ أكواد الخصم في متجرك أول، واكتبها هنا بنفس الشكل. الكود يطلع للفائز في الصفحة، ويوصله في الخاص إذا راسلك خلال 24 ساعة. ولو خفت أحد ينشر كوده، اكتب أكثر من كود: كل كود ينعطى لشخص واحد بس.</Alert>

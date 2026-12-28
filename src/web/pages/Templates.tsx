@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
-import { TEMPLATE_VARIABLES } from "../../shared/template";
+import { TemplateText, VariableChips } from "../components/Variables";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, toast, useAsync } from "../components/ui";
 import { hasPlatform } from "../lib/me";
 import { TemplateTabs } from "./WaTemplates";
@@ -19,6 +19,19 @@ const KINDS: Record<string, string> = {
 export function TemplatesPage() {
   const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/templates"), []);
   const [edit, setEdit] = useState<any | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  // At the cursor (or in place of the selected words), then the cursor goes after it.
+  const insert = (code: string) => {
+    const el = bodyRef.current;
+    const body = String(edit?.body ?? "");
+    const from = el?.selectionStart ?? body.length;
+    const to = el?.selectionEnd ?? from;
+    setEdit({ ...edit, body: body.slice(0, from) + code + body.slice(to) });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(from + code.length, from + code.length);
+    });
+  };
   const wa = useAsync(() => (hasPlatform("whatsapp") ? api<any>("/api/whatsapp").catch(() => null) : Promise.resolve(null)), []);
 
   const save = async () => {
@@ -36,17 +49,21 @@ export function TemplatesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="القوالب" subtitle="نصوص جاهزة تُدرج في الأتمتة. تُرسل كنص عادي فقط." actions={<button className="btn btn-primary" onClick={() => setEdit({ kind: "public", name: "", body: "" })}>+ قالب</button>} />
+      <PageHeader title="القوالب" subtitle="نصوص جاهزة تُدرج في الأتمتة. تُرسل كنص عادي فقط." actions={<button className="btn btn-primary" onClick={() => setEdit({ kind: "public", name: "", body: "" })}>+ قالب جديد</button>} />
       <TemplateTabs active="texts" showWa={!!wa.data?.account} />
-      <Alert tone="info">المتغيرات: {Object.entries(TEMPLATE_VARIABLES).map(([k, v]) => `{{${k}}} (${v})`).join(" · ")} — مع نص بديل: {"{{username|يا غالي}}"}</Alert>
+      <Card>
+        <h2 className="text-[15.5px] font-bold">كلمات تتبدّل لحالها</h2>
+        <p className="muted mb-3 text-sm">اضغط وحدة، ويفتح لك قالب جديد فيها.</p>
+        <VariableChips onPick={(code) => setEdit({ kind: code.includes("content_url") ? "final" : "public", name: "", body: code })} />
+      </Card>
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {data!.map((t) => (
             <Card key={t.id} title={t.name} action={<span className="surface-2 rounded-full px-2 py-0.5 text-xs">{KINDS[t.kind] ?? t.kind}</span>}>
-              <p className="whitespace-pre-wrap text-sm">{t.body}</p>
+              <p className="whitespace-pre-wrap text-sm leading-loose"><TemplateText text={t.body} /></p>
               <div className="mt-3 flex gap-2">
                 <button className="btn btn-ghost" onClick={() => setEdit(t)}>تعديل</button>
-                <button className="btn btn-ghost text-red-600" onClick={async () => { if (await askConfirm({ title: "حذف القالب؟", message: `«${t.name ?? ""}» ينحذف نهائيًا.`, confirmLabel: "حذف القالب", danger: true })) { await api(`/api/templates/${t.id}`, { method: "DELETE" }); reload(); } }}>حذف</button>
+                <button className="btn text-red-700 hover:bg-red-500/10 dark:text-red-400" onClick={async () => { if (await askConfirm({ title: "حذف القالب؟", message: `«${t.name ?? ""}» ينحذف نهائيًا.`, confirmLabel: "حذف القالب", danger: true })) { await api(`/api/templates/${t.id}`, { method: "DELETE" }); reload(); } }}>حذف</button>
               </div>
             </Card>
           ))}
@@ -61,7 +78,12 @@ export function TemplatesPage() {
               </select>
             </Field>
             <Field label="الاسم"><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-            <Field label="النص"><textarea className="input" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></Field>
+            <Field label="النص"><textarea ref={bodyRef} className="input" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></Field>
+            <div>
+              <p className="muted mb-2 text-sm">كلمات تتبدّل لحالها. اضغط وتنضاف للنص:</p>
+              <VariableChips onPick={insert} />
+            </div>
+            {/\{\{/.test(edit.body) && <p className="surface-2 whitespace-pre-wrap rounded-xl p-3 text-sm leading-loose"><b className="muted mb-1 block text-xs">شكلها</b><TemplateText text={edit.body} /></p>}
             <button className="btn btn-primary w-full" onClick={save}>حفظ</button>
           </div>
         )}

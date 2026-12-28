@@ -11,7 +11,7 @@ type Totals = { triggers: number; people: number; reached: number; dm: number; p
 type PostRow = { post_id: string; comments: number; matched: number; people: number; reached: number; pub: number; failed: number; last_at: number | null };
 type Post = { id: string; text: string | null; picture: string | null; created_at: number | null };
 const REASON: Record<string, string> = { cooldown: "نفس الشخص خلال 24 ساعة", quota: "خلصت رسائل الباقة", no_token: "الصفحة تحتاج إعادة ربط" };
-const MARK: Record<string, [string, string]> = { sent: ["✓", "text-emerald-600 dark:text-emerald-400"], failed: ["✕", "text-red-600 dark:text-red-400"], skipped: ["—", "muted"] };
+const MARK: Record<string, [string, string]> = { sent: ["✓", "text-emerald-700 dark:text-emerald-400"], failed: ["✕", "text-red-600 dark:text-red-400"], skipped: ["—", "muted"] };
 
 /** Statistics of one Facebook automation, laid out like the Instagram automation statistics. */
 export function FacebookStatsPage({ id }: { id: number }) {
@@ -111,7 +111,7 @@ export function FacebookStatsPage({ id }: { id: number }) {
                           <Metric label="طابقت" value={m.matched} />
                           <Metric label="أشخاص" value={m.people} />
                           <Metric label="وصلتهم الرسالة" value={m.reached} tone="text-sky-600 dark:text-sky-400" />
-                          <Metric label="ردود عامة" value={m.pub} tone="text-emerald-600 dark:text-emerald-400" />
+                          <Metric label="ردود عامة" value={m.pub} tone="text-emerald-700 dark:text-emerald-400" />
                           <Metric label="فشل" value={m.failed} tone={m.failed ? "text-red-600 dark:text-red-400" : undefined} />
                         </div>
                       </div>

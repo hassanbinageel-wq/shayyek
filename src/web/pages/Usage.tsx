@@ -111,7 +111,7 @@ function TimeLeftBar({ from, to, left, warn = 30, danger = 7 }: { from: number; 
 function CloudflarePlanCard({ plan }: { plan: { paid: boolean; cycleStart: number | null; cycleEnd: number | null; source: string } | null }) {
   const ok = !!plan?.paid && !!plan.cycleStart && !!plan.cycleEnd;
   const left = ok ? Math.max(0, Math.ceil((plan!.cycleEnd! - Date.now()) / 86_400_000)) : null;
-  const tone = left === null ? "" : left <= 1 ? "text-red-600 dark:text-red-400" : left <= 3 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  const tone = left === null ? "" : left <= 1 ? "text-red-600 dark:text-red-400" : left <= 3 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400";
   const status = plan?.source !== "auto" ? "تعذّرت قراءة الاشتراك من Cloudflare — يحتاج صلاحية Billing: Read في توكن الإحصاءات" : ok ? `الفترة الحالية من ${fmtDate(plan!.cycleStart!)} · تلقائي من Cloudflare` : "على الخطة المجانية (تلقائي من Cloudflare)";
   return (
     <Card>
@@ -134,7 +134,7 @@ function CloudflarePlanCard({ plan }: { plan: { paid: boolean; cycleStart: numbe
 
 function DomainCard({ d }: { d: any }) {
   const left = d.expires_at ? Math.floor((d.expires_at - Date.now()) / 86_400_000) : null;
-  const tone = left === null ? "" : left <= 7 ? "text-red-600 dark:text-red-400" : left <= 30 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  const tone = left === null ? "" : left <= 7 ? "text-red-600 dark:text-red-400" : left <= 30 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400";
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-2">

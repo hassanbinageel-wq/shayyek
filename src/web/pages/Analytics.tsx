@@ -136,9 +136,9 @@ export function AnalyticsPage() {
           <Card title="الرسائل الخاصة">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <Mini label="أُرسلت (محاولات)" value={o.messages.attempted} info="كل رسالة حاول النظام إرسالها في الفترة: الناجحة + الفاشلة + غير المؤكدة." />
-              <Mini label="نجحت" value={o.messages.accepted} tone="text-emerald-600 dark:text-emerald-400" info="قبلتها Meta. القبول ما يعني إن الشخص قرأها — Meta ما ترسل وقت القراءة هنا." />
+              <Mini label="نجحت" value={o.messages.accepted} tone="text-emerald-700 dark:text-emerald-400" info="قبلتها Meta. القبول ما يعني إن الشخص قرأها — Meta ما ترسل وقت القراءة هنا." />
               <Mini label="فشلت" value={o.messages.failed} tone="text-red-600 dark:text-red-400" info="رفضتها Meta نهائيًا (مثل انتهاء نافذة الرد أو حظر)." />
-              <Mini label="غير مؤكدة" value={o.messages.uncertain} tone="text-amber-600 dark:text-amber-400" info="انقطع الاتصال أثناء الإرسال فما نعرف هل وصلت. تقدر تراجعها من «السجل»." />
+              <Mini label="غير مؤكدة" value={o.messages.uncertain} tone="text-amber-700 dark:text-amber-400" info="انقطع الاتصال أثناء الإرسال فما نعرف هل وصلت. تقدر تراجعها من «السجل»." />
               <Mini label="ردود عامة نُشرت" value={o.public_replies} info="ردود تحت التعليقات قبلتها Meta." />
             </div>
           </Card>
@@ -296,7 +296,7 @@ function FacebookAnalytics({ range, heading }: { range: { from: number; to: numb
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <Mini label="أشخاص جدد" value={data.messenger.new_people} info="أول مرة يتواصلون مع صفحتك عن طريق شيّك (رسالة أو رد خاص على تعليق)." />
               <Mini label="رسائل ترحيب" value={data.messenger.welcomed} info="رسالة الترحيب تنرسل مرة وحدة لكل شخص." />
-              <Mini label="ردود تلقائية" value={data.messenger.bot} tone="text-emerald-600 dark:text-emerald-400" info="كل الرسائل اللي أرسلها شيّك تلقائيًا في ماسنجر." />
+              <Mini label="ردود تلقائية" value={data.messenger.bot} tone="text-emerald-700 dark:text-emerald-400" info="كل الرسائل اللي أرسلها شيّك تلقائيًا في ماسنجر." />
               <Mini label="ردودك اليدوية" value={data.messenger.manual} info="ردودك من «الرسائل» في شيّك أو من فيسبوك نفسه." />
               <Mini label="لم تُرسل" value={data.automation.failed} tone="text-red-600 dark:text-red-400" info="ردود رفضتها Meta (مثل حذف التعليق أو إغلاق الرسائل عند الشخص)." />
             </div>
@@ -748,8 +748,8 @@ function RetentionCard({ r, recheck, onChanged, periodLabel }: { r: any; recheck
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
         <Mini label="كانوا متابعين وقت الاستلام" value={r.cohort} />
         <Mini label="أُعيد التحقق منهم" value={r.rechecked} />
-        <Mini label="ما زالوا يتابعون" value={r.still_following} tone="text-emerald-600 dark:text-emerald-400" />
-        <Mini label="لم يعودوا يتابعون" value={r.no_longer_following} tone="text-amber-600 dark:text-amber-400" />
+        <Mini label="ما زالوا يتابعون" value={r.still_following} tone="text-emerald-700 dark:text-emerald-400" />
+        <Mini label="لم يعودوا يتابعون" value={r.no_longer_following} tone="text-amber-700 dark:text-amber-400" />
         <Mini label="غير معروف" value={r.unknown} />
       </div>
       {r.rechecked > 0 && <p className="mt-2 text-sm">نسبة الاحتفاظ: <b>{pct(r.still_following, r.rechecked)}</b> من {fmt(r.rechecked)} شخص أمكن إعادة التحقق منهم (و{fmt(r.unknown)} غير معروف).</p>}
@@ -775,8 +775,8 @@ function RetentionCard({ r, recheck, onChanged, periodLabel }: { r: any; recheck
                   <td className="px-4 py-2" dir="ltr" style={{ textAlign: "right" }}>{i.username ? `@${i.username}` : "—"}</td>
                   <td className="px-3 py-2">{i.campaign}</td>
                   <td className="px-3 py-2 text-xs">{fmtTime(i.delivered_at)}</td>
-                  <td className="px-3 py-2 text-xs text-emerald-600">يتابع</td>
-                  <td className={`px-3 py-2 text-xs ${i.last_status === "not_following" ? "text-amber-600" : i.last_status === "unknown" ? "muted" : "text-emerald-600"}`}>{label[i.last_status]}</td>
+                  <td className="px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">يتابع</td>
+                  <td className={`px-3 py-2 text-xs ${i.last_status === "not_following" ? "text-amber-700 dark:text-amber-400" : i.last_status === "unknown" ? "muted" : "text-emerald-700 dark:text-emerald-400"}`}>{label[i.last_status]}</td>
                   <td className="px-3 py-2 text-xs">{i.last_checked_at ? fmtTime(i.last_checked_at) : "—"}</td>
                 </tr>
               ))}

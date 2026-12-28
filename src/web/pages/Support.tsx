@@ -27,7 +27,7 @@ const STATE_TONE: Record<string, string> = {
   waiting: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300",
   resolved: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
 };
-const PRIORITY_TONE: Record<string, string> = { urgent: "text-red-600", high: "text-amber-600", normal: "muted", low: "muted" };
+const PRIORITY_TONE: Record<string, string> = { urgent: "text-red-600", high: "text-amber-700 dark:text-amber-400", normal: "muted", low: "muted" };
 const CATEGORY_ICON: Record<string, string> = { tech: "settings", question: "msg", billing: "bank", suggestion: "sparkle" };
 
 /** The customer sees "بانتظار ردك"; the owner sees the same state as "بانتظار رد العميل". */
@@ -391,7 +391,7 @@ function ToField({ value, onChange }: { value: string; onChange: (v: string) => 
           </div>
         )}
       </div>
-      {picked && <p className="text-xs"><span className="font-bold text-[var(--primary)]">👤 {picked.name}</span>{picked.verified ? <span className="muted"> · تظهر له الرسالة في حسابه بشيّك بعد</span> : <span className="text-amber-600"> · ما أكّد إيميله، فتأكد إنه صحيح</span>}</p>}
+      {picked && <p className="text-xs"><span className="font-bold text-[var(--primary)]">👤 {picked.name}</span>{picked.verified ? <span className="muted"> · تظهر له الرسالة في حسابه بشيّك بعد</span> : <span className="text-amber-700 dark:text-amber-400"> · ما أكّد إيميله، فتأكد إنه صحيح</span>}</p>}
     </div>
   );
 }

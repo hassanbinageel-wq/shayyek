@@ -79,7 +79,7 @@ export function DmMenuEditor({ platform = "instagram" }: { platform?: "instagram
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-xl">💬</span>
         <div className="min-w-0 flex-1">
           <b className="font-display block text-base">الردود السريعة{fb ? " — ماسنجر" : " — إنستقرام"}</b>
-          <span className={`text-xs font-bold ${menu.enabled ? "text-emerald-600" : "muted"}`}>
+          <span className={`text-xs font-bold ${menu.enabled ? "text-emerald-700 dark:text-emerald-400" : "muted"}`}>
             {menu.enabled ? "● شغّالة" : !menu.root.children.length ? "○ متوقفة — أضف زر واحد على الأقل" : "○ متوقفة"}
             {" · "}{byWords ? `لما يكتب: ${(menu.keywords ?? []).slice(0, 3).join("، ") || "—"}` : menu.trigger === "every" ? "مع كل رسالة" : menu.trigger === "first" ? "أول رسالة فقط" : "مرة كل 24 ساعة"}
           </span>
@@ -344,7 +344,7 @@ function TreeNode({ node, depth, selected, taps, onSelect, onAdd }: { node: Menu
         >
           <b className="block truncate text-sm">{depth === 0 ? "💬 الرسالة الأولى" : node.label || "زر جديد"}</b>
           <span className="muted block truncate text-[11px]">{node.text || "اكتب الرد…"}{node.link ? " · 🔗" : ""}</span>
-          {taps[node.key] ? <span className="mt-0.5 block text-[10px] font-bold text-emerald-600">{taps[node.key]} ضغطة</span> : null}
+          {taps[node.key] ? <span className="mt-0.5 block text-[10px] font-bold text-emerald-700 dark:text-emerald-400">{taps[node.key]} ضغطة</span> : null}
         </button>
         {canAdd && (
           <button type="button" onClick={() => onAdd(node)} aria-label="إضافة زر تحته" className="absolute -bottom-3 left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-violet-300 bg-[var(--surface)] text-sm font-bold text-violet-600 shadow hover:bg-violet-50 dark:border-violet-700 dark:text-violet-300">+</button>

@@ -62,7 +62,7 @@ export function DiagnoseModal({ tenant, onClose }: { tenant: { id: number; name:
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <b className={data.summary.bad ? "text-rose-600" : data.summary.warn ? "text-amber-600" : "text-emerald-600"}>
+            <b className={data.summary.bad ? "text-rose-600" : data.summary.warn ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}>
               {data.summary.bad ? `${data.summary.bad} مشكلة تمنع الردود` : data.summary.warn ? `${data.summary.warn} تنبيه` : "كل شي سليم ✅"}
             </b>
             <span className="muted text-xs">· {fmtTime(Date.parse(data.generated_at))}</span>

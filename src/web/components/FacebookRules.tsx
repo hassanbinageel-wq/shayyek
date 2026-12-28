@@ -14,7 +14,7 @@ export type FbRulesData = { rules: FbRule[]; replies: FbReply[]; max: number };
 export const FB_KIND_LABEL: Record<FbKind, string> = { comment: "تعليقات الصفحة", message: "رسائل ماسنجر", welcome: "رسالة ترحيب" };
 const KIND_ICON: Record<FbKind, string> = { comment: "msg", message: "send", welcome: "sparkle" };
 const STATUS: Record<string, [string, string]> = {
-  sent: ["✓", "text-emerald-600 dark:text-emerald-400"],
+  sent: ["✓", "text-emerald-700 dark:text-emerald-400"],
   failed: ["✕", "text-red-600 dark:text-red-400"],
   skipped: ["—", "muted"],
 };

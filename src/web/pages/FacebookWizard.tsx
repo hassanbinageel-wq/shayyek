@@ -266,7 +266,7 @@ export function FacebookWizard({ id }: { id: number | null }) {
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="الخطوات">
         {ids.map((sid, i) => (
           <button key={sid} role="tab" aria-selected={i === step} onClick={() => setStep(i)} className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${i === step ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] muted"}`}>
-            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${i === step ? "grad text-white" : i < step ? "bg-emerald-500/15 text-emerald-600" : "surface-2"}`}>{i < step ? "✓" : i + 1}</span>
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${i === step ? "grad text-white" : i < step ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "surface-2"}`}>{i < step ? "✓" : i + 1}</span>
             {LABELS[sid]}
           </button>
         ))}
@@ -278,7 +278,7 @@ export function FacebookWizard({ id }: { id: number | null }) {
             {ids.map((sid, i) => (
               <li key={sid}>
                 <button onClick={() => setStep(i)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-right text-sm font-bold transition ${i === step ? "bg-violet-500/10 text-violet-700 dark:text-violet-200" : i < step ? "" : "muted hover:bg-[var(--surface-2)]"}`}>
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${i === step ? "grad text-white shadow-md shadow-violet-500/30" : i < step ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "surface-2 muted"}`}>
+                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${i === step ? "grad text-white shadow-md shadow-violet-500/30" : i < step ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "surface-2 muted"}`}>
                     {i < step ? <Icon name="check" size={14} /> : i + 1}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{LABELS[sid]}</span>

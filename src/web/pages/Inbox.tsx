@@ -3,9 +3,10 @@ import { BrandTile, FacebookLogo, WhatsAppLogo } from "../components/BrandLogos"
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { askText } from "../components/Confirm";
-import { Alert, Badge, Modal, PageHeader, Spinner, fmtTime, toast } from "../components/ui";
+import { Alert, Badge, EmptyState, Modal, PageHeader, Spinner, fmtAgo, fmtTime, toast } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
 import { Icon } from "../components/Icon";
+import { hasPerm } from "../lib/me";
 
 /** The built-in labels' default names; the merchant can rename them (shown everywhere in the inbox). */
 const DEFAULT_NAMES: Record<string, string> = { inquiry: "استفسار", order: "طلب", complaint: "شكوى", other: "أخرى" };
@@ -251,6 +252,12 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
   }, []);
   const showFb = hasFb || !!list?.some((c) => c.platform === "facebook");
   const showWa = hasWa || !!list?.some((c) => c.platform === "whatsapp");
+  // No conversation at all (not a search or a filter without results): the next step instead of search and labels.
+  const blank = !!list && !list.length && !q.trim() && !label && !platform;
+  const [linked, setLinked] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (blank && linked === null) api<any>("/api/account").then((r) => setLinked(r.account?.status === "active" || !!r.facebook || !!r.whatsapp), () => undefined);
+  }, [blank, linked]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [editNames, setEditNames] = useState<Record<string, string> | null>(null);
@@ -305,16 +312,16 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
   return (
     <div className="space-y-4">
       <div className={open !== null ? "hidden lg:block" : ""}>
-        <PageHeader title="الرسائل" subtitle="المحادثات التي بدأتها الأتمتة أو وصلتك عبر الخاص. الرد اليدوي متاح خلال 24 ساعة من آخر رسالة من الشخص." />
+        <PageHeader title="الرسائل" subtitle={blank ? "كل رسائل الخاص في مكان واحد." : "المحادثات التي بدأتها الأتمتة أو وصلتك عبر الخاص. الرد اليدوي متاح خلال 24 ساعة من آخر رسالة من الشخص."} />
         {tabs ? <div className="mt-3">{tabs}</div> : null}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[400px_minmax(0,1fr)] lg:items-start">
         {/* The list scrolls inside its own panel (mouse wheel / finger); the page and the open conversation stay put. */}
         <div className={`card flex h-[calc(100dvh-20rem)] min-h-[340px] min-w-0 flex-col p-2 sm:p-3 lg:sticky lg:top-20 lg:h-[calc(100dvh-15rem)] lg:min-h-[420px] ${open !== null ? "hidden lg:flex" : ""}`}>
-          <div className="mb-2 flex gap-2">
-            <input className="input min-w-0 flex-1" placeholder="بحث باسم الحساب…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {!blank && <div className="mb-2 flex gap-2">
+            <input className="input min-w-0 flex-1" placeholder="بحث باسم الحساب…" aria-label="بحث باسم الحساب" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn btn-ghost shrink-0 px-3" title="تعديل أسماء التصنيفات" aria-label="تعديل أسماء التصنيفات" onClick={() => setEditNames({ ...names })}>✏️</button>
-          </div>
+          </div>}
           {(showFb || showWa) && (
             <div className={`mb-2 grid shrink-0 gap-1.5 ${showFb && showWa ? "grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="تصفية حسب المنصة">
               {([["", "الكل"], ["instagram", "إنستقرام"], ...(showFb ? [["facebook", "ماسنجر"]] : []), ...(showWa ? [["whatsapp", "واتساب"]] : [])] as Array<["" | "instagram" | "facebook" | "whatsapp", string]>).map(([k, t]) => (
@@ -335,13 +342,14 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
               ))}
             </div>
           )}
-          <div className="mb-2 flex shrink-0 flex-wrap gap-1.5 pb-1" role="group" aria-label="تصفية حسب التصنيف">
+          {/* One row that slides under the finger; with a mouse the labels wrap instead. */}
+          {!blank && <div className="-mx-1 mb-2 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible [&::-webkit-scrollbar]:hidden" role="group" aria-label="تصفية حسب التصنيف">
             {[["", "الكل", ""], ...Object.entries(LABELS).map(([k, l]) => [k, l.text, l.icon]), ...custom.map((c) => [c, c, "🏷️"]), ["none", "بدون تصنيف", "🏷️"]].map(([k, t, ic]) => (
-              <button key={k} type="button" aria-pressed={label === k} onClick={() => setLabel(k)} className={`chip shrink-0 ${label === k ? "grad text-white" : "surface-2"}`}>
+              <button key={k} type="button" aria-pressed={label === k} onClick={() => setLabel(k)} className={`chip min-h-[42px] shrink-0 !px-3.5 !text-sm lg:min-h-9 lg:!px-3 lg:!text-[13px] ${label === k ? "grad text-white" : "surface-2"}`}>
                 {ic} {t}{k && counts[k] ? <span className="opacity-75"> {counts[k]}</span> : null}
               </button>
             ))}
-          </div>
+          </div>}
           <Modal open={!!editNames} onClose={() => setEditNames(null)} title="أسماء التصنيفات">
             {editNames && (
               <div className="space-y-3">
@@ -361,8 +369,16 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
           </Modal>
           {!list ? (
             <Spinner />
+          ) : blank ? (
+            <div className="my-auto">
+              {linked === false && hasPerm("connection") ? (
+                <EmptyState icon={<Icon name="msg" size={28} />} title="ما وصلتك رسائل بعد" text="اربط إنستقرام، وأي رسالة توصلك تطلع لك هنا." action={<a href="#/connection" className="btn btn-primary">اربط حساب إنستقرام</a>} />
+              ) : (
+                <EmptyState icon={<Icon name="msg" size={28} />} title="ما وصلتك رسائل بعد" text={linked && hasPerm("campaigns") ? "شغّل أتمتة، وأي شخص تراسله أو يراسلك يطلع لك هنا." : "أي رسالة توصلك تطلع لك هنا."} action={linked && hasPerm("campaigns") ? <a href="#/campaigns" className="btn btn-primary">روح للأتمتة</a> : undefined} />
+              )}
+            </div>
           ) : !list.length ? (
-            <p className="muted py-6 text-center text-sm">{label || q.trim() ? "ما فيه محادثات بهذا التصنيف أو البحث." : "لا توجد محادثات بعد. ستظهر هنا بعد أول رسالة."}</p>
+            <p className="muted py-6 text-center text-sm">{label || q.trim() ? "ما فيه محادثات بهذا التصنيف أو البحث." : "ما فيه محادثات على هذي المنصة بعد."}</p>
           ) : (
             <div className="-mx-1 min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain px-1">
               {list.map((c) => (
@@ -376,7 +392,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
                         <span className="min-w-0 truncate font-bold" dir="ltr">{c.username ? `@${c.username}` : "حساب غير معروف"}</span>
                       )}
                       {c.unread > 0 && <span className="rounded-full bg-pink-600 px-1.5 text-[11px] text-white">{c.unread}</span>}
-                      <span className="muted mr-auto shrink-0 text-[11px]">{fmtTime(c.last_message_at)}</span>
+                      <span className="muted mr-auto shrink-0 text-xs" title={fmtTime(c.last_message_at)}>{fmtAgo(c.last_message_at)}</span>
                     </div>
                     <div className="muted truncate text-xs">
                       {c.last_direction === "out" ? "↩ " : ""}
@@ -384,8 +400,8 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <LabelChip label={c.inbox_label} auto={c.inbox_label_source === "auto"} />
-                      {c.window_open && <span className="text-[10px] text-emerald-600">● يمكن الرد</span>}
-                      {!c.window_open && c.agent_open && <span className="text-[10px] text-amber-600">● رد يدوي لخدمة العميل</span>}
+                      {c.window_open && <span className="text-[10px] text-emerald-700 dark:text-emerald-400">● يمكن الرد</span>}
+                      {!c.window_open && c.agent_open && <span className="text-[10px] text-amber-700 dark:text-amber-400">● رد يدوي لخدمة العميل</span>}
                     </div>
                   </div>
                 </button>

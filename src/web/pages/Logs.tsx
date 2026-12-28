@@ -2,7 +2,7 @@ import { useState } from "react";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
-import { Alert, Card, Empty, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
+import { Alert, Card, EmptyState, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
 
 export const REASONS: Record<string, string> = {
   campaign_matched: "طابق أتمتة",
@@ -69,7 +69,7 @@ function UndoPanel() {
         تقدر ترجع أي عملية من آخر 10 عمليات على الأتمتة والقوالب وتصاميم التهنئة والسحوبات والإعدادات. إذا كان على نفس العنصر عملية أحدث، استرجع الأحدث أولًا.
         الرسائل المرسلة لإنستقرام لا يمكن سحبها، والأتمتة المسترجَعة النشطة تبدأ من الآن ولا تعيد معالجة التعليقات القديمة.
       </p>
-      {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : !data!.length ? <Empty title="لا توجد عمليات بعد" /> : (
+      {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : !data!.length ? <EmptyState icon={<Icon name="list" size={28} />} title="ما فيه عمليات بعد" text="أي إضافة أو تعديل أو حذف تسويه يطلع هنا، وتقدر ترجّعه." /> : (
         <ul className="divide-y divide-[var(--border)]">
           {data!.map((o) => (
             <li key={o.id} className={`flex items-center gap-3 py-3 ${o.undone_at ? "opacity-60" : ""}`}>

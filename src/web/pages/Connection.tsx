@@ -51,7 +51,7 @@ export function ConnectionPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="الربط" subtitle={`١) حساباتك في إنستقرام وفيسبوك — أساسي لتشغيل الأتمتة · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
+      <PageHeader title="الربط" subtitle="اربط حسابك عشان تشتغل الردود، وبعدها متجرك إذا تبغى تشوف المبيعات." />
       {status === "ok" && <Alert tone="good">عاد المتصفح من Meta. الحالة أدناه مقروءة من الخادم مباشرة.</Alert>}
       {status === "error" && <ConnectFailed why={why} username={a?.status === "active" ? a.username : null} />}
       {!data.configured && <Alert tone="warn">لم تُضبط بيانات تطبيق Meta على الخادم (INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).</Alert>}

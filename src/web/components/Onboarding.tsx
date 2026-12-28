@@ -306,7 +306,7 @@ export function Onboarding({ channels, onLeave, onRecheck }: { channels: StartCh
             <li key={k} className="flex items-center gap-3"><BrandTile brand={k} size={38} /><span className="min-w-0"><b className="block text-sm">{INFO[k].name} مربوط ✓</b><span className="muted block truncate text-[13px]" dir="auto" style={{ textAlign: "right" }}>{linked[k]}</span></span></li>
           ))}
           {stores.map((s) => (
-            <li key={s.platform} className="flex items-center gap-3"><Icon name="check" size={20} className="mx-2 text-emerald-600 dark:text-emerald-400" /><span className="min-w-0"><b className="block text-sm">المتجر مربوط ✓</b><span className="muted block truncate text-[13px]">{s.name ?? (s.platform === "salla" ? "متجر سلة" : "متجر خاص")}</span></span></li>
+            <li key={s.platform} className="flex items-center gap-3"><Icon name="check" size={20} className="mx-2 text-emerald-700 dark:text-emerald-400" /><span className="min-w-0"><b className="block text-sm">المتجر مربوط ✓</b><span className="muted block truncate text-[13px]">{s.name ?? (s.platform === "salla" ? "متجر سلة" : "متجر خاص")}</span></span></li>
           ))}
         </ul>
         <button type="button" className="btn btn-primary min-h-12 w-full text-base" onClick={() => leave(INFO[linkedKeys[0]]?.first ?? "/campaigns")}>أنشئ أول أتمتة</button>
@@ -349,7 +349,7 @@ export function Onboarding({ channels, onLeave, onRecheck }: { channels: StartCh
       <ul className="card space-y-3 p-4 text-right">
         {info.points.map(([t, d]) => (
           <li key={t} className="flex gap-3">
-            <Icon name="check" size={18} className="mt-0.5 text-emerald-600 dark:text-emerald-400" />
+            <Icon name="check" size={18} className="mt-0.5 text-emerald-700 dark:text-emerald-400" />
             <span><b className="block text-sm">{t}</b><span className="muted text-[13px]">{d}</span></span>
           </li>
         ))}

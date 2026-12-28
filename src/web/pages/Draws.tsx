@@ -3,7 +3,7 @@ import { DateTimeField } from "../components/DateTimeField";
 import { askConfirm, askText } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
-import { Alert, Card, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtTime, toast, useAsync } from "../components/ui";
+import { Alert, Card, EmptyState, Field, InfoDot, Modal, PageHeader, Spinner, Toggle, fmtTime, toast, useAsync } from "../components/ui";
 import { PlatformChooser, PlatformFilter, PlatformMark, type Platform } from "../components/Platform";
 import { useFacebookExtras } from "../components/FacebookExtras";
 import { toCsv } from "../../shared/csv";
@@ -129,8 +129,7 @@ function SourcePicker({ form, set, locked }: { form: DrawForm; set: (p: Partial<
       </div>
       {form.source_type === "story" ? (
         <Alert tone="info">
-          <b>ردود الستوري</b> تصل كرسائل خاصة مرتبطة بالستوري (reply_to.story). يشمل السحب فقط الردود التي وصلت للنظام عبر التنبيهات منذ ربط الحساب ومرتبطة
-          بهذه الستوري تحديدًا — لا توفر Meta طريقة لاسترجاع ردود أقدم، ولا تُدخل المنشنات أو الرسائل العادية.
+          <b>ردود الستوري</b> توصل كرسائل خاصة. السحب يشمل بس الردود على هذي الستوري اللي وصلت بعد ربط حسابك، لأن Meta ما تعطينا الردود الأقدم. المنشن والرسائل العادية ما تدخل.
         </Alert>
       ) : (
         <div className="flex gap-2 text-sm">
@@ -324,7 +323,8 @@ export function DrawsHomePage() {
   return (
     <div className="space-y-4">
       <DrawsTabs active="draws" note="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن.">
-        <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ قرعة جديدة</button>
+        {/* The empty list has its own button: one main button on the page. */}
+        {!(shown && !shown.length && (pf !== "facebook" || fbx.open)) && <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ قرعة جديدة</button>}
       </DrawsTabs>
       <PlatformChooser
         open={choose}
@@ -352,7 +352,7 @@ export function DrawsHomePage() {
         ) : pf === "facebook" && !fbx.open ? (
           <p className="muted py-6 text-center text-sm">السحب من تعليقات صفحة فيسبوك قريبًا. سحوباتك الحالية كلها على إنستقرام.</p>
         ) : !shown.length ? (
-          <p className="muted py-6 text-center text-sm">ما عندك قرعة بعد — اضغط «+ قرعة جديدة».</p>
+          <EmptyState icon={<Icon name="gift" size={28} />} title="ما عندك قرعة بعد" text="اختر منشور من حسابك، وشيّك يسحب الفائز من تعليقاته." action={<button type="button" className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>سوِّ أول قرعة</button>} />
         ) : (
           <div className="divide-y divide-[var(--border)]">
             {shown.map((d) => (
@@ -968,7 +968,7 @@ export function DrawPage({ id }: { id: number }) {
         ) : (<>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total}</div><div className="muted flex items-center justify-center gap-1 text-xs">مشاركات مجلوبة<InfoDot text={`كل التعليقات والردود اللي جبناها من ${PLAT} مباشرة على المنشور (مع المكرر وتعليقات حسابك).`} /></div></div>
-          <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold text-emerald-600">{pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مؤهلة<InfoDot text="التعليقات اللي تنطبق عليها شروط السحب وتدخل القرعة." /></div></div>
+          <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">{pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مؤهلة<InfoDot text="التعليقات اللي تنطبق عليها شروط السحب وتدخل القرعة." /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.total - pv.eligible_count}</div><div className="muted flex items-center justify-center gap-1 text-xs">مستبعدة<InfoDot text="التعليقات اللي انشالت حسب شروطك، مثل: تعليقات حسابك، أو ما فيها الكلمة المطلوبة، أو خارج فترة السحب، أو ردود على تعليقات، أو فائز سابق. الأسباب بالتفصيل تحت." /></div></div>
           <div className="surface-2 rounded-xl p-3 text-center"><div className="text-2xl font-bold">{pv.unique_people}</div><div className="muted flex items-center justify-center gap-1 text-xs">حسابات فريدة مؤهلة<InfoDot text="عدد الأشخاص المختلفين بين المشاركات المؤهلة. اللي علّق أكثر من مرة ينحسب هنا شخص واحد." /></div></div>
         </div>
@@ -1012,7 +1012,7 @@ export function DrawPage({ id }: { id: number }) {
                 {e.source === "reply" && <span className="muted text-xs"> · رد</span>}
                 <span className="muted text-xs"> · {e.created_time ? fmtTime(e.created_time) : "—"}</span>
                 <div className="break-words">{e.text}</div>
-                {!e.eligible && e.reason && <div className="text-xs text-amber-600">مستبعد: {labels[e.reason] ?? e.reason}</div>}
+                {!e.eligible && e.reason && <div className="text-xs text-amber-700 dark:text-amber-400">مستبعد: {labels[e.reason] ?? e.reason}</div>}
               </div>
               {!locked && e.eligible && (e.author_id || e.author_username) && (
                 <button className="btn btn-ghost shrink-0 text-xs" onClick={() => excludeAccount(e)}>استبعاد</button>

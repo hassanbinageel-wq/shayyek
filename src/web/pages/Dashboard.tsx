@@ -131,7 +131,7 @@ export function DashboardPage() {
           action={
             <div className="flex items-center gap-2 text-xs font-bold">
               <span className="chip bg-violet-500/10 text-violet-600 dark:text-violet-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />تفاعلات</span>
-              <span className="chip bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />تسليم المحتوى</span>
+              <span className="chip bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-current" />تسليم المحتوى</span>
             </div>
           }
         >
@@ -182,8 +182,8 @@ export function DashboardPage() {
             {!anyLinked && <Alert tone="warn">لا يوجد حساب متصل. اربط إنستقرام أو صفحة فيسبوك — الأتمتة لن تعمل قبل الربط الرسمي عبر Meta.</Alert>}
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
-                ["نشطة", d.campaigns?.active ?? 0, "text-emerald-600 dark:text-emerald-400"],
-                ["متوقفة", d.campaigns?.paused ?? 0, "text-amber-600"],
+                ["نشطة", d.campaigns?.active ?? 0, "text-emerald-700 dark:text-emerald-400"],
+                ["متوقفة", d.campaigns?.paused ?? 0, "text-amber-700 dark:text-amber-400"],
                 ["مسودة", d.campaigns?.draft ?? 0, ""],
               ].map(([l, v, c]) => (
                 <Link key={l as string} to="/campaigns" className="rounded-xl border border-[var(--border)] p-2">
@@ -316,7 +316,7 @@ function GettingStarted({ connected, igName, total, active }: { connected: boole
       <ol className={`mt-3 grid gap-2 ${wide ? (steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-[1.7fr_1fr_1fr_1fr]" : "md:grid-cols-[1.7fr_1fr_1fr]") : steps.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
         {steps.map((s, i) => (
           <li key={s.title} className={`flex gap-3 rounded-2xl border p-3 ${i === next ? "border-violet-500/50 bg-violet-500/5" : "border-[var(--border)]"}`}>
-            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${s.done ? "bg-emerald-500/15 text-emerald-600" : i === next ? "grad text-white" : "surface-2 muted"}`} aria-hidden>
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${s.done ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : i === next ? "grad text-white" : "surface-2 muted"}`} aria-hidden>
               {s.done ? <Icon name="check" size={14} /> : i + 1}
             </span>
             <div className="min-w-0 flex-1">
@@ -404,7 +404,7 @@ function ValueCard() {
         </div>
         <p className="font-display text-base font-extrabold leading-8 sm:text-lg">
           في {month} ردّت شيّك على <span className="text-[var(--primary)]">{n(data.people)} شخص</span>
-          {data.store && data.store.orders ? <>، وجابت لك <span className="text-emerald-600 dark:text-emerald-400">{n(data.store.orders)} طلب</span></> : null}
+          {data.store && data.store.orders ? <>، وجابت لك <span className="text-emerald-700 dark:text-emerald-400">{n(data.store.orders)} طلب</span></> : null}
           <br />ووفّرت عليك تقريبًا <span className="text-[var(--primary)]">{hours}</span>
         </p>
       </div>

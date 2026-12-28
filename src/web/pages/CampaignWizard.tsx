@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DateTimeField } from "../components/DateTimeField";
 import { api, ApiError } from "../api";
 import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { AR_LABELS } from "../../shared/states";
-import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtTime } from "../components/ui";
+import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
 import { clampCooldown } from "../../shared/limits";
 import { CampaignMenuEditor } from "../components/ChatMenuEditor";
 import { PhonePreview, type ChatMsg, type CommentMsg } from "../components/PhonePreview";
 import { localInputToUtc, utcToLocalInput } from "../lib/tzInput";
 import { Icon } from "../components/Icon";
+import { clearDraft, readDraft, writeDraft, type WizardDraft } from "../lib/wizardDraft";
 import { MetaThumb } from "../components/MetaThumb";
 
 type Keyword = { keyword: string; kind: "include" | "exclude"; match_type: "exact" | "word" | "contains" };
@@ -249,6 +250,15 @@ const firstRoot = (): MenuNode => ({
 const stepIds = (gated: boolean, followStep = true) =>
   STEPS.map((_, i) => i).filter((i) => i !== 11 && (followStep || i !== 5) && (gated || (i !== 6 && i !== 7)));
 
+/** The form as text, to tell what was changed. Left out: what is asked once per save, and a menu nobody wrote in yet. */
+const fingerprint = (f: Form) => {
+  const strip = (n: MenuNode): unknown => ({ ...n, key: undefined, children: n.children.map(strip) });
+  const menu = f.menu_root ? JSON.stringify(strip(f.menu_root)) : null;
+  return JSON.stringify({ ...f, send_menu: undefined, next_media_reset: undefined, menu_root: menu === JSON.stringify(strip(firstRoot())) ? null : menu });
+};
+const draftSteps = (d: WizardDraft<Form>, followStep: boolean) =>
+  d.mode === "quick" ? quickSteps(d.form.type).length : d.mode === "menu" ? MENU_IDS.length : stepIds(d.form.require_follow, followStep).length;
+
 export function CampaignWizard({ id }: { id: number | null }) {
   const [form, setForm] = useState<Form>({ ...EMPTY, timezone: currentTz() });
   const [step, setStep] = useState(0);
@@ -276,6 +286,36 @@ export function CampaignWizard({ id }: { id: number | null }) {
   });
   const [sim, setSim] = useState<any>(null);
   const [storeItems, setStoreItems] = useState<any[]>([]);
+  // What is written stays on this device until it is saved (see lib/wizardDraft); coming back offers to continue.
+  const [offer, setOffer] = useState<WizardDraft<Form> | null>(() => (id || forPost ? null : readDraft<Form>(null)));
+  const clean = useRef(fingerprint({ ...EMPTY, timezone: currentTz() }));
+  const base = useRef<number | null>(null);
+  const wrote = useRef(false);
+  useEffect(() => {
+    if (loading || forPost) return;
+    if (fingerprint(form) !== clean.current) {
+      wrote.current = true;
+      writeDraft(id, { form, mode, step, savedId, base: base.current });
+    } else if (wrote.current) {
+      wrote.current = false;
+      clearDraft(id);
+    }
+  }, [form, mode, step, savedId, loading]);
+  const resume = async () => {
+    const d = offer;
+    if (!d) return;
+    // Saved once while it was being written, then deleted: it is saved as a new one.
+    const still = !id && d.savedId ? await api(`/api/campaigns/${d.savedId}`).then(() => true, (e) => e?.status !== 404) : true;
+    setModeState(d.mode as Mode);
+    setForm({ ...EMPTY, ...d.form });
+    setStep(Math.min(d.step, draftSteps(d, followStep) - 1));
+    if (!id) setSavedId(still ? d.savedId : null);
+    setOffer(null);
+  };
+  const discard = () => {
+    clearDraft(id);
+    setOffer(null);
+  };
   // A saved «قائمة تفاعلية» campaign opens in its own mode.
   useEffect(() => {
     if (form.send_menu && mode !== "menu") setModeState("menu");
@@ -291,7 +331,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       api(`/api/campaigns/${id}`)
         .then((c) => {
           if (c.scheduled_post) setForPost({ id: c.scheduled_post.id, publish_at: c.scheduled_post.publish_at });
-          setForm({
+          const loaded = {
             ...EMPTY,
             ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== null)),
             match_all: !!c.match_all,
@@ -312,7 +352,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
             auto_new_since: c.auto_new_since ?? null,
             schedule_start: c.schedule_start,
             schedule_end: c.schedule_end,
-          } as Form);
+          } as Form;
+          clean.current = fingerprint(loaded);
+          base.current = c.updated_at ?? null;
+          setForm(loaded);
+          if (!c.scheduled_post) setOffer(readDraft<Form>(id, base.current));
         })
         .catch((e) => toast(e.message, "bad"))
         .finally(() => setLoading(false));
@@ -359,6 +403,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
         ? await api<{ id: number; warnings: string[] }>(`/api/campaigns/${savedId}`, { method: "PUT", body: payload() })
         : await api<{ id: number; warnings: string[] }>("/api/campaigns", { body: payload() });
       setSavedId(r.id);
+      clean.current = fingerprint(form);
+      wrote.current = false;
+      clearDraft(id);
+      if (id) api<any>(`/api/campaigns/${id}`).then((c) => { base.current = c.updated_at ?? null; }, () => undefined);
       if (reset) set("next_media_reset", undefined); // asked once: saving again must not drop a new item
       r.warnings?.forEach((w) => toast(w, "info"));
       toast("تم الحفظ");
@@ -444,11 +492,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <label key={t} className={`card flex cursor-pointer items-start gap-3 p-4 ${form.type === t ? "ring-2 ring-brand-600" : ""}`}>
                 <input type="radio" name="type" className="mt-1.5" checked={form.type === t} onChange={() => setForm((f) => (f.type === t ? f : { ...f, type: t, media_ids: [], auto_new_media: false, auto_new_since: null, ...(t === "story_mention" ? { scope: "all" as const, next_media_only: false } : {}) }))} />
                 <span>
-                  <b>{AR_LABELS[t]}</b>
+                  <b>{t === "comment" ? "تعليق على منشور أو ريلز" : t === "story_reply" ? "رد على ستوري" : "منشن في ستوري"}</b>
                   <span className="muted block text-sm">
-                    {t === "comment" && "عندما يعلّق شخص على منشور أو ريلز. أول رسالة تُرسل كرد خاص (Private Reply) واحد على التعليق."}
-                    {t === "story_reply" && "عندما يرد شخص على ستوري برسالة خاصة (حدث رسمي يحمل reply_to.story). الرسالة العادية لا تُعامل كرد ستوري."}
-                    {t === "story_mention" && "عندما يشير شخص لحسابك في ستوري ويصل إشعار المراسلة الرسمي. المنشن في منشور أو تعليق عام أو Tag لا يبدأ رسالة خاصة."}
+                    {t === "comment" && "شخص يعلّق عندك، ويوصله ردك في الخاص."}
+                    {t === "story_reply" && "شخص يرد على الستوري حقك، ويوصله ردك في الخاص."}
+                    {t === "story_mention" && "شخص يحط حسابك في الستوري حقه، وتوصله رسالتك. المنشن في منشور أو تعليق ما يشغّلها."}
                   </span>
                 </span>
               </label>
@@ -974,7 +1022,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="الخطوات">
         {labels.map((label, i) => (
           <button key={i} role="tab" aria-selected={i === step} onClick={() => setStep(i)} className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${i === step ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] muted"}`}>
-            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${i === step ? "grad text-white" : i < step ? "bg-emerald-500/15 text-emerald-600" : "surface-2"}`}>{i < step ? "✓" : i + 1}</span>
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${i === step ? "grad text-white" : i < step ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "surface-2"}`}>{i < step ? "✓" : i + 1}</span>
             {label}
           </button>
         ))}
@@ -986,7 +1034,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
             {labels.map((label, i) => (
               <li key={i}>
                 <button onClick={() => setStep(i)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-right text-sm font-bold transition ${i === step ? "bg-violet-500/10 text-violet-700 dark:text-violet-200" : i < step ? "" : "muted hover:bg-[var(--surface-2)]"}`}>
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${i === step ? "grad text-white shadow-md shadow-violet-500/30" : i < step ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "surface-2 muted"}`}>
+                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${i === step ? "grad text-white shadow-md shadow-violet-500/30" : i < step ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "surface-2 muted"}`}>
                     {i < step ? <Icon name="check" size={14} /> : i + 1}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -1002,7 +1050,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <ul className="list-inside list-disc">{errors.map((e, i) => <li key={i}>{e.message}{e.path ? ` (${e.path})` : ""}</li>)}</ul>
             </Alert>
           )}
-          <Card title={labels[step]} action={<span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">الخطوة {step + 1} من {labels.length}</span>}>
+          <Card title={ids[step] === 1 ? "متى يرد شيّك؟" : labels[step]} action={<span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">الخطوة {step + 1} من {labels.length}</span>}>
             {stepBody()}
           </Card>
           {showPreview && <button type="button" className="btn btn-ghost touch-only w-full xl:hidden" onClick={() => setPreviewOpen(true)}><Icon name="eye" size={18} />معاينة الرسالة</button>}
@@ -1014,6 +1062,20 @@ export function CampaignWizard({ id }: { id: number | null }) {
 
         {showPreview && <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">{preview}</aside>}
       </div>
+      <Modal open={!!offer} onClose={() => setOffer(null)} title={id ? "عندك تعديل ما حفظته" : "عندك أتمتة ما كمّلتها"}>
+        {offer && (
+          <div className="space-y-4">
+            <p className="muted text-sm">حفظناها لك على هذا الجهاز {fmtAgo(offer.at)}.</p>
+            <dl className="space-y-1.5 rounded-2xl border border-[var(--border)] p-4 text-sm">
+              {offer.form.type === "comment" && !offer.form.match_all && <div><dt className="inline font-bold">كلمة التشغيل: </dt><dd className="inline">{offer.form.keywords.filter((k) => k.kind === "include").map((k) => k.keyword).join("، ") || "ما انكتبت بعد"}</dd></div>}
+              {offer.form.type !== "comment" && <div><dt className="inline font-bold">النوع: </dt><dd className="inline">{AR_LABELS[offer.form.type]}</dd></div>}
+              <div><dt className="inline font-bold">وقفت عند: </dt><dd className="inline">الخطوة {Math.min(offer.step + 1, draftSteps(offer, followStep))} من {draftSteps(offer, followStep)}</dd></div>
+            </dl>
+            <button type="button" className="btn btn-primary w-full" onClick={() => void resume()}>{id ? "كمّل التعديل" : `كمّل من الخطوة ${Math.min(offer.step + 1, draftSteps(offer, followStep))}`}</button>
+            <button type="button" className="btn btn-ghost w-full" onClick={discard}>{id ? "تجاهل التعديل" : "ابدأ أتمتة جديدة"}</button>
+          </div>
+        )}
+      </Modal>
       <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title="معاينة الرسالة">{previewOpen && preview}</Modal>
     </div>
   );

@@ -28,7 +28,7 @@ const n = (v: number | null) => (v === null ? "غير محدود" : v.toLocaleSt
 export function Features({ limits, order, hideMissing = false, hidden = [] }: { limits: PlanLimits; order?: string[]; hideMissing?: boolean; hidden?: string[] }) {
   const row = (key: string, on: boolean, text: string, hint?: string) => (
     <li key={key} className="flex items-start gap-2">
-      <span className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full ${on ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-[var(--border)] text-[var(--text-2)]"}`}>
+      <span className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full ${on ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-[var(--border)] text-[var(--text-2)]"}`}>
         <Icon name={on ? "check" : "x"} size={11} />
       </span>
       <Tip text={hint}><span className={on ? "" : "muted line-through decoration-1"}>{text}</span></Tip>

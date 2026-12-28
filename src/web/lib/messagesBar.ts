@@ -50,6 +50,6 @@ export function subscriptionLeft(expiresAt: number | null, now = Date.now()): { 
   const daysLeft = active ? Math.ceil((expiresAt! - now) / DAY) : 0;
   const pct = active ? Math.max(0, Math.min(100, Math.round(100 - ((expiresAt! - now) / (30 * DAY)) * 100))) : 100;
   const label = !expiresAt ? "لا يوجد اشتراك" : active ? `باقي ${daysLeft} ${daysLeft === 1 ? "يوم" : daysLeft <= 10 ? "أيام" : "يوم"}` : "منتهي";
-  const tone = !active || daysLeft <= 3 ? "text-red-600" : daysLeft <= 7 ? "text-amber-600" : "text-emerald-600";
+  const tone = !active || daysLeft <= 3 ? "text-red-600" : daysLeft <= 7 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400";
   return { active, daysLeft, pct, label, tone, style: usageBarStyle(pct) };
 }

@@ -55,7 +55,15 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
     setMenu(false);
     setLoginOpen(true);
   };
-  const links: Array<[string, string]> = [["top", "الرئيسية"], ["features", "المميزات"], ["how", "كيف يعمل"], ["prices", "الأسعار"], ["contact", "تواصل معنا"]];
+  const faq: Array<{ q: string; a: ReactNode }> = [
+    { q: "تطلبون كلمة مرور إنستقرام؟", a: "لا أبدًا. الربط من صفحة Meta الرسمية، وتقدر تفصل الحساب متى ما تبغى." },
+    { q: "أحتاج بطاقة عشان أبدأ؟", a: `لا. الباقة المجانية تبدأ بدون دفع وبدون بطاقة${freePlan?.limits.monthly_messages ? `، وفيها ${freePlan.limits.monthly_messages.toLocaleString("en-US")} رسالة شهريًا` : ""}.` },
+    { q: "حسابي عادي، يشتغل؟", a: "لازم يكون الحساب احترافي (أعمال أو صانع محتوى). التحويل مجاني من إعدادات إنستقرام." },
+    { q: "وش الفرق بين الباقات؟", a: <>عدد الأتمتة والرسائل، والمزايا مثل المتجر والجدولة. <a href="#prices" onClick={(e) => { e.preventDefault(); go("prices"); }}>قارن الباقات</a>، أو اضغط «ساعدني أختار» ونرشّح لك المناسبة.</> },
+    { q: "ينخصم مني كل شهر تلقائيًا؟", a: "لا. ما فيه تجديد تلقائي ولا خصم متكرر من بطاقتك. إذا انتهى اشتراكك، أنت اللي تجدده." },
+    { q: "أقدر أسترجع فلوسي؟", a: <>إيه، خلال 3 أيام من الدفع إذا ما أرسل شيّك أي رد تلقائي من حسابك بعد الدفع. التفاصيل في <a href={`${API_BASE || ""}/refund`} target="_blank" rel="noopener">سياسة الاسترجاع</a>.</> },
+  ];
+  const links: Array<[string, string]> = [["top", "الرئيسية"], ["features", "المميزات"], ["how", "كيف يعمل"], ["prices", "الأسعار"], ["contact", "الأسئلة"]];
 
   return (
     <div className="lp" dir="rtl">
@@ -160,14 +168,19 @@ export function Landing({ loginForm, loginOpen, setLoginOpen }: { loginForm: Rea
       <section id="contact" className="lp-sec">
         <div className="wrap">
           <div className="lp-head">
-            <span className="k">تواصل معنا</span>
+            <span className="k">الأسئلة</span>
             <h2>عندك سؤال؟ <span className="lp-grad-text">حنا هنا</span></h2>
             <p>ردّنا سريع، وبالعربي.</p>
           </div>
-          <div className="lp-contact">
-            <a href="mailto:support@shayyek.sa"><i>✉️</i><b>الإيميل</b><span dir="ltr">support@shayyek.sa</span></a>
-            <div><i>🎧</i><b>مركز الدعم</b><span>من داخل حسابك بعد تسجيل الدخول</span></div>
+          <div className="lp-faq">
+            {faq.map((f, i) => (
+              <details key={f.q} name="lp-faq" open={i === 0}>
+                <summary>{f.q}</summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
           </div>
+          <p className="lp-ask">ما لقيت جوابك؟ راسلنا: <a href="mailto:support@shayyek.sa" dir="ltr">support@shayyek.sa</a></p>
           <div className="lp-cta" style={{ marginTop: 50 }}>
             <h2>جاهز تخلي حسابك يرد بنفسه؟</h2>
             <p>ابدأ مجانًا الحين، وبدون بطاقة.</p>

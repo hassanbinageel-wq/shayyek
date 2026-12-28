@@ -267,11 +267,11 @@ function CustomersTab() {
               {open.has(t.id) && (<>
               <div className="mt-3 space-y-0.5 text-xs">
                 <span className="muted block">اسم المستخدم: <b className="text-[var(--text)]">{t.name}</b> · الدخول: <b className="text-[var(--text)]" dir="ltr">{t.username ?? "—"}</b></span>
-                {!t.is_owner && <span className="muted block">الجوال: {t.phone ? <><b className="text-[var(--text)]" dir="ltr">{phoneCountry(t.phone)?.flag ?? ""} {t.phone}</b> <a className="text-emerald-700 underline dark:text-emerald-300" href={`https://wa.me/${t.phone.slice(1)}`} target="_blank" rel="noopener noreferrer">واتساب</a></> : <span className="text-amber-600">لم يضفه بعد</span>}</span>}
-                {!t.is_owner && <span className="muted block">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-600">✓ مؤكَّد</span> : <span className="text-amber-600">(غير مؤكَّد)</span>}</> : "—"}</span>}
+                {!t.is_owner && <span className="muted block">الجوال: {t.phone ? <><b className="text-[var(--text)]" dir="ltr">{phoneCountry(t.phone)?.flag ?? ""} {t.phone}</b> <a className="text-emerald-700 underline dark:text-emerald-300" href={`https://wa.me/${t.phone.slice(1)}`} target="_blank" rel="noopener noreferrer">واتساب</a></> : <span className="text-amber-700 dark:text-amber-400">لم يضفه بعد</span>}</span>}
+                {!t.is_owner && <span className="muted block">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-700 dark:text-emerald-400">✓ مؤكَّد</span> : <span className="text-amber-700 dark:text-amber-400">(غير مؤكَّد)</span>}</> : "—"}</span>}
                 {!t.is_owner && !!t.totp_enabled_at && (
                   <span className="muted flex flex-wrap items-center gap-2">
-                    🔐 التحقق بخطوتين: <b className="text-emerald-600">مفعّل</b>
+                    🔐 التحقق بخطوتين: <b className="text-emerald-700 dark:text-emerald-400">مفعّل</b>
                     <button
                       type="button"
                       className="font-semibold text-red-600 underline"
@@ -437,7 +437,7 @@ function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: 
   const used = t.messages_month ?? 0;
   const left = limit === null ? null : Math.max(0, limit - used);
   const leftPct = limit ? Math.max(0, Math.min(100, (left! / limit) * 100)) : 0;
-  const leftTone = limit === null ? "text-emerald-600" : leftPct < 10 ? "text-red-600 dark:text-red-400" : leftPct < 25 ? "text-amber-600" : "";
+  const leftTone = limit === null ? "text-emerald-700 dark:text-emerald-400" : leftPct < 10 ? "text-red-600 dark:text-red-400" : leftPct < 25 ? "text-amber-700 dark:text-amber-400" : "";
   const soon = sub.active && sub.daysLeft <= 7;
   const chip = t.status !== "active" ? ["موقوف", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : !sub.active && t.plan_expires_at ? ["منتهي", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : soon ? ["ينتهي قريبًا", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"] : ["نشط", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"];
   return (
@@ -1091,7 +1091,7 @@ const CARD_STATUS: Record<string, [string, string]> = {
   canceled: ["ألغاه العميل", "muted"],
   error: ["خطأ في البوابة", "text-red-600"],
   mismatch: ["مبلغ غير مطابق ⚠️", "text-red-600"],
-  refunded: ["مسترجع", "text-amber-600"],
+  refunded: ["مسترجع", "text-amber-700 dark:text-amber-400"],
 };
 
 const sarOf = (h: number | null | undefined) => (h == null ? "—" : `${(h / 100).toLocaleString("en-US")} ر.س`);

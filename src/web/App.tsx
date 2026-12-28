@@ -21,6 +21,9 @@ import { LoginPage } from "./pages/Login";
 import { canOpenPage } from "../shared/staff";
 import { hasPerm, setMe } from "./lib/me";
 import { askConfirm } from "./components/Confirm";
+import { clearAllDrafts } from "./lib/wizardDraft";
+import { LockedPage } from "./components/LockedPage";
+import { LOCKED_PAGES } from "./lib/locked";
 import { DashboardPage } from "./pages/Dashboard";
 import { CampaignsPage } from "./pages/Campaigns";
 
@@ -259,7 +262,7 @@ export function App() {
       setIsOwner(!!me.is_owner);
       setRole(me.role ?? "owner");
       setPerms(me.perms ?? []);
-      setMe({ role: me.role ?? "owner", perms: me.perms ?? [], platforms: me.platforms ?? null, display_name: me.display_name ?? null, is_owner: !!me.is_owner });
+      setMe({ username: me.username, role: me.role ?? "owner", perms: me.perms ?? [], platforms: me.platforms ?? null, display_name: me.display_name ?? null, is_owner: !!me.is_owner });
       if (me.role === "staff") {
         setSub(null);
         setLimits(null);
@@ -383,6 +386,7 @@ export function App() {
     await api("/api/auth/logout", { method: "POST", body: {} }).catch(() => undefined);
     await deviceToken.clear();
     clearStart();
+    clearAllDrafts();
     setCsrf(null);
     setAuth("out");
   };
@@ -459,7 +463,7 @@ export function App() {
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
   const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws" ? "القرعة" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/templates/whatsapp" ? "قوالب واتساب" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
-  // Sections a customer's plan does not include: the menu item shows a lock and opens the upgrade box.
+  // Sections a customer's plan does not include: the menu item shows a lock.
   const lockedFeature = (to: string): string | null => {
     if (isOwner || !limits) return null;
     // «السحوبات» holds the wheel and the draws: locked only when the plan has neither.
@@ -467,21 +471,20 @@ export function App() {
     if (to === "/simulator" && !limits.simulator) return FEATURE_LABELS.simulator;
     if (to === "/store" && !limits.store) return FEATURE_LABELS.store;
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
+    if (to === "/schedule" && !limits.scheduling) return FEATURE_LABELS.scheduling;
     return null;
   };
+  // Opening such a section shows what it gives and which plan has it, in the section's own place.
+  const lockedPage = !noAccess && LOCKED_PAGES[route] && lockedFeature(route) ? route : null;
+  if (lockedPage) page = <LockedPage key={lockedPage} to={lockedPage} />;
   const NavLink = ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => {
-    const locked = lockedFeature(to);
-    if (locked)
-      return (
-        <button type="button" className={`${className ?? ""} w-full text-right`} onClick={() => { setMenuOpen(false); setBlocked(PLAY_BUILD ? `باقتك لا تشمل: ${locked}` : `باقتك لا تشمل: ${locked} — رقِّ باقتك من صفحة «اشتراكي»`); }}>
-          {children}
-          <Icon name="lock" size={14} className="mr-auto opacity-60" />
-        </button>
-      );
     return to === "/download" && downloadUrl ? (
       <a href={downloadUrl} download rel="noopener" className={className}>{children}</a>
     ) : (
-      <Link to={to} className={className} aria-current={isActive(to) ? "page" : undefined}>{children}</Link>
+      <Link to={to} className={className} aria-current={isActive(to) ? "page" : undefined}>
+        {children}
+        {lockedFeature(to) && <><span className="sr-only"> (مو ضمن باقتك)</span><Icon name="lock" size={14} className="mr-auto opacity-60" /></>}
+      </Link>
     );
   };
   const acc = shell.account;
@@ -503,14 +506,14 @@ export function App() {
               {acc?.ig && acc?.username ? `@${acc.username}` : acc?.fb?.name ?? acc?.wa?.name ?? (acc?.username ? `@${acc.username}` : "لا يوجد حساب")}
             </b>
             {acc?.ig || acc?.fb || acc?.wa ? (
-              <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+              <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
                 {acc?.ig && <InstagramLogo size={13} />}
                 {acc?.fb && <FacebookLogo size={13} />}
                 {acc?.wa && <WhatsAppLogo size={13} />}
                 تم الربط
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-[11px] text-amber-600">
+              <span className="flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                 غير مربوط
               </span>
@@ -694,10 +697,10 @@ export function App() {
           </div>
         </Modal>
       )}
-      {blocked && !isOwner && (
+      {blocked && !isOwner && !lockedPage && (
         <Modal open onClose={() => setBlocked(null)} title="ميزة غير متاحة في باقتك">
           <div className="space-y-4 text-center">
-            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400"><Icon name="lock" size={26} /></span>
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-400"><Icon name="lock" size={26} /></span>
             <p className="font-display text-base font-bold leading-relaxed">{blocked}</p>
             <div className="flex gap-2">
               {!PLAY_BUILD && <button

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AR_LABELS } from "../../shared/states";
+import { agoText } from "../lib/ago";
 
 export function Card({ children, className = "", title, action, id }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; id?: string }) {
   return (
@@ -31,7 +32,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 const STAT_ACCENT: Record<string, string> = {
   violet: "bg-violet-500/10 text-violet-600 dark:text-violet-300",
   pink: "bg-pink-500/10 text-pink-600 dark:text-pink-300",
-  green: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
+  green: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   orange: "bg-orange-500/10 text-orange-600 dark:text-orange-300",
   sky: "bg-sky-500/10 text-sky-600 dark:text-sky-300",
 };
@@ -129,7 +130,7 @@ export function InfoDot({ text, className = "" }: { text: string; className?: st
 }
 
 export function Stat({ label, value, hint, tone = "default", icon, accent = "violet", info, onClick, actionLabel }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "default" | "good" | "warn" | "bad"; icon?: ReactNode; accent?: keyof typeof STAT_ACCENT; info?: string; onClick?: () => void; actionLabel?: string }) {
-  const color = { default: "", good: "text-emerald-600 dark:text-emerald-400", warn: "text-amber-600 dark:text-amber-400", bad: "text-red-600 dark:text-red-400" }[tone];
+  const color = { default: "", good: "text-emerald-700 dark:text-emerald-400", warn: "text-amber-700 dark:text-amber-400", bad: "text-red-600 dark:text-red-400" }[tone];
   return (
     <div className={`card relative h-full p-4 ${onClick ? "transition hover:ring-1 hover:ring-[var(--color-brand-500)]" : ""}`}>
       {/* A clickable tile is one full-size button under the content; the "?" sits above it and never triggers it. */}
@@ -242,6 +243,18 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
+/** An empty list: what is missing, why, and the one step to take. */
+export function EmptyState({ icon, title, text, action }: { icon: ReactNode; title: string; text: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-4 py-8 text-center">
+      <span className="grid size-16 place-items-center rounded-2xl bg-violet-500/10 text-violet-700 dark:text-violet-300" aria-hidden>{icon}</span>
+      <b className="font-display mt-4 text-lg font-extrabold">{title}</b>
+      <p className="muted mt-1 max-w-sm text-sm leading-relaxed">{text}</p>
+      {action && <div className="mt-5 flex w-full max-w-xs flex-col">{action}</div>}
+    </div>
+  );
+}
+
 export function Alert({ tone = "info", children }: { tone?: "info" | "warn" | "bad" | "good"; children: ReactNode }) {
   return <div className={`rounded-2xl border border-current/10 px-4 py-3 text-sm ${TONES[tone]}`}>{children}</div>;
 }
@@ -322,6 +335,7 @@ export function fmtTime(ms: number | null | undefined, tz = currentTz()): string
     return new Date(ms).toISOString();
   }
 }
+export const fmtAgo = (ms: number | null | undefined): string => agoText(ms, Date.now(), currentTz());
 /** Date only: "13 أكتوبر 2026". */
 export function fmtDate(ms: number | null | undefined, tz = currentTz()): string {
   if (!ms) return "—";
