@@ -109,7 +109,7 @@ function WheelEditor({ campaigns, cid: initial, spun = 0, onClose, onSaved }: { 
     }
   };
   return (
-    <Modal open onClose={onClose} title="🎡 عجلة الحظ" center>
+    <Modal open onClose={onClose} title="عجلة الحظ" center>
       <div className="max-h-[72vh] space-y-3 overflow-y-auto pe-1">
         <Field
           label="الأتمتة"

@@ -133,7 +133,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ to: string; label: strin
     { to: "/schedule", label: "الجدولة", icon: "calendar" },
     { to: "/draws", label: "السحوبات", icon: "gift" },
     { to: "/inbox", label: "الرسائل", icon: "inbox" },
-    { to: "/quick-replies", label: "الردود السريعة", icon: "grid" },
+    { to: "/quick-replies", label: "الردود السريعة", icon: "quickreply" },
     { to: "/store", label: "المتجر", icon: "bag" },
     { to: "/analytics", label: "التحليلات", icon: "chart" },
   ] },

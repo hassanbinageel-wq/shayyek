@@ -4,6 +4,7 @@ import { api } from "../api";
 import { Link } from "../App";
 import { Alert, Card, Field, PageHeader, Spinner, Toggle, toast, useAsync } from "../components/ui";
 import { CARD_FONTS, CARD_ICONS, CARD_LAYOUTS, CARD_SIZES, CARD_THEMES, CARD_VARIABLES, DEFAULT_CARD, type CardDesign } from "../../shared/card";
+import { WheelIcon } from "../components/WheelIcon";
 import { RemixIcon, remixExists, remixName } from "../components/RemixIcon";
 import { compressBackground, compressLogo, loadCardFont, renderCard } from "../lib/card";
 
@@ -18,7 +19,7 @@ export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws
   // «عجلة وحدة» · «عجلتين» · «5 عجلات» · «15 عجلة»
   const count = (n: number | null | undefined, word: string, two: string, many: string) =>
     n == null ? null : n === 0 ? "ما فيه بعد" : n === 1 ? `${word} وحدة` : n === 2 ? two : `${n >= 300 ? "+300" : n} ${n <= 10 ? many : word}`;
-  const card = (to: string, on: boolean, icon: string, title: string, desc: string, n: string | null) => (
+  const card = (to: string, on: boolean, icon: ReactNode, title: string, desc: string, n: string | null) => (
     <Link
       to={to}
       aria-current={on ? "page" : undefined}
@@ -38,7 +39,7 @@ export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:gap-3">
-        {card("/draws/wheel", active === "wheel", "🎡", "عجلة الحظ", "اللي يعلّق يلف ويربح كود خصم", count(wheels, "عجلة", "عجلتين", "عجلات"))}
+        {card("/draws/wheel", active === "wheel", <WheelIcon size={32} />, "عجلة الحظ", "اللي يعلّق يلف ويربح كود خصم", count(wheels, "عجلة", "عجلتين", "عجلات"))}
         {card("/draws", active !== "wheel", "🎲", "القرعة", "اختيار فائز عادل من التعليقات", count(draws, "قرعة", "قرعتين", "قرعات"))}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
