@@ -54,7 +54,8 @@ function StateChip({ state, mode }: { state: string; mode: "customer" | "owner" 
   return <span className={`chip shrink-0 !py-0 text-[10.5px] ${STATE_TONE[state] ?? "surface-2 muted"}`}>{stateLabel(state, mode)}</span>;
 }
 
-export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
+/** `compose`: the owner pressed «إيميل جديد» in the page header; `onComposed` clears the request once the form is open. */
+export function SupportInbox({ mode, compose = false, onComposed }: { mode: "customer" | "owner"; compose?: boolean; onComposed?: () => void }) {
   const base = mode === "owner" ? "/api/owner/support" : "/api/support";
   const query = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
   const [list, setList] = useState<any[] | null>(null);
@@ -65,6 +66,13 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
   const [fCat, setFCat] = useState<string>("");
   const [fPri, setFPri] = useState<string>("");
   const [fChan, setFChan] = useState<"" | "app" | "email">("");
+  useEffect(() => {
+    if (!compose) return;
+    setCreating(true);
+    setOpen(null);
+    onComposed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compose]);
   const load = () => api<any[]>(base).then(setList).catch((e) => toast(e.message, "bad"));
   useEffect(() => {
     load();
@@ -98,7 +106,6 @@ export function SupportInbox({ mode }: { mode: "customer" | "owner" }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
       <div className={`card min-w-0 p-2 sm:p-3 ${open !== null || creating ? "hidden lg:block" : ""}`}>
         {mode === "customer" && <button className="btn btn-primary mb-2 w-full" onClick={() => { setCreating(true); setOpen(null); }}><Icon name="plus" size={16} />فتح طلب دعم</button>}
-        {mode === "owner" && <button className="btn btn-primary mb-2 w-full" onClick={() => { setCreating(true); setOpen(null); }}><Icon name="mail" size={16} />إيميل جديد</button>}
         <div className="mb-2 space-y-2">
           {mode === "owner" && (
             <div className="flex gap-1 rounded-xl bg-[var(--surface-2)] p-1 text-xs font-bold" role="tablist" aria-label="مصدر الطلب">
@@ -550,20 +557,27 @@ function Thread({ id, base, mode, onBack, onChange }: { id: number; base: string
 
 /** The owner's support page (its own item in the menu, under «العملاء»). */
 export function OwnerSupportPage() {
+  const [compose, setCompose] = useState(false);
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الدعم</h1>
-        <p className="muted mt-1 text-sm">طلبات العملاء من الموقع والإيميل، والأسئلة الشائعة، والردود الجاهزة.</p>
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">الدعم</h1>
+          <p className="muted mt-1 text-sm">طلبات العملاء من الموقع والإيميل، والأسئلة الشائعة، والردود الجاهزة.</p>
+        </div>
+        <button type="button" className="btn btn-primary shrink-0" onClick={() => setCompose(true)}><Icon name="mail" size={16} />إيميل جديد</button>
       </header>
-      <OwnerSupportTab />
+      <OwnerSupportTab compose={compose} onComposed={() => setCompose(false)} />
     </div>
   );
 }
 
 /** Owner panel tab: tickets, FAQ, canned replies, response time and the incident banner. */
-export function OwnerSupportTab() {
+export function OwnerSupportTab({ compose = false, onComposed }: { compose?: boolean; onComposed?: () => void }) {
   const [view, setView] = useState<"tickets" | "faq" | "canned" | "settings">("tickets");
+  useEffect(() => {
+    if (compose) setView("tickets");
+  }, [compose]);
   const tabs: Array<[typeof view, string]> = [["tickets", "الطلبات"], ["faq", "الأسئلة الشائعة"], ["canned", "الردود الجاهزة"], ["settings", "وقت الرد وإعلان العطل"]];
   return (
     <div className="space-y-4">
@@ -572,7 +586,7 @@ export function OwnerSupportTab() {
           <button key={k} type="button" onClick={() => setView(k)} className={`rounded-xl border px-3 py-1.5 text-sm font-bold ${view === k ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300" : "border-[var(--border)] muted"}`}>{l}</button>
         ))}
       </div>
-      {view === "tickets" && <SupportInbox mode="owner" />}
+      {view === "tickets" && <SupportInbox mode="owner" compose={compose} onComposed={onComposed} />}
       {view === "faq" && <FaqManager />}
       {view === "canned" && <CannedManager />}
       {view === "settings" && <SupportSettings />}
