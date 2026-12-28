@@ -4941,6 +4941,20 @@ export function createApp() {
     if (d.follow_invite && d.follow_invite_text && claimsFollowRequired(d.follow_invite_text)) {
       warnings.push("نص الدعوة يوحي أن المتابعة شرط للحصول على المحتوى — سياسة Meta تمنع ذلك. اجعلها دعوة اختيارية (المحتوى يُرسل للجميع).");
     }
+    // «المنشور القادم فقط»: the one item it attached to belongs to the server (a form opened before it attached must
+    // not drop it); it waits again only when asked, or when the event type changes.
+    const nextOnly = d.next_media_only && d.type !== "story_mention" && !d.for_scheduled_post;
+    let nextSince = now;
+    if (nextOnly) {
+      d.scope = "selected";
+      d.auto_new_media = false;
+      d.media_ids = [];
+      const prev = id !== null ? await first<{ since: number | null }>(c.env.DB, "SELECT auto_new_since AS since FROM campaigns WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL AND next_media_only = 1 AND type = ?", id, T(c), d.type) : null;
+      if (prev && !d.next_media_reset) {
+        nextSince = prev.since ?? now;
+        d.media_ids = (await all<{ media_id: string }>(c.env.DB, "SELECT media_id FROM campaign_media WHERE campaign_id = ?", id)).map((m) => m.media_id);
+      }
+    }
     const cols = {
       name: d.name, type: d.type, priority: d.priority, scope: d.scope, match_all: d.match_all ? 1 : 0, unify_alef: d.unify_alef ? 1 : 0,
       // The follow requirement only on accounts the owner allowed (Meta Spam policy); others get the optional invitation.
@@ -4961,7 +4975,8 @@ export function createApp() {
       send_menu: d.send_menu ? 1 : 0,
       menu_root: d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
       // "New posts from now on": the starting point is kept once set (or taken from the request), else it is now.
-      auto_new_since: d.auto_new_media && d.type === "comment"
+      next_media_only: nextOnly ? 1 : 0,
+      auto_new_since: nextOnly ? nextSince : d.auto_new_media && d.type === "comment"
         ? d.auto_new_since ?? (id !== null ? (await first<{ v: number | null }>(c.env.DB, "SELECT auto_new_since AS v FROM campaigns WHERE id = ? AND tenant_id = ?", id, T(c)))?.v : null) ?? now
         : null,
     };
@@ -5040,7 +5055,11 @@ export function createApp() {
       rest.scope = "selected";
       rest.auto_new_media = 0;
       rest.auto_new_since = null;
+      rest.next_media_only = 0;
     }
+    // A copy of «المنشور القادم فقط» waits for its own next post.
+    const waits = !!rest.next_media_only;
+    if (waits) rest.auto_new_since = now;
     const keys = Object.keys(rest);
     const status = p.data.activate ? "active" : "draft";
     const r = await first<{ id: number }>(
@@ -5057,7 +5076,9 @@ export function createApp() {
       c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) SELECT ?, keyword, kind, match_type FROM campaign_keywords WHERE campaign_id = ?").bind(r!.id, id),
       ...(p.data.media_ids
         ? [...new Set(p.data.media_ids)].map((m) => c.env.DB.prepare("INSERT OR IGNORE INTO campaign_media (campaign_id, media_id) VALUES (?, ?)").bind(r!.id, m))
-        : [c.env.DB.prepare("INSERT INTO campaign_media (campaign_id, media_id) SELECT ?, media_id FROM campaign_media WHERE campaign_id = ?").bind(r!.id, id)]),
+        : waits
+          ? []
+          : [c.env.DB.prepare("INSERT INTO campaign_media (campaign_id, media_id) SELECT ?, media_id FROM campaign_media WHERE campaign_id = ?").bind(r!.id, id)]),
     ]);
     await audit(c.env.DB, T(c), c.get("session").username, "campaign.duplicated", String(r!.id), { from: id, activate: p.data.activate });
     await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.duplicate", `campaign:${r!.id}`, `نسخ الأتمتة «${name}»`, { id: r!.id });
@@ -5086,6 +5107,9 @@ export function createApp() {
       id,
       T(c),
     );
+    // «المنشور القادم فقط» counts from the moment it is turned on, as long as it has not attached yet.
+    if (p.data.status === "active" && row.status !== "active")
+      await run(c.env.DB, "UPDATE campaigns SET auto_new_since = ? WHERE id = ? AND tenant_id = ? AND next_media_only = 1 AND NOT EXISTS (SELECT 1 FROM campaign_media WHERE campaign_id = ?)", now, id, T(c), id);
     let cancelled = 0;
     if (p.data.status !== "active") cancelled = await stopCampaignWork(c.env.DB, id!, now, "campaign_" + p.data.status);
     await audit(c.env.DB, T(c), c.get("session").username, `campaign.${p.data.status}`, String(id), { cancelled });
@@ -6415,6 +6439,9 @@ export function createApp() {
       const parsed = campaignInputSchema.safeParse({
         ...raw, keywords: kw, media_ids: md, match_all: bool(raw.match_all), unify_alef: bool(raw.unify_alef), include_replies: bool(raw.include_replies),
         require_follow: bool(raw.require_follow), follow_invite: bool(raw.follow_invite), public_reply_enabled: bool(raw.public_reply_enabled), process_old_events: bool(raw.process_old_events),
+        // Saved in the database as 0/1 (or JSON text): without this the whole campaign fails the check and is skipped.
+        track_clicks: raw.track_clicks === undefined || bool(raw.track_clicks), utm: raw.utm === undefined || bool(raw.utm), auto_new_media: bool(raw.auto_new_media),
+        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
       });
       if (!parsed.success) continue;
       const d = parsed.data;
@@ -6428,6 +6455,14 @@ export function createApp() {
         d.follow_reminder_text ?? null, d.verify_error_text ?? null, d.final_text, d.final_url || null, +d.public_reply_enabled, d.public_reply_text ?? null, d.public_reply_on_dm_fail,
         d.public_reply_fallback_text ?? null, d.schedule_start ?? null, d.schedule_end ?? null, d.timezone, d.per_user_cooldown_hours, d.max_deliveries_per_user,
         d.max_verify_attempts, d.verify_cooldown_seconds, +d.process_old_events, now, now,
+      );
+      await run(
+        c.env.DB,
+        `UPDATE campaigns SET track_clicks = ?, utm = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_reels_only = ?, next_media_only = ?, auto_new_since = ?, store_coupon = ?, stock_action = ?, out_of_stock_text = ?,
+           send_menu = ?, menu_root = ? WHERE id = ? AND tenant_id = ?`,
+        +d.track_clicks, d.utm === false ? 0 : 1, d.follow_reminder_minutes, +(d.auto_new_media && d.type === "comment"), +d.auto_new_reels_only, +d.next_media_only,
+        d.next_media_only || d.auto_new_media ? d.auto_new_since ?? now : null, d.store_coupon || null, d.stock_action ?? "notify", d.out_of_stock_text || null,
+        +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null, r!.id, T(c),
       );
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),

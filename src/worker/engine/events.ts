@@ -23,6 +23,7 @@ import { PROBE_CHECK, enqueue, VERIFY_CHECK } from "./jobs";
 import { recordMessage } from "../services/inbox";
 import { getEntitlement, monthlyMessages } from "../services/plans";
 import { cacheMediaStmt } from "../services/media";
+import { attachNextMedia } from "../services/next-media";
 import { campaignMenuTap, isCampaignMenuPayload, isMenuPayload, menuForMessage, menuTap } from "./menu";
 import { orderStatusReply } from "../services/orderstatus";
 
@@ -200,26 +201,41 @@ async function inCampaignScope(db: D1Database, c: CampaignRow, mediaId?: string)
  */
 async function autoAttachNewMedia(ctx: EngineContext, c: CampaignRow, account: AccountRow, ev: NormalizedEvent): Promise<boolean> {
   if (!c.auto_new_media || !c.auto_new_since || !ev.mediaId) return false;
-  let m = await first<{ posted_at: number | null; media_product_type: string | null }>(
-    ctx.db,
-    "SELECT posted_at, media_product_type FROM media_cache WHERE account_id = ? AND media_id = ?",
-    account.id,
-    ev.mediaId,
-  );
-  if (!m?.posted_at) {
-    const token = await ctx.getAccessToken(account);
-    const client = ctx.meta(account.is_demo === 1);
-    const r = token && client.getMedia ? await client.getMedia(token, ev.mediaId) : null;
-    if (!r?.ok) return false;
-    await cacheMediaStmt(ctx.db, account.id, r.data, "media", ctx.now()).run();
-    const posted = r.data.timestamp ? Date.parse(r.data.timestamp) : NaN;
-    m = { posted_at: Number.isFinite(posted) ? posted : null, media_product_type: r.data.media_product_type ?? null };
-  }
-  if (!m.posted_at || m.posted_at < c.auto_new_since) return false;
+  const m = await mediaInfo(ctx, account, ev.mediaId, "media");
+  if (!m?.posted_at || m.posted_at < c.auto_new_since) return false;
   const type = m.media_product_type ?? ev.mediaProductType ?? null;
   if (c.auto_new_reels_only && type !== "REELS") return false;
   await run(ctx.db, "INSERT OR IGNORE INTO campaign_media (campaign_id, media_id) VALUES (?, ?)", c.id, ev.mediaId);
   return true;
+}
+
+/** Publish time and type of a post/reel/story: from the media cache, or one Graph API read that is then cached. */
+async function mediaInfo(ctx: EngineContext, account: AccountRow, mediaId: string, kind: "media" | "story"): Promise<{ posted_at: number | null; media_product_type: string | null } | null> {
+  const m = await first<{ posted_at: number | null; media_product_type: string | null }>(
+    ctx.db,
+    "SELECT posted_at, media_product_type FROM media_cache WHERE account_id = ? AND media_id = ?",
+    account.id,
+    mediaId,
+  );
+  if (m?.posted_at) return m;
+  const token = await ctx.getAccessToken(account);
+  const client = ctx.meta(account.is_demo === 1);
+  const r = token && client.getMedia ? await client.getMedia(token, mediaId) : null;
+  if (!r?.ok) return null;
+  await cacheMediaStmt(ctx.db, account.id, r.data, kind, ctx.now()).run();
+  const posted = r.data.timestamp ? Date.parse(r.data.timestamp) : NaN;
+  return { posted_at: Number.isFinite(posted) ? posted : null, media_product_type: r.data.media_product_type ?? null };
+}
+
+/** «المنشور القادم فقط» still waiting: is this event on the first item published after it was turned on? */
+async function isNextMedia(ctx: EngineContext, c: CampaignRow, account: AccountRow, mediaId?: string): Promise<boolean> {
+  if (!c.next_media_only || !c.auto_new_since || !mediaId) return false;
+  if (await first(ctx.db, "SELECT 1 AS ok FROM campaign_media WHERE campaign_id = ? LIMIT 1", c.id)) return false; // has its one item
+  if (account.is_demo) return true; // the simulator stands for the coming post and attaches nothing
+  const m = await mediaInfo(ctx, account, mediaId, c.type === "story_reply" ? "story" : "media");
+  if (!m?.posted_at || m.posted_at < Math.floor(c.auto_new_since / 1000) * 1000) return false;
+  await attachNextMedia(ctx, c, account, { id: mediaId, posted_at: m.posted_at });
+  return inCampaignScope(ctx.db, c, mediaId);
 }
 
 /** Evaluates one campaign for one event. Returns null on match, or the skip reason. */
@@ -231,11 +247,11 @@ async function evaluateCampaign(ctx: EngineContext, c: CampaignRow, ev: Normaliz
   }
   if (c.type === "comment") {
     if (ev.parentId && !c.include_replies) return "threaded_reply_excluded";
-    if (!(await inCampaignScope(ctx.db, c, ev.mediaId)) && !(await autoAttachNewMedia(ctx, c, account, ev))) return "media_not_in_scope";
+    if (!(await inCampaignScope(ctx.db, c, ev.mediaId)) && !(await autoAttachNewMedia(ctx, c, account, ev)) && !(await isNextMedia(ctx, c, account, ev.mediaId))) return "media_not_in_scope";
   }
   if (c.type === "story_reply" && c.scope === "selected") {
     if (!ev.storyId) return "story_not_identifiable";
-    if (!(await inCampaignScope(ctx.db, c, ev.storyId))) return "story_not_in_scope";
+    if (!(await inCampaignScope(ctx.db, c, ev.storyId)) && !(await isNextMedia(ctx, c, account, ev.storyId))) return "story_not_in_scope";
   }
   const keywords = await loadKeywords(ctx.db, c.id);
   // Story mentions usually carry no text: they match unless the campaign defines include keywords.

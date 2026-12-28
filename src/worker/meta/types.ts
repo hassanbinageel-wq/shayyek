@@ -125,6 +125,9 @@ export interface MetaClient {
   checkFollow(token: string, igsid: string): Promise<FollowCheckOutcome>;
   /** One post/reel (used to auto-attach newly published media to a campaign). */
   getMedia?(token: string, mediaId: string): Promise<MetaResult<MediaItem>>;
+  /** The account's newest posts/reels, and its live stories (used to find the next one published). */
+  listMedia?(token: string, after?: string): Promise<MetaResult<Paged<MediaItem>>>;
+  listStories?(token: string): Promise<MetaResult<Paged<MediaItem>>>;
   /** Latest top-level comments of a post/reel (used to recover comments whose webhook never arrived). */
   listComments?(token: string, mediaId: string): Promise<MetaResult<Paged<CommentItem>>>;
   /** One page of top-level comments (with the first page of replies expanded), for the random picker. */

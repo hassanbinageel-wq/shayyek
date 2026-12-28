@@ -95,7 +95,9 @@
 .lp-head .k { display: inline-block; border-radius: 999px; padding: 4px 14px; font-size: 13.5px; font-weight: 700; color: #e03670; background: #fff1f5; }
 .lp-head h2 { font-size: 40px; font-weight: 900; line-height: 1.3; margin-top: 12px; }
 .lp-head p { font-size: 18px; color: var(--lp-muted); margin-top: 10px; line-height: 1.8; }
-.lp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+/* Flex, so a last row that isn't full sits in the middle (seven cards: four, then three). */
+.lp-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+.lp-grid > * { flex: 0 0 calc((100% - 54px) / 4); }
 .lp-card { background: #fff; border: 1px solid var(--lp-line); border-radius: 22px; padding: 22px; transition: box-shadow .2s, transform .2s; }
 .lp-card:hover { box-shadow: 0 20px 40px rgba(40, 20, 80, .08); transform: translateY(-2px); }
 .lp-card i { width: 50px; height: 50px; border-radius: 15px; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 23px; }
@@ -146,7 +148,7 @@
   .lp-feats { margin-inline: auto; text-align: start; }
   .lp-trust { justify-content: center; }
   .lp-visual { width: 680px; max-width: 100%; margin: 30px auto 0; }
-  .lp-grid { grid-template-columns: repeat(2, 1fr); }
+  .lp-grid > * { flex-basis: calc((100% - 18px) / 2); }
   .lp-head h2 { font-size: 34px; }
 }
 /* ---------- phone ---------- */
@@ -185,7 +187,6 @@
   .lp-head { margin-bottom: 28px; }
   .lp-head h2 { font-size: 28px; }
   .lp-head p { font-size: 15.5px; }
-  .lp-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .lp-card { padding: 16px 14px; border-radius: 18px; }
   .lp-card i { width: 42px; height: 42px; font-size: 20px; border-radius: 13px; }
   .lp-card h3 { font-size: 15.5px; margin-top: 10px; }
@@ -281,7 +282,7 @@
   .lp-mhero .stats b { display: block; font-size: 20px; font-weight: 900; }
   .lp-mhero .stats span { font-size: 11.5px; color: var(--lp-muted); }
   /* features: a row to swipe, white cards like the desktop */
-  .lp-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0; padding: 4px 0 14px; scrollbar-width: none; }
+  .lp-grid { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0; padding: 4px 0 14px; scrollbar-width: none; }
   .lp-grid::-webkit-scrollbar { display: none; }
   .lp-grid .lp-card { flex: 0 0 72%; scroll-snap-align: start; min-height: 170px; }
 }

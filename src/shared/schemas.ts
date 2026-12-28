@@ -79,6 +79,10 @@ export const campaignInputSchema = z
     auto_new_media: z.boolean().default(false),
     auto_new_reels_only: z.boolean().default(false),
     auto_new_since: z.number().int().nullable().optional(),
+    /** «المنشور القادم فقط»: attaches to the first post/reel (or story) published after it is turned on. */
+    next_media_only: z.boolean().default(false),
+    /** Drop the item it attached to and wait for another new one. */
+    next_media_reset: z.boolean().optional(),
     /** A campaign made for a scheduled post: it gets the post's id once the post is published. */
     for_scheduled_post: z.number().int().positive().optional(),
     /** Discount code in the customer's store: orders using it count for this campaign. */
@@ -94,7 +98,7 @@ export const campaignInputSchema = z
     if (!c.match_all && !c.keywords.some((k) => k.kind === "include") && c.type !== "story_mention") {
       ctx.addIssue({ code: "custom", path: ["keywords"], message: "أضف كلمة تشغيل واحدة على الأقل أو فعّل «جميع التعليقات/الردود»" });
     }
-    if (c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post))) {
+    if (c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post)) && !(c.next_media_only && c.type !== "story_mention")) {
       ctx.addIssue({ code: "custom", path: ["media_ids"], message: "اختر منشورًا أو ستوري واحدة على الأقل" });
     }
     if (c.send_menu && !c.menu_root) {

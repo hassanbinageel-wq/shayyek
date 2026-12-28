@@ -106,6 +106,17 @@ export class MockMeta implements MetaClient {
     const m = this.media[mediaId];
     return m ? { ok: true, httpStatus: 200, data: m } : { ok: false, error: { kind: "permanent", httpStatus: 400, code: 100, message: "not found" } };
   }
+  /** What is live on the account now («المنشور القادم فقط»). */
+  liveMedia: MediaItem[] = [];
+  liveStories: MediaItem[] = [];
+  async listMedia(): Promise<MetaResult<Paged<MediaItem>>> {
+    this.calls.push({ kind: "get_media", target: "list" });
+    return { ok: true, httpStatus: 200, data: { data: this.liveMedia } };
+  }
+  async listStories(): Promise<MetaResult<Paged<MediaItem>>> {
+    this.calls.push({ kind: "get_media", target: "stories" });
+    return { ok: true, httpStatus: 200, data: { data: this.liveStories } };
+  }
 }
 
 /** Extra engine-context fields for the next deliveries (e.g. publicBaseUrl, notify). Reset in resetDb(). */
@@ -262,6 +273,7 @@ export interface CampaignSeed {
   auto_new_media?: boolean;
   auto_new_since?: number;
   auto_new_reels_only?: boolean;
+  next_media_only?: boolean;
 }
 
 export async function seedCampaign(c: CampaignSeed = {}) {
@@ -298,8 +310,8 @@ export async function seedCampaign(c: CampaignSeed = {}) {
     )
     .first<{ id: number }>();
   const id = r!.id;
-  await DB.prepare("UPDATE campaigns SET track_clicks = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_since = ?, auto_new_reels_only = ? WHERE id = ?")
-    .bind(c.track_clicks === false ? 0 : 1, c.follow_reminder_minutes ?? 0, c.auto_new_media ? 1 : 0, c.auto_new_since ?? null, c.auto_new_reels_only ? 1 : 0, id)
+  await DB.prepare("UPDATE campaigns SET track_clicks = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_since = ?, auto_new_reels_only = ?, next_media_only = ? WHERE id = ?")
+    .bind(c.track_clicks === false ? 0 : 1, c.follow_reminder_minutes ?? 0, c.auto_new_media ? 1 : 0, c.auto_new_since ?? null, c.auto_new_reels_only ? 1 : 0, c.next_media_only ? 1 : 0, id)
     .run();
   for (const k of c.keywords ?? [{ keyword: "كورس" }]) {
     await DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)")

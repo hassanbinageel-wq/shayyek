@@ -93,6 +93,8 @@ export interface CampaignRow {
   auto_new_media: number;
   auto_new_since: number | null;
   auto_new_reels_only: number;
+  /** «المنشور القادم فقط»: attaches to the first item published after `auto_new_since`, then stays on it. */
+  next_media_only: number;
 }
 
 export interface ParticipantRow {

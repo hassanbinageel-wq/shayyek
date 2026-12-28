@@ -54,6 +54,8 @@ type Form = {
   auto_new_media: boolean;
   auto_new_reels_only: boolean;
   auto_new_since: number | null;
+  next_media_only: boolean;
+  next_media_reset?: boolean;
   send_menu: boolean;
   menu_root: MenuNode | null;
 };
@@ -100,6 +102,7 @@ const EMPTY: Form = {
   auto_new_media: false,
   auto_new_reels_only: false,
   auto_new_since: null,
+  next_media_only: false,
 };
 
 const REMINDER_OPTIONS: Array<[number, string]> = [
@@ -218,9 +221,14 @@ function KeywordEditor({ kind, keywords, onChange }: { kind: "include" | "exclud
   );
 }
 
-/** Quick setup for a new campaign: post → keyword → message → activate; everything else keeps its defaults. */
-const QUICK_IDS = [2, 3, 8, 12];
-const QUICK_LABELS = ["المنشور", "الكلمة", "الرسالة", "المراجعة والتفعيل"];
+/** Quick setup for a new campaign: event → post → keyword → message → activate; everything else keeps its defaults. */
+const quickSteps = (type: Form["type"]): Array<[number, string]> => [
+  [1, "نوع الحدث"],
+  ...(type === "story_mention" ? [] : [[2, type === "comment" ? "المنشور" : "الستوري"] as [number, string]]), // mentions have no scope
+  [3, "الكلمة"],
+  [8, "الرسالة"],
+  [12, "المراجعة والتفعيل"],
+];
 /** «قائمة تفاعلية»: post → keyword → the campaign's own menu tree → public reply → activate. Step 13 = the tree. */
 const MENU_IDS = [2, 3, 13, 9, 12];
 const MENU_LABELS = ["المنشور", "الكلمة", "القائمة", "الرد العام", "المراجعة والتفعيل"];
@@ -275,7 +283,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const setMode = (m: Mode) => {
     setModeState(m);
     setStep(0);
-    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, type: m === "menu" ? "comment" : f.type }));
+    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, ...(m === "menu" && f.type !== "comment" ? { type: "comment" as const, media_ids: [] } : {}) }));
   };
 
   useEffect(() => {
@@ -297,6 +305,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
             track_clicks: c.track_clicks === undefined ? true : !!c.track_clicks,
             follow_reminder_minutes: c.follow_reminder_minutes ?? 0,
             auto_new_media: !!c.auto_new_media,
+            next_media_only: !!c.next_media_only,
             send_menu: !!c.send_menu,
             menu_root: parseMenuRoot(c.menu_root),
             auto_new_reels_only: !!c.auto_new_reels_only,
@@ -319,8 +328,9 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
   const vars = { username: "sara_test", account_username: account?.username ?? "your_account", account_link: `https://www.instagram.com/${account?.username ?? "your_account"}` };
   const isComment = form.type === "comment";
-  const ids = quick ? QUICK_IDS : menuMode ? MENU_IDS : stepIds(form.require_follow, followStep);
-  const labels = quick ? QUICK_LABELS : menuMode ? MENU_LABELS : ids.map((i) => STEPS[i]);
+  const quickList = quickSteps(form.type);
+  const ids = quick ? quickList.map(([i]) => i) : menuMode ? MENU_IDS : stepIds(form.require_follow, followStep);
+  const labels = quick ? quickList.map(([, l]) => l) : menuMode ? MENU_LABELS : ids.map((i) => STEPS[i]);
   // Quick setup does not ask for a name: it is derived from the first keyword (editable later).
   const firstKeyword = form.keywords.find((k) => k.kind === "include")?.keyword;
   const autoName = firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
@@ -343,11 +353,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const save = async (): Promise<number | null> => {
     setSaving(true);
     setErrors([]);
+    const reset = form.next_media_reset;
     try {
       const r = savedId
         ? await api<{ id: number; warnings: string[] }>(`/api/campaigns/${savedId}`, { method: "PUT", body: payload() })
         : await api<{ id: number; warnings: string[] }>("/api/campaigns", { body: payload() });
       setSavedId(r.id);
+      if (reset) set("next_media_reset", undefined); // asked once: saving again must not drop a new item
       r.warnings?.forEach((w) => toast(w, "info"));
       toast("تم الحفظ");
       return r.id;
@@ -412,6 +424,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
     );
   };
 
+  const selected = (isComment ? media : stories).find((m) => form.media_ids.includes(m.media_id));
+  const scopeKey = form.scope === "all" ? "all" : form.next_media_only ? "next" : "selected";
+  const nextName = isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط";
+  const scopeText = form.type === "story_mention" ? "كل المنشنات" : forPost ? "المنشور المجدول (يتربط عند النشر)" : scopeKey === "all" ? (isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري") : scopeKey === "next" ? `${nextName}${form.media_ids.length ? " (ارتبطت)" : ""}` : isComment ? `${form.media_ids.length} منشور محدد` : `${form.media_ids.length} ستوري محددة`;
   const stepBody = () => {
     switch (ids[step]) {
       case 0:
@@ -426,7 +442,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
           <div className="space-y-2">
             {(["comment", "story_reply", "story_mention"] as const).map((t) => (
               <label key={t} className={`card flex cursor-pointer items-start gap-3 p-4 ${form.type === t ? "ring-2 ring-brand-600" : ""}`}>
-                <input type="radio" name="type" className="mt-1.5" checked={form.type === t} onChange={() => setForm((f) => (f.type === t ? f : { ...f, type: t, media_ids: [], auto_new_media: false, auto_new_since: null }))} />
+                <input type="radio" name="type" className="mt-1.5" checked={form.type === t} onChange={() => setForm((f) => (f.type === t ? f : { ...f, type: t, media_ids: [], auto_new_media: false, auto_new_since: null, ...(t === "story_mention" ? { scope: "all" as const, next_media_only: false } : {}) }))} />
                 <span>
                   <b>{AR_LABELS[t]}</b>
                   <span className="muted block text-sm">
@@ -450,17 +466,44 @@ export function CampaignWizard({ id }: { id: number | null }) {
         return (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={`btn ${form.scope === "all" ? "btn-primary" : "btn-ghost"}`} onClick={() => set("scope", "all")}>
-                {isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري"}
-              </button>
-              <button type="button" className={`btn ${form.scope === "selected" ? "btn-primary" : "btn-ghost"}`} onClick={() => set("scope", "selected")}>
-                {isComment ? "منشورات محددة" : "ستوري محددة"}
-              </button>
+              {([
+                ["all", isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري"],
+                ["selected", isComment ? "منشورات محددة" : "ستوري محددة"],
+                ["next", isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط"],
+              ] as const).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={scopeKey === k}
+                  className={`btn ${scopeKey === k ? "btn-primary" : "btn-ghost"}`}
+                  onClick={() => k !== scopeKey && setForm((f) => ({ ...f, scope: k === "all" ? "all" : "selected", next_media_only: k === "next", ...(k === "next" ? { auto_new_media: false, media_ids: [] } : {}) }))}
+                >
+                  {l}
+                </button>
+              ))}
             </div>
-            {form.scope === "selected" && !isComment && (
+            {scopeKey === "next" && (
+              form.media_ids.length ? (
+                <div className="surface-2 flex items-center gap-3 rounded-2xl p-3">
+                  {selected?.thumbnail_url ? <MetaThumb src={selected.thumbnail_url} mediaId={selected.media_id} alt="" className="h-16 w-13 shrink-0 rounded-lg object-cover" /> : <span className="flex h-16 w-13 shrink-0 items-center justify-center rounded-lg bg-[var(--surface)] text-xl">🎞️</span>}
+                  <div className="min-w-0 flex-1 text-sm">
+                    <b className="block">✅ ارتبطت بـ{isComment ? "المنشور" : "الستوري"}{selected?.posted_at ? ` (${fmtTime(selected.posted_at)})` : ""}</b>
+                    <span className="muted block truncate">{selected?.caption || "الأتمتة تشتغل عليه هو بس."}</span>
+                    <button type="button" className="mt-1 font-bold text-violet-700 underline dark:text-violet-300" onClick={() => setForm((f) => ({ ...f, media_ids: [], next_media_reset: true }))}>انتظر {isComment ? "منشور جديد" : "ستوري جديدة"} بداله</button>
+                  </div>
+                </div>
+              ) : (
+                <Alert tone="info">
+                  {isComment
+                    ? "فعّل الأتمتة، وبعدها انشر عادي: أول منشور أو ريل تنشره يرتبط فيها تلقائيًا، وما تشتغل على غيره."
+                    : "فعّل الأتمتة، وبعدها انشر عادي: أول ستوري تنشرها ترتبط فيها تلقائيًا، وما تشتغل على غيرها."}
+                </Alert>
+              )
+            )}
+            {scopeKey === "selected" && !isComment && (
               <Alert tone="warn">اختيار ستوري محددة يعمل فقط إذا تضمّن الحدث معرّف الستوري. إن لم يتضمّنه ستُتجاهل الردود (سبب: story_not_identifiable). الأوضح استخدام «جميع ردود الستوري».</Alert>
             )}
-            {form.scope === "selected" && isComment && (
+            {scopeKey === "selected" && isComment && (
               <Card className="surface-2">
                 <Toggle
                   checked={form.auto_new_media}
@@ -479,7 +522,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 )}
               </Card>
             )}
-            {form.scope === "selected" && (
+            {scopeKey === "selected" && (
               <>
                 <MediaPicker
                   key={form.type}
@@ -760,8 +803,9 @@ export function CampaignWizard({ id }: { id: number | null }) {
             )}
             {(quick || menuMode) && (
               <div className="surface-2 space-y-1 rounded-xl p-3 text-sm">
-                <div><span className="muted">المنشور: </span>{forPost ? "المنشور المجدول (يتربط عند النشر)" : form.scope === "all" ? "جميع المنشورات والريلز" : `${form.media_ids.length} منشور محدد`}</div>
-                <div><span className="muted">الكلمات: </span>{form.match_all ? "أي تعليق" : form.keywords.filter((k) => k.kind === "include").map((k) => k.keyword).join("، ") || "— لم تُحدد كلمة"}</div>
+                <div><span className="muted">نوع الحدث: </span>{AR_LABELS[form.type]}</div>
+                <div><span className="muted">{isComment ? "المنشور" : "الستوري"}: </span>{scopeText}</div>
+                <div><span className="muted">الكلمات: </span>{form.match_all ? (isComment ? "أي تعليق" : "أي رد") : form.keywords.filter((k) => k.kind === "include").map((k) => k.keyword).join("، ") || (form.type === "story_mention" ? "أي منشن" : "— لم تُحدد كلمة")}</div>
                 {menuMode ? (
                   <div><span className="muted">القائمة: </span>{form.menu_root ? `${form.menu_root.children.length} زر تحت الرسالة الأولى` : "—"}</div>
                 ) : (
@@ -857,7 +901,6 @@ export function CampaignWizard({ id }: { id: number | null }) {
           : []),
       ]
     : [];
-  const selected = (isComment ? media : stories).find((m) => form.media_ids.includes(m.media_id));
   const preview = (
     <PhonePreview
       key={form.type}
@@ -905,7 +948,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{l}</button>
             ))}
           </div>
-          <span className="muted text-xs">{quick ? "4 خطوات، والباقي بقيم افتراضية آمنة تقدر تعدّلها لاحقًا." : menuMode ? "يعلّق بالكلمة ← توصله قائمة أزرار في الخاص يتنقل فيها." : "كل الخيارات: النوع، الاستثناءات، الرد العام، الجدولة، والمزيد."}</span>
+          <span className="muted text-xs">{quick ? `${labels.length} خطوات، والباقي بقيم افتراضية آمنة تقدر تعدّلها لاحقًا.` : menuMode ? "يعلّق بالكلمة ← توصله قائمة أزرار في الخاص يتنقل فيها." : "كل الخيارات: النوع، الاستثناءات، الرد العام، الجدولة، والمزيد."}</span>
         </div>
       )}
 

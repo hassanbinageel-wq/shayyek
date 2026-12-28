@@ -1,3 +1,4 @@
+import { runNextMedia } from "./services/next-media";
 import { runScopeAlerts } from "./services/scopealert";
 import { createApp } from "./app";
 import { runFollowRecheck } from "./services/retention";
@@ -121,6 +122,8 @@ export default {
     // Once an hour: pick up comments whose webhook never arrived (quota reached, outage, Meta stopped retrying).
     // Each customer has its own minute in the hour (the owner keeps minute 7).
     await autoRecover(env, ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("recover", sanitize(String(e))));
+    // «المنشور القادم فقط»: attach waiting campaigns to the first item published since they were turned on.
+    await runNextMedia(ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("next media", sanitize(String(e))));
     // Optional follow re-check for retention analytics (off unless the customer enables it; few people per hour).
     await runFollowRecheck(env, ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("follow recheck", sanitize(String(e))));
     // Scheduled publishing: one step per due post (containers, status checks, publish).

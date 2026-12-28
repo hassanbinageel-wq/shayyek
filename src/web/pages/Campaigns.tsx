@@ -315,6 +315,7 @@ export function CampaignsPage() {
                   <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={TYPE_ICON[c.type]} size={phone ? 15 : 18} /></span>
                   <div className="absolute bottom-3 right-3 flex flex-wrap gap-1.5">
                     {c.follow_invite && !compact ? <span className="chip bg-black/40 text-white"><Icon name="userplus" size={12} />دعوة للمتابعة</span> : null}
+                    {c.next_media_only && !c.media_count ? <span className="chip bg-black/40 text-white">{c.type === "story_reply" ? "⏳ الستوري القادمة" : "⏳ المنشور القادم"}</span> : null}
                     {c.media_count > 1 && !compact && <span className="chip bg-black/40 text-white">{c.media_count} منشورات</span>}
                   </div>
                 </div>

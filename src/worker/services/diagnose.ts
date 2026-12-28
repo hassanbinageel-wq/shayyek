@@ -76,9 +76,9 @@ export async function diagnoseTenant(db: D1Database, tenantId: number, appVersio
   const inIg = igIds.length ? `(${igIds.map(() => "?").join(",")})` : "(NULL)";
 
   // ---- campaigns
-  const campaigns = await all<{ id: number; name: string; type: string; status: string; scope: string; match_all: number; account_id: number | null; schedule_start: number | null; schedule_end: number | null; stock_paused: number; stock_out_at: number | null; includes: number; media: number }>(
+  const campaigns = await all<{ id: number; name: string; type: string; status: string; scope: string; match_all: number; account_id: number | null; schedule_start: number | null; schedule_end: number | null; stock_paused: number; stock_out_at: number | null; includes: number; media: number; next_media_only: number }>(
     db,
-    `SELECT c.id, c.name, c.type, c.status, c.scope, c.match_all, c.account_id, c.schedule_start, c.schedule_end, c.stock_paused, c.stock_out_at,
+    `SELECT c.id, c.name, c.type, c.status, c.scope, c.match_all, c.account_id, c.schedule_start, c.schedule_end, c.stock_paused, c.stock_out_at, c.next_media_only,
             (SELECT COUNT(*) FROM campaign_keywords k WHERE k.campaign_id = c.id AND k.kind = 'include') AS includes,
             (SELECT COUNT(*) FROM campaign_media m WHERE m.campaign_id = c.id) AS media
        FROM campaigns c WHERE c.tenant_id = ? AND c.deleted_at IS NULL AND c.status IN ('active','paused') ORDER BY c.status, c.id DESC LIMIT 50`,
@@ -93,7 +93,8 @@ export async function diagnoseTenant(db: D1Database, tenantId: number, appVersio
     if (c.status !== "active") continue;
     // A campaign without account_id serves every account of its tenant (the engine picks campaigns by tenant).
     if (c.account_id ? !liveIds.includes(c.account_id) : !liveIds.length) add("الأتمتة", "bad", `${nm}: غير مربوطة بحساب إنستقرام متصل`, "يعدّل الأتمتة ويختار الحساب.");
-    if (c.type === "comment" && c.scope === "selected" && !c.media) add("الأتمتة", "bad", `${nm}: مخصصة لمنشورات محددة بس ما اختار أي منشور`, "يعدّل الأتمتة ويختار المنشور، أو يخليها على كل المنشورات.");
+    if (c.next_media_only && !c.media) add("الأتمتة", "info", `${nm}: على «المنشور القادم فقط» — تنتظر أول شي ينشره بعد التفعيل`);
+    else if (c.type === "comment" && c.scope === "selected" && !c.media) add("الأتمتة", "bad", `${nm}: مخصصة لمنشورات محددة بس ما اختار أي منشور`, "يعدّل الأتمتة ويختار المنشور، أو يخليها على كل المنشورات.");
     if (!c.match_all && !c.includes && c.type !== "story_mention") add("الأتمتة", "bad", `${nm}: ما فيها كلمات تشغيل ولا «الرد على أي تعليق»`, "يضيف كلمة مثل «تم» أو يفعّل الرد على أي تعليق.");
     if (c.schedule_end && c.schedule_end < now) add("الأتمتة", "bad", `${nm}: انتهى وقتها المجدول`, "يمدد تاريخ النهاية.");
     else if (c.schedule_start && c.schedule_start > now) add("الأتمتة", "info", `${nm}: تبدأ لاحقًا (مجدولة)`);
