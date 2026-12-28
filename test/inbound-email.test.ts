@@ -207,12 +207,16 @@ describe("a new email from the support page", () => {
   });
 
   it("is only for the service owner; a customer sees a ticket only when the address is theirs", async () => {
-    const { post, sign, raw } = await login();
+    const { post, sign, raw, h } = await login();
     for (const n of ["a", "b"]) await post("/api/owner/tenants", { name: `متجر ${n}`, username: `shop_${n}`, password: "another-strong-password" });
     await DB.prepare("UPDATE admin_users SET email = 'sara@example.com', email_verified_at = 1 WHERE username = 'shop_a'").run();
     const a = await sign("shop_a", "another-strong-password");
     const b = await sign("shop_b", "another-strong-password");
     expect((await post("/api/owner/support/compose", msg, a)).status).toBe(403);
+    // The list to pick a customer from: the owner only, and never the owner's own account.
+    expect((await raw("/api/owner/support-contacts", { headers: a })).status).toBe(403);
+    const list = (await (await raw("/api/owner/support-contacts", { headers: h })).json()) as any[];
+    expect(list.map((x) => [x.name, x.email, x.verified])).toEqual([["متجر b", null, 0], ["متجر a", "sara@example.com", 1]]);
     const { id } = (await post("/api/owner/support/compose", msg)).body;
     expect((await raw(`/api/support/${id}`, { headers: a })).status).toBe(200);
     expect((await raw(`/api/support/${id}`, { headers: b })).status).toBe(404);

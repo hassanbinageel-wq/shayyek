@@ -2330,6 +2330,18 @@ export function createApp() {
     await run(c.env.DB, "UPDATE support_threads SET last_from = 'customer', state = 'in_progress', status = 'open', closed_at = NULL WHERE id = ? AND (SELECT sender FROM support_messages WHERE thread_id = ? ORDER BY id DESC LIMIT 1) = 'customer'", id, id);
     return c.json({ ok: true });
   });
+  // The customers to pick from in «إيميل جديد»: names and the account's email only, newest first.
+  owner.get("/support-contacts", async (c) =>
+    c.json(
+      await all(
+        c.env.DB,
+        `SELECT t.id, t.name, u.username, u.email, (u.email_verified_at IS NOT NULL) AS verified,
+                (SELECT a.username FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 ORDER BY (a.status = 'active') DESC, a.updated_at DESC LIMIT 1) AS ig_username
+           FROM tenants t LEFT JOIN admin_users u ON u.id = (SELECT MIN(x.id) FROM admin_users x WHERE x.tenant_id = t.id)
+          WHERE t.is_owner = 0 ORDER BY t.id DESC LIMIT 2000`,
+      ),
+    ),
+  );
   // A new email the team starts (from support@): opens an email ticket, so the person's answer comes back to it.
   // With a file (defer_email) it is saved first; the app attaches the file and then calls …/email.
   owner.post("/support/compose", async (c) => {

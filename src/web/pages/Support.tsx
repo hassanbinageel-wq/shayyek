@@ -332,6 +332,70 @@ async function sendHeldEmail(ticketId: number, messageId: number, file: File, on
   }
 }
 
+interface Contact { id: number; name: string; username: string | null; email: string | null; verified: number; ig_username: string | null }
+
+/** «إلى»: type an address, or a customer's name / user name / Instagram handle and pick them. */
+function ToField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { data } = useAsync(() => api<Contact[]>("/api/owner/support-contacts").catch(() => [] as Contact[]), []);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const nq = normText(value);
+  const picked = data?.find((c) => c.email && c.email.toLowerCase() === value.trim().toLowerCase());
+  const found = !open || !data || picked ? [] : data.filter((c) => !nq || [c.name, c.username, c.ig_username, c.email].some((v) => v && normText(v).includes(nq))).sort((a, b) => Number(!!b.email) - Number(!!a.email)).slice(0, 6);
+  const pick = (c: Contact) => {
+    if (!c.email) return;
+    onChange(c.email);
+    setOpen(false);
+  };
+  return (
+    <div className="space-y-1.5">
+      <label className="block space-y-1.5" htmlFor="mail-to">
+        <span className="font-display block text-[13px] font-bold text-[var(--text-2)]">إلى</span>
+      </label>
+      <div className="relative">
+        <input
+          id="mail-to"
+          className="input"
+          dir={/^[\x20-\x7e]+$/.test(value) ? "ltr" : "rtl"}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={200}
+          placeholder="اسم العميل أو الإيميل"
+          value={value}
+          role="combobox"
+          aria-expanded={found.length > 0}
+          aria-controls="mail-to-list"
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onChange={(e) => { onChange(e.target.value); setOpen(true); setAt(0); }}
+          onKeyDown={(e) => {
+            if (!found.length) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") (e.preventDefault(), setAt((i) => (i + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length));
+            else if (e.key === "Enter") (e.preventDefault(), pick(found[at] ?? found[0]));
+            else if (e.key === "Escape") setOpen(false);
+          }}
+        />
+        {found.length > 0 && (
+          <div id="mail-to-list" role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl">
+            {found.map((c, i) => (
+              // Pressing keeps the focus in the field, so the list is still there for the click.
+              <button key={c.id} type="button" role="option" aria-selected={i === at} disabled={!c.email} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-start disabled:opacity-50 ${i === at ? "bg-violet-500/10" : "hover:bg-[var(--surface-2)]"}`}>
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate text-sm">{c.name}</b>
+                  <span className="muted block truncate text-xs">{c.email ? <bdi dir="ltr">{c.email}</bdi> : "ما أضاف إيميل"}</span>
+                </span>
+                {c.ig_username && <bdi className="muted max-w-[40%] shrink-0 truncate text-xs" dir="ltr">@{c.ig_username}</bdi>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {picked && <p className="text-xs"><span className="font-bold text-[var(--primary)]">👤 {picked.name}</span>{picked.verified ? <span className="muted"> · تظهر له الرسالة في حسابه بشيّك بعد</span> : <span className="text-amber-600"> · ما أكّد إيميله، فتأكد إنه صحيح</span>}</p>}
+    </div>
+  );
+}
+
 /** The owner writes a new email from support@: it becomes a ticket, and the person's answer comes back to it. */
 function NewEmail({ onDone }: { onDone: (id?: number) => void }) {
   const [to, setTo] = useState("");
@@ -366,7 +430,7 @@ function NewEmail({ onDone }: { onDone: (id?: number) => void }) {
         <b className="font-display text-lg">إيميل جديد</b>
       </div>
       <p className="muted text-xs">يوصل من <span dir="ltr">support@shayyek.sa</span>، ورد الشخص يرجع لك هنا في نفس المحادثة.</p>
-      <Field label="إلى"><input className="input text-left" type="email" dir="ltr" inputMode="email" autoComplete="off" maxLength={200} placeholder="name@example.com" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      <ToField value={to} onChange={setTo} />
       <Field label="العنوان"><input className="input" maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
       <Field label="الرسالة"><textarea className="input min-h-[11rem]" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
       <FilePick file={file} onChange={setFile} />
