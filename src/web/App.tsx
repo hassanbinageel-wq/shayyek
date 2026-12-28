@@ -13,6 +13,7 @@ import { NotificationBell } from "./components/NotificationBell";
 import { HelpWidget, IncidentBanner, useSupportCenter } from "./components/HelpWidget";
 import { PromoLayer } from "./components/Promos";
 import { extraNote, messagesUsed, subscriptionLeft, usageBarStyle } from "./lib/messagesBar";
+import { Onboarding, clearStart, pendingStart, type StartChannel } from "./components/Onboarding";
 import { BrandLogo } from "./components/Brand";
 import { AccountAvatar } from "./components/UserAvatar";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "./components/BrandLogos";
@@ -175,6 +176,20 @@ export function App() {
   // A staff login sees only the sections the account holder gave it (the server enforces the same).
   const [role, setRole] = useState<"owner" | "staff">("owner");
   const [needsPhone, setNeedsPhone] = useState(false);
+  // The first screen of a new customer (choose a platform, connect it); null = nothing to show.
+  const [start, setStart] = useState<StartChannel[] | null>(null);
+  // Choosing a Facebook Page, or claiming a store installed from Salla: that happens on the connection page.
+  const picking = useRef(false);
+  useEffect(() => {
+    // A Facebook Page was picked on the connection page: back to the start screen, one step further.
+    const on = () => {
+      picking.current = false;
+      setStart(null);
+      setRefreshKey((k) => k + 1);
+    };
+    window.addEventListener("shayyek:linked", on);
+    return () => window.removeEventListener("shayyek:linked", on);
+  }, []);
   const [perms, setPerms] = useState<string[]>([]);
   const can = (to: string) => canOpenPage(to, role, perms);
   const [sub, setSub] = useState<{ active: boolean; expires_at: number | null; reason?: string } | null>(null);
@@ -235,9 +250,10 @@ export function App() {
   const checkAuth = useCallback(async () => {
     try {
       if (isNative && !(await deviceToken.get())) return setAuth("out");
-      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null; needs_phone?: boolean; menu_pins?: string[] | null }>("/api/auth/me");
+      const me = await api<{ username: string; csrf_token?: string; is_owner?: boolean; role?: "owner" | "staff"; perms?: string[]; platforms?: string[] | null; display_name?: string | null; needs_phone?: boolean; start?: StartChannel[] | null; menu_pins?: string[] | null }>("/api/auth/me");
       setPins(me.menu_pins ?? null);
       setNeedsPhone(!!me.needs_phone);
+      setStart(me.start ?? null);
       setCsrf(me.csrf_token);
       setUsername(me.role === "staff" && me.display_name ? me.display_name : me.username);
       setIsOwner(!!me.is_owner);
@@ -277,10 +293,10 @@ export function App() {
     checkAuth();
     watchNetwork(setOnline);
     initNative({
-      onDeepLink: () => {
+      onDeepLink: (url) => {
         // OAuth finished in the system browser — re-read the real state from the server.
-        navigate("/connection");
-        setRefreshKey((k) => k + 1);
+        navigate(/[?&]status=error/.test(url) ? "/connection?status=error" : "/connection");
+        void checkAuth().then(() => setRefreshKey((k) => k + 1));
       },
       onBack: () => {
         if (menuRef.current) {
@@ -338,12 +354,35 @@ export function App() {
   if (auth === "loading") return <div className="p-6"><Spinner /></div>;
   if (auth === "out") return <LoginPage onDone={checkAuth} />;
 
+  // A new customer: the start screen instead of the app, on the home page and when coming back from Meta or Salla.
+  if (route !== "/connection") picking.current = false;
+  else if (/[?&](fb_pick|claim)=/.test(location.hash)) picking.current = true;
+  const going = !!pendingStart();
+  if (role === "owner" && !isOwner && !picking.current && ((route === "/" && (start || going)) || (route === "/connection" && going)))
+    return (
+      <>
+        {needsPhone && <PhonePrompt onDone={() => setNeedsPhone(false)} />}
+        <Onboarding
+          key={refreshKey}
+          channels={start}
+          onRecheck={() => void checkAuth().then(() => setRefreshKey((k) => k + 1))}
+          onLeave={(to) => {
+            setStart(null);
+            navigate(to);
+            setRefreshKey((k) => k + 1); // already on that page: still leaves the start screen
+          }}
+        />
+        <ToastHost />
+      </>
+    );
+
   const logout = async () => {
     if (!(await askConfirm({ title: "تسجيل الخروج من حسابك؟", confirmLabel: "خروج", cancelLabel: "إلغاء", danger: true }))) return;
     // This device stops getting the account's notifications (the next person to sign in here must not see them).
     await disablePush().catch(() => undefined);
     await api("/api/auth/logout", { method: "POST", body: {} }).catch(() => undefined);
     await deviceToken.clear();
+    clearStart();
     setCsrf(null);
     setAuth("out");
   };

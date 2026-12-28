@@ -1354,11 +1354,42 @@ export function createApp() {
     else await run(c.env.DB, "UPDATE sessions SET last_seen_at = ?, left_at = NULL, client = ?, app_version = COALESCE(?, app_version), expires_at = MAX(expires_at, ?) WHERE id = ? AND (left_at IS NOT NULL OR last_seen_at < ? OR client IS NOT ? OR (? IS NOT NULL AND app_version IS NOT ?))", now, client, p.data.version ?? null, now + sessionTtl(c.get("session").is_owner), id, now - 45_000, client, p.data.version ?? null, p.data.version ?? null);
     return c.json({ ok: true });
   });
+  /**
+   * The first screen after signing up («وين تبغى تبدأ؟»): the platforms this customer can connect, or null when it isn't
+   * for them (staff, the owner, no active plan, skipped, or anything was ever connected). Facebook and WhatsApp join by
+   * themselves once the owner opens them.
+   */
+  const startChannels = async (c: C): Promise<Array<{ key: "instagram" | "facebook" | "whatsapp"; allowed: boolean }> | null> => {
+    const s = c.get("session");
+    if (s.is_owner || s.role === "staff") return null;
+    const t = T(c);
+    const seen = await first(
+      c.env.DB,
+      `SELECT 1 WHERE EXISTS (SELECT 1 FROM instagram_accounts WHERE tenant_id = ? AND is_demo = 0)
+         OR EXISTS (SELECT 1 FROM facebook_pages WHERE tenant_id = ?) OR EXISTS (SELECT 1 FROM whatsapp_accounts WHERE tenant_id = ?)`,
+      t, t, t,
+    );
+    if (seen || (await getSetting<boolean>(c.env.DB, t, "start_skipped", false)) === true) return null;
+    const e = await ENT(c);
+    if (!e.active) return null;
+    const [fb, wa, waConfig] = await Promise.all([facebookOpen(c), whatsappOpen(c), waConfigId(c.env.DB)]);
+    return [
+      { key: "instagram", allowed: true },
+      ...(fb && facebookConfigured(c.env) ? [{ key: "facebook" as const, allowed: !!e.limits.facebook }] : []),
+      ...(wa && waConfig && c.env.FACEBOOK_APP_ID && c.env.FACEBOOK_APP_SECRET ? [{ key: "whatsapp" as const, allowed: !!e.limits.whatsapp }] : []),
+    ];
+  };
+  // «تخطي الحين»: not shown again on any of the customer's devices.
+  api.post("/auth/start/skip", async (c) => {
+    if (c.get("session").role === "staff") return apiError(c, 403, "holder_only", "لصاحب الحساب فقط");
+    await setSetting(c.env.DB, T(c), "start_skipped", true);
+    return c.json({ ok: true });
+  });
   api.get("/auth/me", async (c) => {
     const s = c.get("session");
     // A customer's account holder without a mobile number yet (signed up before it was asked) is asked once.
     const needsPhone = !s.is_owner && s.role !== "staff" && !(await first(c.env.DB, "SELECT 1 FROM tenants WHERE id = ? AND phone IS NOT NULL", s.tenant_id));
-    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined, needs_phone: needsPhone, menu_pins: parsePins((await first<{ menu_pins: string | null }>(c.env.DB, "SELECT menu_pins FROM admin_users WHERE id = ?", s.user_id))?.menu_pins) });
+    return c.json({ username: s.username, kind: s.kind, is_owner: s.is_owner, role: s.role, perms: s.perms, platforms: s.platforms, display_name: s.display_name, csrf_token: s.kind === "web" ? s.csrf_token : undefined, needs_phone: needsPhone, menu_pins: parsePins((await first<{ menu_pins: string | null }>(c.env.DB, "SELECT menu_pins FROM admin_users WHERE id = ?", s.user_id))?.menu_pins), start: await startChannels(c) });
   });
   // «المزيد»: the big cards this login chose and their order (null = back to the original). Only ever its own.
   api.put("/auth/menu", async (c) => {

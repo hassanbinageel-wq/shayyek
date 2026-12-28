@@ -127,7 +127,7 @@ export function StoreConnect() {
 }
 
 /** Salla's mark (from Salla's brand assets via Simple Icons) on its mint brand color. */
-function SallaLogo() {
+export function SallaLogo() {
   return (
     <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: "#BAF3E6" }} aria-hidden>
       <svg viewBox="0 0 24 24" width="28" height="28" fill="#004D5A">
@@ -138,7 +138,7 @@ function SallaLogo() {
 }
 
 /** Zid's icon (the mark only, without the wordmark). */
-function ZidLogo() {
+export function ZidLogo() {
   return (
     <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: "#F1ECF8" }} aria-hidden>
       <img src="/integrations/zid.png" alt="" className="size-8" />
@@ -224,7 +224,7 @@ async function smallLogo(file: File): Promise<string> {
 }
 
 /** «متجر خاص»: a store the account holder built sends its orders to Shayyek with a key. */
-function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => void }) {
+export function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => void }) {
   const { data, reload } = useAsync(() => api<{ store: any; endpoint: string }>("/api/stores/custom"), []);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

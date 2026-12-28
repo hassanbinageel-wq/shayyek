@@ -45,6 +45,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
       toast(`تم ربط صفحة «${r.name}»`);
       setPick(null);
       reload();
+      window.dispatchEvent(new Event("shayyek:linked"));
     });
 
   const tone = p ? (p.webhook_status === "subscribed" ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]";
