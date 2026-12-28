@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DateTimeField } from "../components/DateTimeField";
 import { api, ApiError } from "../api";
 import { navigate } from "../App";
@@ -301,6 +302,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
       clearDraft(id);
     }
   }, [form, mode, step, savedId, loading]);
+  // Phones: the bar stays under the thumb, so a new step starts from its top.
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    if (window.innerWidth < 1024) window.scrollTo(0, 0);
+  }, [step]);
   const resume = async () => {
     const d = offer;
     if (!d) return;
@@ -474,6 +482,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
 
   const selected = (isComment ? media : stories).find((m) => form.media_ids.includes(m.media_id));
   const scopeKey = form.scope === "all" ? "all" : form.next_media_only ? "next" : "selected";
+  const cardTitle = ids[step] === 1 ? "متى يرد شيّك؟" : ids[step] === 2 && !forPost && form.type !== "story_mention" ? (isComment ? "على أي منشور ترد؟" : "على أي ستوري ترد؟") : labels[step];
   const nextName = isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط";
   const scopeText = form.type === "story_mention" ? "كل المنشنات" : forPost ? "المنشور المجدول (يتربط عند النشر)" : scopeKey === "all" ? (isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري") : scopeKey === "next" ? `${nextName}${form.media_ids.length ? " (ارتبطت)" : ""}` : isComment ? `${form.media_ids.length} منشور محدد` : `${form.media_ids.length} ستوري محددة`;
   const stepBody = () => {
@@ -513,21 +522,22 @@ export function CampaignWizard({ id }: { id: number | null }) {
         if (form.type === "story_mention") return <Alert tone="info">أتمتة المنشن تعمل على جميع إشعارات المنشن المؤهلة — لا يوجد نطاق عناصر.</Alert>;
         return (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
+            <div className="space-y-2" role="radiogroup" aria-label={cardTitle}>
               {([
-                ["all", isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري"],
-                ["selected", isComment ? "منشورات محددة" : "ستوري محددة"],
-                ["next", isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط"],
-              ] as const).map(([k, l]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={scopeKey === k}
-                  className={`btn ${scopeKey === k ? "btn-primary" : "btn-ghost"}`}
-                  onClick={() => k !== scopeKey && setForm((f) => ({ ...f, scope: k === "all" ? "all" : "selected", next_media_only: k === "next", ...(k === "next" ? { auto_new_media: false, media_ids: [] } : {}) }))}
-                >
-                  {l}
-                </button>
+                ["all", isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري", isComment ? "أي تعليق فيه الكلمة، على أي منشور" : "أي رد فيه الكلمة، على أي ستوري"],
+                ["selected", isComment ? "منشورات محددة" : "ستوري محددة", "تختارها من حسابك"],
+                ["next", isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط", isComment ? "يبدأ مع أول منشور تنشره" : "تبدأ مع أول ستوري تنشرها"],
+              ] as const).map(([k, l, hint]) => (
+                <label key={k} className={`card flex cursor-pointer items-start gap-3 p-4 ${scopeKey === k ? "ring-2 ring-brand-600" : ""}`}>
+                  <input
+                    type="radio"
+                    name="scope"
+                    className="mt-1.5"
+                    checked={scopeKey === k}
+                    onChange={() => k !== scopeKey && setForm((f) => ({ ...f, scope: k === "all" ? "all" : "selected", next_media_only: k === "next", ...(k === "next" ? { auto_new_media: false, media_ids: [] } : {}) }))}
+                  />
+                  <span><b>{l}</b><span className="muted block text-sm">{hint}</span></span>
+                </label>
               ))}
             </div>
             {scopeKey === "next" && (
@@ -973,7 +983,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      {/* Phones and tablets: close, name and save in one row; the steps' buttons stay in a bar at the bottom. */}
+      <header className="flex items-center justify-between gap-2 lg:hidden">
+        <button type="button" className="btn btn-ghost shrink-0 !px-3" onClick={() => navigate("/campaigns")}><Icon name="x" size={16} />إغلاق</button>
+        <h1 className="min-w-0 truncate text-[17px] font-extrabold">{form.name.trim() || (id ? "تعديل أتمتة" : "أتمتة جديدة")}</h1>
+        <button type="button" className="btn btn-ghost shrink-0 !px-4" onClick={save} disabled={saving} aria-label="حفظ كمسودة">{saving ? "يحفظ…" : "حفظ"}</button>
+      </header>
+      <header className="hidden flex-wrap items-end justify-between gap-3 lg:flex">
         <div className="min-w-0">
           <nav className="muted flex items-center gap-1.5 text-sm" aria-label="المسار">
             <button className="hover:underline" onClick={() => navigate("/campaigns")}>الأتمتة</button>
@@ -986,13 +1002,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
           <button className="btn btn-ghost" onClick={save} disabled={saving}>{saving ? "جارٍ الحفظ…" : "حفظ كمسودة"}</button>
           <span className="inline-flex items-center gap-1"><button className="btn btn-ghost" onClick={tryInSimulator} disabled={saving}><Icon name="flask" size={18} />جرّب في المحاكاة</button><InfoDot text="يحفظ الأتمتة أولًا، ثم يفتح المحاكاة: تكتب تعليقًا تجريبيًا وتشوف بالضبط شكل الرد العلني والرسالة الخاصة اللي بتوصل للعميل — بدون ما يوصل شي حقيقي لأي أحد." /></span>
           {step < labels.length - 1 ? (
-            <button className="btn btn-primary max-lg:!hidden" onClick={next}>التالي<Icon name="arrowL" size={18} /></button>
+            <button className="btn btn-primary" onClick={next}>التالي<Icon name="arrowL" size={18} /></button>
           ) : null}
         </div>
       </header>
 
       {!id && (
-        <div className="grid grid-cols-3 gap-2 sm:max-w-[600px] sm:gap-3" role="group" aria-label="طريقة الإعداد">
+        <div className="flex gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:grid lg:max-w-[600px] lg:grid-cols-3 lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0" role="group" aria-label="طريقة الإعداد">
           {([
             ["quick", "سريع", "zap", `${quickList.length} خطوات وتشتغل`],
             ["advanced", "متقدم", "sliders", "كل الخيارات"],
@@ -1005,12 +1021,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => !on && setMode(m)}
-                className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1.5 py-2.5 text-center ring-inset transition sm:flex-row sm:gap-3 sm:px-4 sm:py-3 sm:text-start ${on ? "bg-violet-500/10 ring-2 ring-violet-600 dark:ring-violet-400" : "bg-[var(--surface)] ring-1 ring-[var(--border)] hover:ring-violet-300"}`}
+                className={`flex min-h-[42px] min-w-0 flex-auto items-center justify-center gap-1.5 rounded-xl px-1.5 ring-inset transition lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-4 lg:py-3 lg:text-start ${on ? "bg-[var(--surface)] ring-2 ring-violet-600 lg:bg-violet-500/10 dark:ring-violet-400" : "lg:bg-[var(--surface)] lg:ring-1 lg:ring-[var(--border)] lg:hover:ring-violet-300"}`}
               >
-                <Icon name={icon} size={20} className={`shrink-0 ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
+                <Icon name={icon} size={18} className={`shrink-0 max-[350px]:hidden ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
                 <span className="min-w-0">
-                  <b className={`font-display block text-[13px] sm:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}</b>
-                  <span className="muted block text-[11px] leading-snug sm:text-xs">{hint}</span>
+                  <b className={`font-display block whitespace-nowrap text-[13px] lg:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}</b>
+                  <span className="muted hidden text-xs leading-snug lg:block">{hint}</span>
                 </span>
               </button>
             );
@@ -1018,14 +1034,19 @@ export function CampaignWizard({ id }: { id: number | null }) {
         </div>
       )}
 
-      {/* phones: compact horizontal step list */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="الخطوات">
-        {labels.map((label, i) => (
-          <button key={i} role="tab" aria-selected={i === step} onClick={() => setStep(i)} className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${i === step ? "border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-200" : "border-[var(--border)] muted"}`}>
-            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${i === step ? "grad text-white" : i < step ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "surface-2"}`}>{i < step ? "✓" : i + 1}</span>
-            {label}
-          </button>
-        ))}
+      {/* Phones and tablets: where you are, what is next, and a bar whose parts open their step. */}
+      <div className="lg:hidden">
+        <div className="flex items-baseline justify-between gap-3 text-[13px]">
+          <b aria-live="polite">الخطوة {step + 1} من {labels.length}: {labels[step]}</b>
+          {step < labels.length - 1 && <span className="muted min-w-0 truncate">التالي: {labels[step + 1]}</span>}
+        </div>
+        <div className="flex gap-1.5" role="group" aria-label="الخطوات">
+          {labels.map((label, i) => (
+            <button key={i} type="button" aria-label={`الخطوة ${i + 1}: ${label}`} aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)} className="flex h-8 min-w-0 flex-1 items-center">
+              <span className={`h-1.5 w-full rounded-full ${i <= step ? "bg-violet-600 dark:bg-violet-400" : "bg-[var(--border)]"}`} />
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className={`grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)] ${showPreview ? "xl:grid-cols-[250px_minmax(0,1fr)_330px]" : ""}`}>
@@ -1050,11 +1071,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <ul className="list-inside list-disc">{errors.map((e, i) => <li key={i}>{e.message}{e.path ? ` (${e.path})` : ""}</li>)}</ul>
             </Alert>
           )}
-          <Card title={ids[step] === 1 ? "متى يرد شيّك؟" : labels[step]} action={<span className="chip bg-violet-500/10 text-violet-700 dark:text-violet-200">الخطوة {step + 1} من {labels.length}</span>}>
+          <Card title={cardTitle} action={<span className="chip max-lg:!hidden bg-violet-500/10 text-violet-700 dark:text-violet-200">الخطوة {step + 1} من {labels.length}</span>}>
             {stepBody()}
           </Card>
-          {showPreview && <button type="button" className="btn btn-ghost touch-only w-full xl:hidden" onClick={() => setPreviewOpen(true)}><Icon name="eye" size={18} />معاينة الرسالة</button>}
-          <div className="flex justify-between gap-2">
+          {showPreview && <button type="button" className="btn btn-ghost touch-only w-full max-lg:!hidden xl:hidden" onClick={() => setPreviewOpen(true)}><Icon name="eye" size={18} />معاينة الرسالة</button>}
+          <div className="hidden justify-between gap-2 lg:flex">
             <button className="btn btn-ghost" disabled={step === 0} onClick={() => setStep((st) => st - 1)}><Icon name="arrowL" size={18} className="rotate-180" />السابق</button>
             {step < labels.length - 1 && <button className="btn btn-primary" onClick={next}>التالي<Icon name="arrowL" size={18} /></button>}
           </div>
@@ -1062,6 +1083,21 @@ export function CampaignWizard({ id }: { id: number | null }) {
 
         {showPreview && <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">{preview}</aside>}
       </div>
+      {/* In the place of the app's own bottom bar (hidden while this one is shown, see .wizard-bar). */}
+      {createPortal(
+        <div className="wizard-bar safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] lg:hidden" role="group" aria-label="التنقل بين الخطوات">
+          <div className="mx-auto flex max-w-2xl gap-2 px-4 py-3">
+            <button type="button" className="btn btn-ghost !px-4" disabled={step === 0} onClick={() => setStep((st) => st - 1)}>السابق</button>
+            {showPreview && <button type="button" className="btn btn-ghost !px-4" onClick={() => setPreviewOpen(true)}>معاينة</button>}
+            {step < labels.length - 1 ? (
+              <button type="button" className="btn btn-primary min-w-0 flex-1 !px-3" onClick={next}><span className="truncate">التالي: {labels[step + 1]}</span></button>
+            ) : (
+              <button type="button" className="btn btn-ghost min-w-0 flex-1 !px-3" onClick={tryInSimulator} disabled={saving}><Icon name="flask" size={18} /><span className="truncate">جرّب في المحاكاة</span></button>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
       <Modal open={!!offer} onClose={() => setOffer(null)} title={id ? "عندك تعديل ما حفظته" : "عندك أتمتة ما كمّلتها"}>
         {offer && (
           <div className="space-y-4">

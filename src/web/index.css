@@ -230,6 +230,9 @@ textarea.input {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* Writing an automation on a phone: its own bar (previous, preview, next) takes the place of the app's. */
+body:has(> .wizard-bar) nav.safe-bottom { visibility: hidden; }
+
 /* Random picker countdown */
 @keyframes count-pop {
   0% { transform: scale(0.3); opacity: 0; }
