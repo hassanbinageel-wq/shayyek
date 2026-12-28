@@ -123,27 +123,22 @@ describe("الدفع بالتحويل (الإيصالات)", () => {
     const ids: number[] = [];
     for (const k of [1, 2, 3]) ids.push((await upload(a.h, { purpose: "plan", plan_id: "basic", txn: `TT${k}` }, png(`p${k}`))).body.id);
     expect((await upload(a.h, { purpose: "plan", plan_id: "basic", txn: "TT4" }, png("p4"))).body.error.code).toBe("too_many");
-    // Another account cannot withdraw it, see it, or reach the owner's review.
-    expect((await call(`/api/manual-pay/${ids[0]}`, b.h, "DELETE")).status).toBe(404);
+    // Another account cannot delete it, see it, or reach the owner's review.
+    expect((await call(`/api/manual-pay/${ids[0]}`, b.h, "DELETE")).status).toBe(403);
     expect((await call("/api/manual-pay", b.h)).body.receipts).toEqual([]);
     expect((await call("/api/owner/manual-payments", a.h)).status).toBe(403);
     expect((await SELF.fetch(new Request(`${BASE}/api/owner/manual-payments/${ids[0]}/file`, { headers: a.h }))).status).toBe(403);
     expect((await call(`/api/owner/manual-payments/${ids[0]}/approve`, b.h, "POST", {})).status).toBe(403);
-    // Its own: withdrawn and gone from its list (and its PDF export); the owner still has the record.
-    expect((await call(`/api/manual-pay/${ids[0]}`, a.h, "DELETE")).status).toBe(200);
-    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(ids[0]).first<any>()).status).toBe("canceled");
-    expect((await call("/api/manual-pay", a.h)).body.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1]]);
-    expect((await call(`/api/manual-pay/${ids[0]}`, a.h, "DELETE")).status).toBe(404);
-    const ex = (await call("/api/manual-pay/export", a.h)).body;
-    expect(ex.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1]]);
+    // Customers don't delete receipts, not even their own: nothing changes, and all are in the list and the export.
+    expect((await call(`/api/manual-pay/${ids[0]}`, a.h, "DELETE")).status).toBe(403);
+    expect((await DB.prepare("SELECT status, customer_hidden FROM manual_payments WHERE id = ?").bind(ids[0]).first<any>())).toEqual({ status: "pending", customer_hidden: 0 });
+    expect((await call("/api/manual-pay", a.h)).body.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1], ids[0]]);
+    expect((await call("/api/manual-pay/export", a.h)).body.receipts.map((r: any) => r.id)).toEqual([ids[2], ids[1], ids[0]]);
     expect((await call("/api/manual-pay/export", b.h)).body.receipts).toEqual([]);
-    // A reviewed one deleted by the customer: only hidden, still approved for the owner.
     await call(`/api/owner/manual-payments/${ids[1]}/approve`, OWNER, "POST", {});
-    expect((await call(`/api/manual-pay/${ids[1]}`, a.h, "DELETE")).status).toBe(200);
-    expect((await DB.prepare("SELECT status FROM manual_payments WHERE id = ?").bind(ids[1]).first<any>()).status).toBe("approved");
     const repR = await call(`/api/owner/manual-payments/report?from=0&to=${Date.now() + 1000}`, OWNER);
     const rep = repR.body.receipts;
-    expect(rep.filter((r: any) => ids.includes(r.id)).map((r: any) => [r.id, r.status])).toEqual([[ids[2], "pending"], [ids[1], "approved"], [ids[0], "canceled"]]);
+    expect(rep.filter((r: any) => ids.includes(r.id)).map((r: any) => [r.id, r.status])).toEqual([[ids[2], "pending"], [ids[1], "approved"], [ids[0], "pending"]]);
     expect(rep.find((r: any) => r.id === ids[2])).toMatchObject({ username: "shop_a", phone: "+967771111111" });
     expect((await call(`/api/owner/manual-payments/report?from=1&to=2`, a.h)).status).toBe(403);
     expect((await call(`/api/owner/manual-payments/report?from=5&to=2`, OWNER)).status).toBe(422);

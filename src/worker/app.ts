@@ -1757,18 +1757,9 @@ export function createApp() {
       return manualErr(c, e);
     }
   });
-  // The customer withdraws a receipt still waiting (sent the wrong one).
-  api.delete("/manual-pay/:id", async (c) => {
-    const no = holderPay(c);
-    if (no) return no;
-    // «حذف» from the customer's list: a receipt still waiting is withdrawn too; the owner's record stays.
-    const id = Number(c.req.param("id")) || 0;
-    const now = Date.now();
-    await run(c.env.DB, "UPDATE manual_payments SET status = 'canceled', reviewed_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'", now, id, T(c));
-    const r = await run(c.env.DB, "UPDATE manual_payments SET customer_hidden = 1 WHERE id = ? AND tenant_id = ? AND customer_hidden = 0", id, T(c));
-    if (!r.meta.changes) return apiError(c, 404, "not_found", "الإيصال غير موجود");
-    return c.json({ ok: true });
-  });
+  // Customers don't delete receipts (they are the record of what was paid): only the owner does. Answered, not
+  // removed, because installed apps of older versions still show the button.
+  api.delete("/manual-pay/:id", (c) => apiError(c, 403, "keep_receipt", "الإيصالات ما تنحذف — إذا أرسلت إيصال غلط راسل الدعم"));
   // All of the customer's receipts (as in their list) for the PDF they download.
   api.get("/manual-pay/export", async (c) => {
     const no = holderPay(c);

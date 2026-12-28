@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api, uploadFile } from "../api";
 import { PLAY_BUILD } from "../platform";
 import { isStaff } from "../lib/me";
-import { askConfirm } from "./Confirm";
 import { Alert, Card, Modal, Spinner, fmtTime, toast } from "./ui";
 
 /** Paying by transfer: what the server allows this account (nothing at all for the others). */
@@ -205,23 +204,6 @@ export function MyReceipts() {
   const info = useTransfer();
   const [busy, setBusy] = useState(false);
   if (!info?.receipts.length) return null;
-  const remove = async (r: any) => {
-    const waiting = r.status === "pending";
-    const ok = await askConfirm({
-      title: "تحذف هذا الإيصال من قائمتك؟",
-      message: waiting ? "الإيصال لسا قيد المراجعة — بينسحب وما راح نراجعه. تقدر ترفع الصحيح بعدها." : "ينحذف من قائمتك بس. اشتراكك ورسائلك ما تتأثر.",
-      confirmLabel: "احذفه",
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await api(`/api/manual-pay/${r.id}`, { method: "DELETE" });
-      toast(waiting ? "انسحب الإيصال وانحذف" : "انحذف الإيصال من قائمتك");
-      refresh();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    }
-  };
   const exportPdf = async () => {
     setBusy(true);
     try {
@@ -247,14 +229,13 @@ export function MyReceipts() {
             <div className="muted mt-0.5 text-[11px]">{fmtTime(r.created_at)} · رقم العملية <bdi dir="ltr">{r.txn_ref}</bdi></div>
             {r.status === "pending" &&
               (Date.now() - r.created_at < REVIEW_MS ? (
-                <div className="mt-1.5 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">🕐 عادةً نفعّله خلال أقل من 24 ساعة، ويوصلك إشعار.</div>
+                <div className="mt-1.5 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">🕐 عادةً نفعّله خلال أقل من 24 ساعة، ويوصلك إشعار.<span className="mt-0.5 block font-normal">أرسلت إيصال غلط؟ <a href="#/support" className="underline">راسل الدعم</a></span></div>
               ) : (
                 <div className="mt-1.5 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
                   🙏 تأخرنا عليك، والإيصال لسا عندنا. <a href="#/support" className="underline">راسل الدعم</a> ونخلّصه لك.
                 </div>
               ))}
             {r.status === "rejected" && r.reject_reason && <div className="mt-1 text-xs text-red-600">السبب: {r.reject_reason}</div>}
-            <button className="mt-1 text-xs font-semibold text-red-600 underline" onClick={() => remove(r)}>حذف</button>
           </li>
         ))}
       </ul>
