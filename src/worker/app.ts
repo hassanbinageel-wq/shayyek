@@ -322,6 +322,27 @@ async function publicCatalog(c: C) {
 /** The caller's subscription (the owner always has everything). */
 const ENT = (c: C) => getEntitlement(c.env.DB, T(c));
 /** 403 with a clear message when the caller's plan does not include a feature. */
+/** A used sign-in link whose first opening connected the account (waits briefly while that one is still running). */
+async function alreadyConnectedBy(db: D1Database, stateHash: string): Promise<{ client: "web" | "app" } | null> {
+  for (let i = 0; i < 6; i++) {
+    const row = await first<{ client: "web" | "app"; used_at: number; ok: number }>(
+      db,
+      `SELECT s.client, s.used_at, EXISTS (SELECT 1 FROM admin_users u JOIN instagram_accounts a ON a.tenant_id = u.tenant_id
+         WHERE u.id = s.user_id AND a.status = 'active' AND a.is_demo = 0 AND a.connected_at >= s.used_at) AS ok
+       FROM oauth_states s WHERE s.state_hash = ? AND s.used_at IS NOT NULL`,
+      stateHash,
+    );
+    if (!row) return null;
+    if (row.ok) return { client: row.client };
+    if (Date.now() - row.used_at > 20_000) return null;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  return null;
+}
+/** The first plan on sale that includes the store (named to customers whose plan doesn't). */
+async function storePlanName(db: D1Database): Promise<string | null> {
+  return (await listPlans(db)).find((p) => p.active && p.limits.store)?.name ?? null;
+}
 async function planBlock(c: C, feature: keyof PlanLimits): Promise<Response | null> {
   const e = await ENT(c);
   if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
@@ -850,25 +871,35 @@ export function createApp() {
       : null;
     c.header("Content-Security-Policy", PAGE_CSP);
     c.header("Cache-Control", "no-store");
-    if (!st) return c.html(oauthResultPage(false, "رابط الربط غير صالح أو منتهي. ابدأ الربط من جديد من التطبيق.", "web", c.env.APP_DEEP_LINK), 400);
+    if (!st) {
+      // Phones sometimes open the same return link twice (a preloaded or restored tab). The code is never used again,
+      // but when the first opening connected the account, the second one says so instead of «failed».
+      const done = state && code ? await alreadyConnectedBy(c.env.DB, await sha256Hex(state)) : null;
+      if (done) return c.html(oauthResultPage(true, "تم ربط حساب إنستقرام بنجاح.", done.client, c.env.APP_DEEP_LINK));
+      return c.html(oauthResultPage(false, "رابط الربط غير صالح أو منتهي. ابدأ الربط من جديد من التطبيق.", "web", c.env.APP_DEEP_LINK, "expired"), 400);
+    }
+    // A failed attempt drops its state, so opening its link again is answered at once.
+    const drop = async () => run(c.env.DB, "DELETE FROM oauth_states WHERE state_hash = ?", await sha256Hex(state));
     if (c.req.query("error") || !code) {
-      return c.html(oauthResultPage(false, "تم إلغاء الربط أو رفض الأذونات.", st.client, c.env.APP_DEEP_LINK), 400);
+      await drop();
+      return c.html(oauthResultPage(false, "تم إلغاء الربط أو رفض الأذونات.", st.client, c.env.APP_DEEP_LINK, "canceled"), 400);
     }
     // The account is connected to the tenant of the user who started the flow.
     const owner = await first<{ tenant_id: number }>(c.env.DB, "SELECT tenant_id FROM admin_users WHERE id = ?", st.user_id);
     if (!owner) return c.html(oauthResultPage(false, "رابط الربط غير صالح أو منتهي. ابدأ الربط من جديد من التطبيق.", "web", c.env.APP_DEEP_LINK), 400);
     const r = await completeOAuth(c.env, code.replace(/#_$/, ""), owner.tenant_id);
     if (!r.ok) {
+      await drop();
       const detail = sanitize(r.error ?? "unknown");
       console.error("oauth failed", detail);
       await audit(c.env.DB, owner.tenant_id, "system", "oauth.failed", undefined, { detail });
       // Refusals by our own rules (account belongs to someone else, or the subscription is locked): show them as they are.
       const own = /^account_(locked|owned_by_other_customer): (.+)$/.exec(r.error ?? "");
-      if (own) return c.html(oauthResultPage(false, own[2], st.client, c.env.APP_DEEP_LINK), 409);
+      if (own) return c.html(oauthResultPage(false, own[2], st.client, c.env.APP_DEEP_LINK, own[1] === "locked" ? "locked" : "owned"), 409);
       const hint = detail.startsWith("code_exchange")
         ? "غالبًا INSTAGRAM_APP_SECRET غير صحيح (يجب أن يكون «Instagram app secret» من صفحة إعداد API باستخدام تسجيل دخول Instagram، وليس المفتاح السري في «الإعدادات › أساسي»)، أو INSTAGRAM_APP_ID غير مطابق."
         : "تحقق من إعدادات التطبيق في Meta ثم أعد المحاولة.";
-      return c.html(oauthResultPage(false, `تعذر إكمال الربط مع Meta. ${hint} — التفاصيل: ${detail}`, st.client, c.env.APP_DEEP_LINK), 502);
+      return c.html(oauthResultPage(false, `تعذر إكمال الربط مع Meta. ${hint} — التفاصيل: ${detail}`, st.client, c.env.APP_DEEP_LINK, "meta"), 502);
     }
     return c.html(oauthResultPage(true, "تم ربط حساب إنستقرام بنجاح. ارجع للتطبيق لمراجعة الأذونات وحالة Webhooks.", st.client, c.env.APP_DEEP_LINK));
   });
@@ -4658,7 +4689,7 @@ export function createApp() {
   api.get("/stores", async (c) => {
     const rows = await all(c.env.DB, "SELECT * FROM stores WHERE tenant_id = ? AND status != 'disconnected' ORDER BY id DESC", T(c));
     const e = await ENT(c);
-    return c.json({ stores: rows.map(publicStore), salla_configured: sallaConfigured(c.env), plan: !!e.active && !!e.limits.store });
+    return c.json({ stores: rows.map(publicStore), salla_configured: sallaConfigured(c.env), plan: !!e.active && !!e.limits.store, plan_active: !!e.active, plan_needed: await storePlanName(c.env.DB) });
   });
   api.post("/stores/salla/connect", async (c) => {
     const blocked = await planBlock(c, "store");

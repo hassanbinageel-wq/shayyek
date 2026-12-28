@@ -1,6 +1,6 @@
 import { askConfirm, askChoice } from "../components/Confirm";
 import { BrandTile } from "../components/BrandLogos";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
 import { StoreConnect } from "../components/StoreConnect";
@@ -14,7 +14,15 @@ export function ConnectionPage() {
   const { data: me } = useAsync(() => api<{ is_owner?: boolean }>("/api/auth/me"), []);
   const [diagData, setDiagData] = useState<{ checks: Array<{ name: string; ok: boolean | null; detail?: string }> } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const status = new URLSearchParams(location.hash.split("?")[1] ?? "").get("status");
+  // How the last attempt ended (from the return page). Read once, then taken off the address: refreshing the page or
+  // coming back to it later must not show an old failure.
+  const [{ status, why }] = useState(() => {
+    const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    return { status: q.get("status"), why: q.get("why") };
+  });
+  useEffect(() => {
+    if (status) history.replaceState(null, "", `${location.pathname}${location.search}#/connection`);
+  }, [status]);
 
   if (loading && !data) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
@@ -44,7 +52,7 @@ export function ConnectionPage() {
     <div className="space-y-4">
       <PageHeader title="الربط" subtitle={`١) حساباتك في إنستقرام وفيسبوك — أساسي لتشغيل الأتمتة · ٢) متجرك في سلة — اختياري لتحليل المبيعات والربح · Instagram API ${data.api_version}`} />
       {status === "ok" && <Alert tone="good">عاد المتصفح من Meta. الحالة أدناه مقروءة من الخادم مباشرة.</Alert>}
-      {status === "error" && <Alert tone="bad">لم يكتمل الربط. أكثر سبب شائع: حساب إنستقرام <b>شخصي</b> — حوّله إلى «احترافي» (الإعدادات ← نوع الحساب والأدوات ← التبديل إلى حساب احترافي) ثم أعد المحاولة.</Alert>}
+      {status === "error" && <ConnectFailed why={why} username={a?.status === "active" ? a.username : null} />}
       {!data.configured && <Alert tone="warn">لم تُضبط بيانات تطبيق Meta على الخادم (INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).</Alert>}
 
       <Card title={<span className="flex items-center gap-2"><StepNo n={1} />ربط الحسابات <span className="muted text-xs font-normal">(أساسي لتشغيل الأتمتة)</span></span>}>
@@ -154,4 +162,21 @@ export function ConnectionPage() {
 
 function StepNo({ n }: { n: number }) {
   return <span className="grad grid size-6 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white" aria-hidden>{n}</span>;
+}
+
+const PERSONAL = <>أكثر سبب شائع: حساب إنستقرام <b>شخصي</b> — حوّله إلى «احترافي» (الإعدادات ← نوع الحساب والأدوات ← التبديل إلى حساب احترافي) ثم أعد المحاولة.</>;
+
+/** Why the last attempt didn't finish. With an account already connected it isn't a failure to fix: it still works. */
+function ConnectFailed({ why, username }: { why: string | null; username: string | null }) {
+  const reason =
+    why === "owned" ? <>هذا الحساب مربوط بعميل ثاني في شيّك — راسل الدعم.</>
+    : why === "locked" ? <>اشتراكك مربوط بحساب إنستقرام ثاني. أرسلنا طلب التغيير للإدارة، وبنبلغك أول ما يتوافق عليه.</>
+    : why === "expired" ? <>رابط الربط انتهى أو انفتح مرتين — اضغط «ربط» وجرّب من جديد.</>
+    : why === "canceled" ? <>انلغى الربط أو ما انعطت الصلاحيات. لو ما ألغيته بنفسك: {PERSONAL}</>
+    : why === "meta" ? PERSONAL
+    : <>جرّب مرة ثانية، وإذا تكرر راسل الدعم.</>;
+  // The others are about another account, or not about Instagram: always said.
+  if (username && (why === "expired" || why === "canceled" || why === "meta"))
+    return <Alert tone="good">حسابك <b dir="ltr">@{username}</b> متصل ✅ آخر محاولة ربط ما اكتملت، بس ما أثرت عليه.</Alert>;
+  return <Alert tone="bad">لم يكتمل الربط. {reason}</Alert>;
 }

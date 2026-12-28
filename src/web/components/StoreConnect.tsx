@@ -36,7 +36,12 @@ export function StoreConnect() {
   return (
     <Card title={<span className="flex items-center gap-2"><span className="grad grid size-6 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white" aria-hidden>2</span>ربط المتجر <span className="muted text-xs font-normal">(اختياري)</span></span>} action={salla ? <Link to="/store" className="btn btn-ghost min-h-9 text-xs"><Icon name="chart" size={15} />تحليل المتجر</Link> : undefined}>
       <p className="muted mb-4 text-sm">بعد ربط إنستقرام، اربط متجرك عشان تعرف كم طلب ومبيعات وربح جابت كل أتمتة ومنشور. الربط رسمي من المنصة بصلاحيات <b>قراءة فقط</b> (الطلبات والمنتجات)، وما نحفظ بيانات المشترين الشخصية.</p>
-      {!data.plan && <Alert tone="warn">باقتك لا تشمل ربط المتجر{PLAY_BUILD ? "." : " — رقِّ باقتك من صفحة «اشتراكي»."}</Alert>}
+      {!data.plan && (
+        <div className="mb-4"><Alert tone="warn">
+          {!data.plan_active ? "اشتراكك غير فعّال، وربط المتجر يحتاج اشتراك فعّال." : `ربط المتجر (سلة أو متجر خاص) مو ضمن باقتك الحالية${data.plan_needed ? `، وتلقاه في «${data.plan_needed}»` : ""}.`}
+          {!PLAY_BUILD && <> <Link to="/subscription" className="font-bold underline">شوف الباقات</Link></>}
+        </Alert></div>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {/* Salla */}
         <section className={`rounded-2xl border p-4 ${salla ? (active ? "border-emerald-500/40" : "border-amber-500/50") : "border-[var(--border)]"}`} aria-label="سلة">
@@ -330,6 +335,9 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
         ) : (
           <p className="muted text-xs leading-relaxed">بنيت متجرك بنفسك؟ أنشئ مفتاح، وخلّ متجرك يرسل الطلبات لشيّك — وتشتغل لك تتبّع الطلبات والتحليلات مثل سلة.</p>
         )}
+        {/* Without the store in the plan there is no key, so the address and the programmer's notes are no use yet. */}
+        {!plan && !s && <button className="btn btn-ghost w-full min-h-10 cursor-not-allowed text-sm opacity-60" disabled>🔒 إنشاء مفتاح الربط</button>}
+        {(plan || s) && <>
         <div className="surface-2 rounded-xl p-2.5 text-[11px]">
           <div className="muted mb-1">رابط الاستقبال</div>
           <div className="flex items-center gap-2">
@@ -347,6 +355,7 @@ function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => vo
             </div>
           </div>
         )}
+        </>}
         {plan && (
           <div className="flex flex-wrap gap-2">
             <button className={`btn ${s ? "btn-ghost" : "btn-primary w-full"} min-h-10 text-sm`} disabled={busy} onClick={() => issue(!!s)}>{busy ? "…" : s ? "مفتاح جديد" : "إنشاء مفتاح الربط"}</button>

@@ -179,6 +179,30 @@ describe("OAuth", () => {
     expect(reused.status).toBe(400);
     expect(await reused.text()).toContain("غير صالح");
   });
+
+  it("the return link opened twice: the second says connected when the first connected it, never for someone else", async () => {
+    await setupAndLogin("app");
+    const uid = (await DB.prepare("SELECT id FROM admin_users LIMIT 1").first<any>()).id;
+    const now = Date.now();
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("st-1")))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await DB.prepare("INSERT INTO oauth_states (state_hash, user_id, client, created_at, expires_at, used_at) VALUES (?, ?, 'web', ?, ?, ?)").bind(hash, uid, now - 60_000, now + 60_000, now - 30_000).run();
+    const open = () => call("/oauth/instagram/callback?state=st-1&code=x");
+    const accId = await seedAccount();
+    // Connected long before this attempt: this attempt did not connect it.
+    await DB.prepare("UPDATE instagram_accounts SET connected_at = ? WHERE id = ?").bind(now - 90_000, accId).run();
+    const old = await open();
+    expect(old.status).toBe(400);
+    expect(await old.text()).toContain("status=error&amp;why=expired");
+    // Connected by the first opening.
+    await DB.prepare("UPDATE instagram_accounts SET connected_at = ? WHERE id = ?").bind(now - 29_000, accId).run();
+    const twice = await open();
+    expect(twice.status).toBe(200);
+    expect(await twice.text()).toContain("/#/connection?status=ok");
+    // Another customer's account says nothing about this one.
+    await DB.prepare("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (77, 'x', 'active', 1, 1)").run();
+    await DB.prepare("UPDATE instagram_accounts SET tenant_id = 77 WHERE id = ?").bind(accId).run();
+    expect((await open()).status).toBe(400);
+  });
 });
 
 describe("account disconnect", () => {
