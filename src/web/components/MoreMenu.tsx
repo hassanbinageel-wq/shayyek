@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { api } from "../api";
 import { PLAY_BUILD } from "../platform";
 import { MAX_PINS, pinsToSave, visiblePins } from "../../shared/nav";
@@ -29,8 +29,9 @@ const SUBTITLES: Record<string, string> = {
   "/subscription": PLAY_BUILD ? "باقتك واستهلاكك" : "باقتك وإيصالاتك",
   "/support": "راسلنا",
 };
-// By place, not by section: the four cards never share a colour. Dark enough for white text.
-const COLORS = ["linear-gradient(135deg,#6d28d9,#9333ea)", "linear-gradient(135deg,#be185d,#db2777)", "linear-gradient(135deg,#b93a0a,#d9530b)", "linear-gradient(135deg,#075985,#0279b8)"];
+// By place, not by section: the four cards never share a colour. A light tint; the icon carries the colour.
+const TINTS = ["bg-violet-500/12 dark:bg-violet-500/20", "bg-pink-500/12 dark:bg-pink-500/20", "bg-orange-500/12 dark:bg-orange-500/20", "bg-sky-500/12 dark:bg-sky-500/20"];
+const INKS = ["text-violet-600 dark:text-violet-300", "text-pink-600 dark:text-pink-300", "text-orange-600 dark:text-orange-300", "text-sky-600 dark:text-sky-300"];
 
 const swap = (a: string[], i: number, j: number) => {
   const n = [...a];
@@ -48,7 +49,7 @@ export function MoreMenu({ items, pins, isOwner, name, sub, unread, isActive, Na
   sub: string;
   unread: number;
   isActive: (to: string) => boolean;
-  NavLink: ComponentType<{ to: string; className?: string; style?: CSSProperties; children: ReactNode }>;
+  NavLink: ComponentType<{ to: string; className?: string; children: ReactNode }>;
   onSaved: (pins: string[] | null) => void;
   onClose: () => void;
   onLogout: () => void;
@@ -93,7 +94,7 @@ export function MoreMenu({ items, pins, isOwner, name, sub, unread, isActive, Na
               <ul className="space-y-2">
                 {top.map((n, i) => (
                   <li key={n.to} className="flex items-center gap-2.5 rounded-2xl border border-[var(--border)] p-2">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-xl text-white" style={{ background: COLORS[i] }}><Icon name={n.icon} size={19} /></span>
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${TINTS[i]} ${INKS[i]}`}><Icon name={n.icon} size={19} /></span>
                     <b className="min-w-0 flex-1 truncate text-sm">{n.label}</b>
                     <button type="button" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--surface-2)] font-bold disabled:opacity-30" disabled={i === 0} aria-label={`ارفع ${n.label}`} onClick={() => setDraft(swap(draft, i, i - 1))}>↑</button>
                     <button type="button" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--surface-2)] font-bold disabled:opacity-30" disabled={i === top.length - 1} aria-label={`نزّل ${n.label}`} onClick={() => setDraft(swap(draft, i, i + 1))}>↓</button>
@@ -131,13 +132,13 @@ export function MoreMenu({ items, pins, isOwner, name, sub, unread, isActive, Na
             {/* A section outside the plan ends with a lock (NavLink): in the card's corner. */}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {top.map((n, i) => (
-                <NavLink key={n.to} to={n.to} className="relative flex min-h-24 flex-col items-start justify-between rounded-2xl p-3.5 text-white [&>svg:last-child]:absolute [&>svg:last-child]:left-3.5 [&>svg:last-child]:top-3.5" style={{ background: COLORS[i] }}>
-                  <Icon name={n.icon} size={23} />
+                <NavLink key={n.to} to={n.to} className={`relative flex min-h-24 flex-col items-start justify-between rounded-2xl p-3.5 [&>svg:last-child]:absolute [&>svg:last-child]:left-3.5 [&>svg:last-child]:top-3.5 ${TINTS[i]}`}>
+                  <Icon name={n.icon} size={23} className={INKS[i]} />
                   <span className="mt-2 block leading-tight">
                     <b className="font-display block text-base font-extrabold">{n.label}</b>
-                    <span className="mt-1 block text-[11px]">{SUBTITLES[n.to]}</span>
+                    <span className="mt-1 block text-[11px] opacity-75">{SUBTITLES[n.to]}</span>
                   </span>
-                  {n.to === "/inbox" && unread > 0 && <span className="absolute left-3 top-3 rounded-full bg-white px-1.5 text-[11px] font-bold leading-5 text-pink-700">{unread}</span>}
+                  {n.to === "/inbox" && unread > 0 && <span className="absolute left-3 top-3 rounded-full bg-pink-600 px-1.5 text-[11px] font-bold leading-5 text-white">{unread}</span>}
                 </NavLink>
               ))}
             </div>

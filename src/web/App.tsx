@@ -1,7 +1,7 @@
 import { autoAskNative, disablePush, initNativePush } from "./lib/push";
 import { PhonePrompt } from "./components/PhoneInput";
 import { PushPrompt } from "./components/PushPrompt";
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type AnchorHTMLAttributes, type ComponentType, type ReactNode } from "react";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
 import { deviceToken, initNative, isNative, PLAY_BUILD, setStatusBarDark, watchNetwork } from "./platform";
 import { Alert, Modal, Spinner, ToastHost, setTipsShown, setTz, tipsShown, toast } from "./components/ui";
@@ -430,19 +430,19 @@ export function App() {
     if (to === "/analytics" && !limits.campaign_stats) return "التحليلات";
     return null;
   };
-  const NavLink = ({ to, className, style, children }: { to: string; className?: string; style?: CSSProperties; children: ReactNode }) => {
+  const NavLink = ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => {
     const locked = lockedFeature(to);
     if (locked)
       return (
-        <button type="button" className={`${className ?? ""} w-full text-right`} style={style} onClick={() => { setMenuOpen(false); setBlocked(PLAY_BUILD ? `باقتك لا تشمل: ${locked}` : `باقتك لا تشمل: ${locked} — رقِّ باقتك من صفحة «اشتراكي»`); }}>
+        <button type="button" className={`${className ?? ""} w-full text-right`} onClick={() => { setMenuOpen(false); setBlocked(PLAY_BUILD ? `باقتك لا تشمل: ${locked}` : `باقتك لا تشمل: ${locked} — رقِّ باقتك من صفحة «اشتراكي»`); }}>
           {children}
           <Icon name="lock" size={14} className="mr-auto opacity-60" />
         </button>
       );
     return to === "/download" && downloadUrl ? (
-      <a href={downloadUrl} download rel="noopener" className={className} style={style}>{children}</a>
+      <a href={downloadUrl} download rel="noopener" className={className}>{children}</a>
     ) : (
-      <Link to={to} className={className} style={style} aria-current={isActive(to) ? "page" : undefined}>{children}</Link>
+      <Link to={to} className={className} aria-current={isActive(to) ? "page" : undefined}>{children}</Link>
     );
   };
   const acc = shell.account;
