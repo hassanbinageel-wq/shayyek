@@ -144,7 +144,7 @@ export async function submitReceipt(env: Env, tenantId: number, r: ReceiptInput,
   const sar = (q.amount / 100).toLocaleString("en-US");
   const what = await describe(env.DB, r.purpose, q.plan_id, q.messages);
   await audit(env.DB, tenantId, r.actor, "manual_pay.submitted", String(id), { purpose: r.purpose, amount: q.amount, provider: provider.name });
-  await notify(env, tenantId, "plan", `📨 وصلنا إيصالك (${sar} ر.س — ${what}). نراجعه ونبلغك أول ما يتفعّل.`, undefined, { link: "/subscription?tab=receipts" });
+  await notify(env, tenantId, "plan", `📨 وصلنا إيصالك (${sar} ر.س — ${what}). نفعّله عادةً خلال أقل من 24 ساعة ونبلغك.`, undefined, { link: "/subscription?tab=receipts" });
   const t = await first<{ name: string }>(env.DB, "SELECT name FROM tenants WHERE id = ?", tenantId);
   await notify(env, OWNER_TENANT, "plan", `🧾 إيصال جديد: «${t?.name ?? tenantId}» حوّل ${sar} ر.س على ${provider.name} — ${what}. راجعه واعتمده.`, undefined, { link: "/owner?tab=receipts" });
   return { id, amount: q.amount };

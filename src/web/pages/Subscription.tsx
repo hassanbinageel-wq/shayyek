@@ -81,7 +81,7 @@ function SentBubble({ anchor, onOpen, onClose }: { anchor: React.RefObject<HTMLB
     <div ref={box} role="status" className="relative mt-3 w-full max-w-[340px] rounded-2xl bg-violet-600 px-4 py-3 text-sm leading-relaxed text-white shadow-lg shadow-violet-500/30">
       {x !== null && <span aria-hidden className="absolute -top-2 size-4 rotate-45 bg-violet-600" style={{ left: x }} />}
       <b>📨 وصلنا إيصالك!</b>
-      <p className="mt-0.5 opacity-95">تابع حالته هنا في «إيصالاتي» — أول ما نراجعه يوصلك إشعار.</p>
+      <p className="mt-0.5 opacity-95">تابع حالته هنا في «إيصالاتي» — نفعّله عادةً خلال أقل من 24 ساعة ويوصلك إشعار.</p>
       <div className="mt-2 flex items-center gap-3">
         <button type="button" onClick={onOpen} className="rounded-xl bg-white px-3 py-1.5 font-extrabold text-violet-800">شوف إيصالاتي</button>
         <button type="button" onClick={onClose} className="opacity-90 underline-offset-2 hover:underline">تمام</button>
