@@ -5,7 +5,7 @@ const PERSONAL = <>أكثر سبب شائع: حساب إنستقرام <b>شخص
 /** Why the last attempt didn't finish. With an account already connected it isn't a failure to fix: it still works. */
 export function ConnectFailed({ why, username }: { why: string | null; username: string | null }) {
   const reason =
-    why === "owned" ? <>هذا الحساب مربوط بعميل ثاني في شيّك — راسل الدعم.</>
+    why === "owned" ? <>هذا الحساب مربوط الحين بحساب ثاني في شيّك. إذا كان حسابك: ادخله واضغط «فصل» من «الربط»، ثم ارجع اربطه هنا. وإذا ما تقدر، راسل الدعم.</>
     : why === "locked" ? <>اشتراكك مربوط بحساب إنستقرام ثاني. أرسلنا طلب التغيير للإدارة، وبنبلغك أول ما يتوافق عليه.</>
     : why === "expired" ? <>رابط الربط انتهى أو انفتح مرتين — اضغط «ربط» وجرّب من جديد.</>
     : why === "canceled" ? <>انلغى الربط أو ما انعطت الصلاحيات. لو ما ألغيته بنفسك: {PERSONAL}</>

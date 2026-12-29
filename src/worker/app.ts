@@ -839,6 +839,9 @@ export function createApp() {
     if (!data?.user_id) return c.text("invalid", 400);
     const uid = String(data.user_id);
     const acc = await first<{ id: number; tenant_id: number }>(c.env.DB, "SELECT id, tenant_id FROM instagram_accounts WHERE (ig_user_id = ? OR app_scoped_id = ?) AND is_demo = 0", uid, uid);
+    // Customers who had this account before it moved keep its history under a retired id: deleted too.
+    const former = /^\d+$/.test(uid) ? await all<{ id: number }>(c.env.DB, "SELECT id FROM instagram_accounts WHERE ig_user_id LIKE 'moved:%:' || ?", acc ? ((await first<{ ig: string }>(c.env.DB, "SELECT ig_user_id AS ig FROM instagram_accounts WHERE id = ?", acc.id))?.ig ?? uid) : uid) : [];
+    for (const f of former) await disconnectAccount(c.env, f.id, { purge: true, actor: "meta:data-deletion", skipRemote: true });
     if (acc) {
       await disconnectAccount(c.env, acc.id, { purge: true, actor: "meta:data-deletion", skipRemote: true });
     } else {

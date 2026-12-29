@@ -119,4 +119,42 @@ describe("one Instagram account per subscription", () => {
     expect((await completeOAuth(TEST_ENV, "ig:17841400000000666:owner_two", 1)).ok).toBe(true);
     expect((await completeOAuth(TEST_ENV, "ig:17841400000000777:owner_three", 1)).ok).toBe(true);
   });
+
+  it("an account its customer disconnected can be connected by another one, and neither sees the other's data", async () => {
+    const IG = "17841400000000444";
+    await completeOAuth(TEST_ENV, `ig:${IG}:shop`, tB);
+    const old = (await DB.prepare("SELECT id FROM instagram_accounts WHERE ig_user_id = ?").bind(IG).first<any>()).id;
+    await DB.prepare("INSERT INTO participants (account_id, igsid, created_at, updated_at) VALUES (?, 'p1', 0, 0)").bind(old).run();
+    const events = async (t: number) => (await DB.prepare("SELECT COUNT(*) AS n FROM webhook_events WHERE account_ig_id IN (SELECT ig_user_id FROM instagram_accounts WHERE tenant_id = ?)").bind(t).first<any>()).n;
+    const now = Date.now();
+    await DB.prepare("INSERT INTO webhook_events (dedup_key, event_type, account_ig_id, payload, status, event_time, received_at) VALUES ('k1', 'comment', ?, '{}', 'processed', 1, ?)").bind(IG, now).run();
+
+    // connected at B: refused, and the owner hears once who holds it
+    for (let i = 0; i < 2; i++) expect((await completeOAuth(TEST_ENV, `ig:${IG}:shop`, tA)).error).toMatch(/^account_owned_by_other_customer/);
+    const told = (await DB.prepare("SELECT tenant_id, body FROM app_notifications WHERE title LIKE '%حاول يربط%'").all<any>()).results;
+    expect(told.map((x) => x.tenant_id)).toEqual([1]);
+    expect(told[0].body).toContain("متجر ب");
+    // needs a new sign-in is still B's
+    await DB.prepare("UPDATE instagram_accounts SET status = 'needs_reauth' WHERE id = ?").bind(old).run();
+    expect((await completeOAuth(TEST_ENV, `ig:${IG}:shop`, tA)).ok).toBe(false);
+
+    const { disconnectAccount } = await import("../src/worker/services/account");
+    await disconnectAccount(TEST_ENV, old, { purge: false, actor: "shop_b" });
+    expect((await completeOAuth(TEST_ENV, `ig:${IG}:shop`, tA)).ok).toBe(true);
+    expect(await activeIg(tA)).toEqual([IG]);
+    expect(await activeIg(tB)).toEqual([]);
+    expect([await events(tA), await events(tB)]).toEqual([0, 1]);
+    expect((await DB.prepare("SELECT account_id FROM participants WHERE igsid = 'p1'").first<any>()).account_id).toBe(old);
+    // B cannot take it back while A has it
+    expect((await completeOAuth(TEST_ENV, `ig:${IG}:shop`, tB)).error).toMatch(/^account_owned_by_other_customer/);
+
+    // Meta's data deletion request for the account also clears the history left with its former customer
+    const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const payload = b64(new TextEncoder().encode(JSON.stringify({ algorithm: "HMAC-SHA256", user_id: IG })));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(TEST_ENV.INSTAGRAM_APP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = b64(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
+    expect((await SELF.fetch(new Request(BASE + "/meta/data-deletion", { method: "POST", body: new URLSearchParams({ signed_request: `${sig}.${payload}` }) }))).status).toBe(200);
+    expect((await DB.prepare("SELECT COUNT(*) AS n FROM participants WHERE igsid = 'p1'").first<any>()).n).toBe(0);
+    expect(await activeIg(tA)).toEqual([]);
+  });
 });

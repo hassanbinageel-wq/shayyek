@@ -4,6 +4,7 @@ import { audit, first, OWNER_TENANT, run } from "../lib/db";
 import { checkFreeOnConnect } from "./freeplan";
 import { decryptSecret, encryptSecret } from "../lib/crypto";
 import { notify } from "./notify";
+import { rateLimit } from "./auth";
 import { HttpMetaClient, INSTAGRAM_SCOPES, WEBHOOK_FIELDS, sanitize } from "../meta/client";
 import { scopeAlertResolved } from "./scopealert";
 import { optionalScopes } from "./publish";
@@ -84,10 +85,39 @@ export interface ConnectResult {
   accountId?: number;
 }
 
-/** True when the Instagram account is new or already belongs to this customer. */
+/** True when the Instagram account is new, already belongs to this customer, or was disconnected by the customer who had it. */
 export async function accountAvailableTo(db: D1Database, igUserId: string, tenantId: number): Promise<boolean> {
-  const existing = await first<{ tenant_id: number }>(db, "SELECT tenant_id FROM instagram_accounts WHERE ig_user_id = ?", igUserId);
-  return !existing || existing.tenant_id === tenantId;
+  const existing = await first<{ tenant_id: number; status: string }>(db, "SELECT tenant_id, status FROM instagram_accounts WHERE ig_user_id = ?", igUserId);
+  return !existing || existing.tenant_id === tenantId || existing.status === "disconnected";
+}
+
+/**
+ * An account another customer disconnected is free for whoever signs in to it on Instagram. The former customer's row
+ * and events keep their history under a retired id («moved:<row>:<id>»), so the new customer starts empty and neither
+ * sees the other's data.
+ */
+async function retireFormerLink(db: D1Database, igUserId: string, tenantId: number, now: number): Promise<void> {
+  const old = await first<{ id: number; tenant_id: number }>(db, "SELECT id, tenant_id FROM instagram_accounts WHERE ig_user_id = ? AND tenant_id != ? AND status = 'disconnected'", igUserId, tenantId);
+  if (!old) return;
+  const retired = `moved:${old.id}:${igUserId}`;
+  await db.batch([
+    db.prepare("UPDATE webhook_events SET account_ig_id = ? WHERE account_ig_id = ?").bind(retired, igUserId),
+    db.prepare("UPDATE instagram_accounts SET ig_user_id = ?, app_scoped_id = NULL, updated_at = ? WHERE id = ? AND status = 'disconnected'").bind(retired, now, old.id),
+  ]);
+  await audit(db, OWNER_TENANT, "system", "account.moved", igUserId, { from: old.tenant_id, to: tenantId });
+}
+
+/** Tells the owner who still holds an account another customer tried to connect (once a day per account). */
+async function tellOwnerHeld(env: Env, igUserId: string, username: string | null | undefined, tenantId: number): Promise<void> {
+  if (!(await rateLimit(env.DB, `ig_held:${igUserId}`, 1, 86_400_000))) return;
+  const who = await first<{ holder: string; asker: string }>(
+    env.DB,
+    "SELECT h.name AS holder, (SELECT name FROM tenants WHERE id = ?) AS asker FROM instagram_accounts a JOIN tenants h ON h.id = a.tenant_id WHERE a.ig_user_id = ?",
+    tenantId,
+    igUserId,
+  );
+  if (!who) return;
+  await notify(env, OWNER_TENANT, "system", `🔗 «${who.asker}» حاول يربط ${username ? `@${username}` : "حساب إنستقرام"}\nالحساب مربوط الحين عند «${who.holder}». إذا كان لنفس الشخص: افصله من هناك ثم يعيد الربط.`, undefined, { link: "/owner?tab=customers" });
 }
 
 /** Completes Instagram Login: code → short-lived token → long-lived token → profile → encrypted storage → webhook subscription. */
@@ -103,9 +133,10 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
   const igUserId = String(me.data.user_id ?? short.data.user_id ?? "");
   if (!igUserId) return { ok: false, error: "profile: missing user_id" };
 
-  // An Instagram account belongs to one customer only: it can never be taken over from another tenant.
+  // An Instagram account belongs to one customer at a time: a connected one is never taken over from another tenant.
   if (!(await accountAvailableTo(env.DB, igUserId, tenantId))) {
     await audit(env.DB, tenantId, "system", "account.connect_refused", igUserId, { reason: "owned_by_other_tenant" });
+    await tellOwnerHeld(env, igUserId, me.data.username, tenantId);
     return { ok: false, error: "account_owned_by_other_customer: هذا الحساب مربوط بعميل آخر في الخدمة — تواصل مع الإدارة" };
   }
 
@@ -142,6 +173,7 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
     : [...INSTAGRAM_SCOPES, ...(await optionalScopes(env.DB, tenantId))];
   const expiresAt = long.data.expires_in ? now + long.data.expires_in * 1000 : null;
 
+  await retireFormerLink(env.DB, igUserId, tenantId, now);
   // One account per customer: a newly connected account replaces the customer's previous (non-demo) one.
   await run(
     env.DB,
