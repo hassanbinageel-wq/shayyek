@@ -20,12 +20,13 @@ export const countryName = (code: string | null | undefined) => (code ? COUNTRY_
 
 /**
  * After a successful login: remembers the device, and when it is a new one (and not the account's very first), tells
- * the account — the bell and push to the customer's account, and an email to that login's confirmed address — with
- * the way to end the other sessions. Never throws (the login is already done).
+ * the account, with the way to end the other sessions. The holder is told by email only: whoever just got in would read
+ * (and clear) the bell. The bell, push and Telegram are used when no email reached them, and for a staff login (its
+ * holder is someone else). Never throws (the login is already done).
  */
 export async function noteLogin(
   env: Env,
-  u: { id: number; username: string; tenant_id: number; email?: string | null; email_verified_at?: number | null; display_name?: string | null },
+  u: { id: number; username: string; tenant_id: number; email?: string | null; email_verified_at?: number | null; display_name?: string | null; role?: string | null },
   kind: "web" | "device",
   ua: string | null | undefined,
   country: string | null | undefined,
@@ -58,12 +59,13 @@ export async function noteLogin(
     if (!(known?.n ?? 0)) return "first";
     const where = countryName(country);
     const who = u.display_name ? `«${u.display_name}» (${u.username})` : u.username;
-    await notify(
+    const bell = () => notify(
       env,
       u.tenant_id,
       "security",
       `🔐 دخول جديد لحساب ${who}\nمن ${d.label}${where ? ` — ${where}` : ""}. إذا مو أنت: غيّر كلمة المرور واضغط «إنهاء الجلسات الأخرى» من الإعدادات.`,
     );
+    let mailed = false;
     if (u.email && u.email_verified_at) {
       const base = (env.PUBLIC_BASE_URL || "https://shayyek.sa").replace(/\/$/, "");
       const lines = [
@@ -72,13 +74,15 @@ export async function noteLogin(
         "إذا كنت أنت، ما تحتاج تسوي شي.",
         "إذا مو أنت: غيّر كلمة المرور على طول، واضغط «إنهاء الجلسات الأخرى» من الإعدادات › الحساب والأمان، وفعّل التحقق بخطوتين.",
       ];
-      await sendEmail(env, {
+      const sent = await sendEmail(env, {
         to: u.email,
         subject: "🔐 دخول جديد لحسابك في شيّك",
         text: lines.join("\n"),
         html: emailLayout({ title: "دخول جديد لحسابك", lines, button: { label: "مو أنا — أمّن حسابي", url: `${base}/#/settings?tab=security` } }),
-      }).catch(() => undefined);
+      }).catch(() => ({ ok: false }));
+      mailed = sent.ok;
     }
+    if (!mailed || u.role === "staff") await bell();
     return "new";
   } catch (e) {
     console.error("noteLogin failed", String(e).slice(0, 200));

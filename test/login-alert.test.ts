@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
-import { DB, resetDb } from "./helpers";
-import { deviceLabel } from "../src/worker/services/logins";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DB, TEST_ENV, resetDb } from "./helpers";
+import { deviceLabel, noteLogin } from "../src/worker/services/logins";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -29,6 +29,33 @@ describe("«دخول من جهاز جديد»", () => {
     expect(a[0].title).toContain("دخول جديد");
     expect(a[0].body).toContain("Safari على iPhone");
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM known_devices").first<{ n: number }>())!.n).toBe(2);
+  });
+
+  it("with a confirmed email the holder is told by email only; the bell steps in when the email fails, and for a staff login", async () => {
+    const env = { ...TEST_ENV, DB, RESEND_API_KEY: "test_key" } as any;
+    let ok = true;
+    const mails: string[] = [];
+    vi.stubGlobal("fetch", async (_: unknown, init?: RequestInit) => {
+      if (ok) mails.push(String(JSON.parse(String(init?.body)).to));
+      return new Response(JSON.stringify(ok ? { id: "m1" } : { message: "no" }), { status: ok ? 200 : 422 });
+    });
+    try {
+      const id = (await DB.prepare("SELECT id FROM admin_users").first<{ id: number }>())!.id;
+      const u = { id, username: "admin", tenant_id: 1, email: "a@example.com", email_verified_at: 1, role: null as string | null };
+      expect(await noteLogin(env, u, "web", CHROME_WIN, "SA")).toBe("first");
+      expect(await noteLogin(env, u, "web", SAFARI_IPHONE, "YE")).toBe("new");
+      expect(mails).toEqual(["a@example.com"]);
+      expect(await alerts()).toEqual([]);
+      ok = false;
+      await noteLogin(env, u, "device", SAFARI_IPHONE, "YE");
+      expect(await alerts()).toHaveLength(1);
+      ok = true;
+      await noteLogin(env, { ...u, role: "staff" }, "device", CHROME_WIN, "SA");
+      expect(mails).toHaveLength(2);
+      expect(await alerts()).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("a wrong password remembers nothing and alerts nothing", async () => {

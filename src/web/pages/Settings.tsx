@@ -356,7 +356,7 @@ function AiRepliesCard() {
 
 const COUNTRY_AR: Record<string, string> = { SA: "السعودية", YE: "اليمن", AE: "الإمارات", KW: "الكويت", QA: "قطر", BH: "البحرين", OM: "عُمان", EG: "مصر", JO: "الأردن", IQ: "العراق", TR: "تركيا", US: "أمريكا", GB: "بريطانيا" };
 
-/** The devices this login has used; a login from a new one sends «دخول جديد» to the bell (and the confirmed email). */
+/** The devices this login has used; a login from a new one is told by email (the bell only without a confirmed one). */
 function KnownDevices() {
   const { data } = useAsync(() => api<Array<{ label: string; country: string | null; first_seen_at: number; last_seen_at: number }>>("/api/auth/devices").catch(() => []), []);
   if (!data?.length) return null;
@@ -371,7 +371,7 @@ function KnownDevices() {
           </li>
         ))}
       </ul>
-      <p className="muted mt-2 text-xs">🔐 أي دخول من جهاز جديد يوصلك عنه إشعار (وإيميل لو إيميلك مؤكَّد). إذا شفت جهاز ما تعرفه: غيّر كلمة المرور واضغط «إنهاء الجلسات الأخرى».</p>
+      <p className="muted mt-2 text-xs">🔐 أي دخول من جهاز جديد يوصلك عنه إيميل على إيميلك المؤكَّد (وإذا ما عندك إيميل مؤكَّد يوصلك إشعار هنا). إذا شفت جهاز ما تعرفه: غيّر كلمة المرور واضغط «إنهاء الجلسات الأخرى».</p>
     </div>
   );
 }
