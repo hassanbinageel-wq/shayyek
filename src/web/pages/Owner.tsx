@@ -258,6 +258,28 @@ function CustomersTab() {
                   </div>
                 </div>
               )}
+              {LINKS.map((l) => {
+                const req = t[`${l.col}_change_request`];
+                const set = (allow: boolean, msg: string) => act(() => api(`/api/owner/tenants/${t.id}/link-change`, { body: { platform: l.platform, allow } }), msg);
+                if (req)
+                  return (
+                    <div key={l.col} className="mt-3 rounded-2xl border border-violet-400/70 bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:border-violet-700/70 dark:bg-violet-950/40 dark:text-violet-200">
+                      <b className="block">🔐 طلب تغيير {l.what}</b>
+                      <span className="block">يبغى يربط <bdi>{req.name ?? l.other}</bdi> بدل <bdi>{t[`${l.col}_bound_name`] ?? l.current}</bdi> · {fmtTime(req.at)}</span>
+                      <div className="mt-2 flex gap-2">
+                        <button className="btn btn-primary min-h-8 text-xs" onClick={() => set(true, `تمت الموافقة — يقدر يغيّر ${l.what} مرة وحدة`)}>وافق</button>
+                        <button className="btn btn-ghost min-h-8 text-xs" onClick={() => set(false, "تم رفض الطلب")}>ارفض</button>
+                      </div>
+                    </div>
+                  );
+                if (!t[`${l.col}_change_allowed`]) return null;
+                return (
+                  <div key={l.col} className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 px-3 py-2 text-xs dark:border-emerald-800/60">
+                    <span>✅ مسموح له يغيّر {l.what} مرة وحدة</span>
+                    <button className="btn btn-ghost min-h-8 text-xs" onClick={() => set(false, "أُلغي السماح")}>إلغاء</button>
+                  </div>
+                );
+              })}
               {t.ig_change_allowed && !t.ig_change_request && (
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 px-3 py-2 text-xs dark:border-emerald-800/60">
                   <span>✅ مسموح له يغيّر حساب إنستقرام مرة وحدة</span>
@@ -346,6 +368,9 @@ function CustomersTab() {
               {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
                 <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
               )}
+              {LINKS.map((l) => t[`${l.col}_bound_id`] && !t[`${l.col}_change_allowed`] && !t[`${l.col}_change_request`] && (
+                <p key={l.col} className="muted mt-2 text-[11px]">🔐 {l.what}: مقفل على <bdi>{t[`${l.col}_bound_name`] ?? l.current}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/link-change`, { body: { platform: l.platform, allow: true } }), `مسموح له يغيّر ${l.what} مرة وحدة`)}>اسمح بالتغيير</button></p>
+              ))}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setPlanFor(t)}><Icon name="zap" size={15} />الباقة</button>
                 {!t.is_owner && <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setMessageFor(t)}><Icon name="send" size={15} />رسالة</button>}
@@ -407,6 +432,11 @@ function PlatformLogos({ t }: { t: any }) {
     </div>
   );
 }
+/** What a customer is locked to besides Instagram (each has its own one-time pass). */
+const LINKS = [
+  { platform: "facebook", col: "fb", what: "صفحة فيسبوك", other: "صفحة ثانية", current: "صفحته الحالية" },
+  { platform: "whatsapp", col: "wa", what: "رقم واتساب", other: "رقم ثاني", current: "رقمه الحالي" },
+] as const;
 function PlatformLines({ t }: { t: any }) {
   return (
     <span className="muted block">

@@ -129,6 +129,40 @@ describe("Facebook Pages: connection (phase 1)", () => {
     expect((await loginBack(A)).status).toBe(200);
   });
 
+  it("the lock outlives a disconnect: another page needs the owner's pass, once; a page left by one customer moves without its data", async () => {
+    stubGraph([{ id: "111", name: "صفحة 1" }]);
+    await loginBack(A);
+    await DB.prepare("INSERT INTO facebook_events (page_id, kind, payload, received_at) VALUES ('111', 'feed', '{}', 1)").run();
+    await call("/api/facebook", A, "DELETE");
+    stubGraph([{ id: "333", name: "صفحة 3" }]);
+    for (let i = 0; i < 2; i++) {
+      const r = await loginBack(A);
+      expect(r.status).toBe(409);
+      expect(r.text).toContain("موافقة الإدارة");
+    }
+    const rung = (await DB.prepare("SELECT tenant_id FROM app_notifications WHERE title LIKE '%طلب تغيير صفحة فيسبوك%'").all<any>()).results;
+    expect(rung.map((x) => x.tenant_id)).toEqual([1]); // the owner, once
+    const row = async () => j(await call("/api/owner/tenants", OWNER)).find((t: any) => t.id === tA);
+    expect(await row()).toMatchObject({ fb_bound_name: "صفحة 1", fb_change_allowed: 0, fb_change_request: { id: "333", name: "صفحة 3" } });
+    // only the owner gives the pass
+    expect((await call(`/api/owner/tenants/${tA}/link-change`, A, "POST", { platform: "facebook", allow: true })).status).toBe(403);
+    expect((await call(`/api/owner/tenants/${tA}/link-change`, OWNER, "POST", { platform: "facebook", allow: true })).status).toBe(200);
+    expect((await loginBack(A)).status).toBe(200);
+    expect(await row()).toMatchObject({ fb_bound_id: "333", fb_change_allowed: 0, fb_change_request: null });
+    stubGraph([{ id: "444", name: "صفحة 4" }]);
+    expect((await loginBack(A)).status).toBe(409); // used up
+    // with a pass while connected, the new page replaces the old one
+    await call(`/api/owner/tenants/${tA}/link-change`, OWNER, "POST", { platform: "facebook", allow: true });
+    expect((await loginBack(A)).status).toBe(200);
+    expect((await DB.prepare("SELECT page_id FROM facebook_pages WHERE tenant_id = ? AND status = 'active'").bind(tA).all<any>()).results).toEqual([{ page_id: "444" }]);
+    // the page A left goes to B, without A's events
+    await call(`/api/owner/tenants/${tB}/plan`, OWNER, "POST", { plan_id: "max", days: 30 });
+    stubGraph([{ id: "111", name: "صفحة 1" }]);
+    expect((await loginBack(B)).status).toBe(200);
+    const events = async (t: number) => (await DB.prepare("SELECT COUNT(*) AS n FROM facebook_events WHERE page_id IN (SELECT page_id FROM facebook_pages WHERE tenant_id = ?)").bind(t).first<any>()).n;
+    expect([await events(tA), await events(tB)]).toEqual([1, 0]);
+  });
+
   it("a state from the Instagram login cannot finish a Facebook login", async () => {
     stubGraph([{ id: "111", name: "صفحة 1" }]);
     const ig = new URL(j(await call("/api/account/connect", A, "POST", {})).url);

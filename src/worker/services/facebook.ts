@@ -1,3 +1,4 @@
+import { bindLink, linkRefusal, retireLink } from "./linklock";
 import type { Env } from "../env";
 import { all, first, run } from "../lib/db";
 import { decryptSecret, encryptSecret, randomToken } from "../lib/crypto";
@@ -91,7 +92,10 @@ export async function choosePage(env: Env, pendingId: string, tenantId: number, 
   const other = await first<{ tenant_id: number }>(env.DB, "SELECT tenant_id FROM facebook_pages WHERE page_id = ? AND status != 'disconnected'", pageId);
   if (other && other.tenant_id !== tenantId) throw new FbConnectError("owned_by_other_customer", "هذه الصفحة مربوطة بحساب عميل آخر");
   const mine = await first<{ page_id: string }>(env.DB, "SELECT page_id FROM facebook_pages WHERE tenant_id = ? AND status != 'disconnected' AND page_id != ?", tenantId, pageId);
-  if (mine) throw new FbConnectError("locked", "اشتراكك مربوط بصفحة فيسبوك ثانية — لتغييرها تواصل مع الدعم");
+  const refusal = await linkRefusal(env, tenantId, "facebook", pageId, page.name || null);
+  if (refusal) throw new FbConnectError("locked", refusal);
+  if (mine) await disconnectPage(env, tenantId, f); // allowed to switch: the new page replaces the old one
+  await retireLink(env, tenantId, "facebook", pageId);
   const sealed = await encryptSecret(page.token, env.TOKEN_ENC_KEY, pageAad(pageId));
   // Ask Meta to send this page's comments and messages to us.
   let webhook = "subscribed";
@@ -110,6 +114,7 @@ export async function choosePage(env: Env, pendingId: string, tenantId: number, 
        fb_user_id = COALESCE(excluded.fb_user_id, facebook_pages.fb_user_id), scopes = excluded.scopes`,
     tenantId, pageId, page.name, page.picture, sealed.ciphertext, sealed.iv, webhook, now, now, page.fb_user_id ?? null, page.scopes ?? null,
   );
+  await bindLink(env, tenantId, "facebook", pageId, page.name || null);
   await run(env.DB, "DELETE FROM facebook_oauth_pending WHERE id = ?", pendingId);
   return { page_id: pageId, name: page.name, webhook_status: webhook };
 }

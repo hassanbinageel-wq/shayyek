@@ -1,3 +1,4 @@
+import { bindLink, linkRefusal, retireLink } from "./linklock";
 import type { Env } from "../env";
 import { all, first, getSetting, OWNER_TENANT, run } from "../lib/db";
 import { decryptSecret, encryptSecret } from "../lib/crypto";
@@ -84,6 +85,14 @@ function sixDigits(): string {
   return String(100000 + (a[0] % 900000));
 }
 
+/** The subscription's lock on its number (or the owner's pass), then the previous number is replaced. */
+async function makeRoom(env: Env, tenantId: number, phoneNumberId: string, display: string | null, replaces: boolean, f: Fetch): Promise<void> {
+  const refusal = await linkRefusal(env, tenantId, "whatsapp", phoneNumberId, display);
+  if (refusal) throw new WaConnectError("locked", refusal);
+  if (replaces) await disconnectWhatsapp(env, tenantId, f);
+  await retireLink(env, tenantId, "whatsapp", phoneNumberId);
+}
+
 /**
  * Finish Embedded Signup (server to server, as Meta asks): exchange the code for the business token, read the number,
  * subscribe the app to the WABA's webhooks, and register the number for Cloud API (skipped for a WhatsApp Business app
@@ -99,7 +108,6 @@ export async function completeSignup(
   const other = await first<{ tenant_id: number }>(db, "SELECT tenant_id FROM whatsapp_accounts WHERE phone_number_id = ? AND status = 'active'", input.phone_number_id);
   if (other && other.tenant_id !== tenantId) throw new WaConnectError("owned_by_other_customer", "هذا الرقم مربوط بحساب عميل آخر");
   const mine = await first<{ phone_number_id: string }>(db, "SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ? AND status = 'active' AND phone_number_id != ?", tenantId, input.phone_number_id);
-  if (mine) throw new WaConnectError("locked", "اشتراكك مربوط برقم واتساب ثاني — افصله أول من «الربط»");
 
   const base = graph(env);
   const tok = await getJson(f, `${base}/oauth/access_token?${new URLSearchParams({ client_id: env.FACEBOOK_APP_ID!, client_secret: env.FACEBOOK_APP_SECRET!, code: input.code })}`);
@@ -107,6 +115,7 @@ export async function completeSignup(
   if (!token) throw new WaConnectError("token", "تعذّر إكمال الربط مع Meta");
   const auth = { Authorization: `Bearer ${token}` };
   const num = await getJson(f, `${base}/${encodeURIComponent(input.phone_number_id)}?fields=display_phone_number,verified_name`, { headers: auth }).catch(() => ({}));
+  await makeRoom(env, tenantId, input.phone_number_id, num.display_phone_number ? String(num.display_phone_number) : null, !!mine, f);
   let webhook = "subscribed";
   try {
     await getJson(f, `${base}/${encodeURIComponent(input.waba_id)}/subscribed_apps`, { method: "POST", headers: auth });
@@ -137,6 +146,7 @@ export async function completeSignup(
     tenantId, input.waba_id, input.phone_number_id, input.business_id ?? null, num.display_phone_number ? String(num.display_phone_number) : null, num.verified_name ? String(num.verified_name) : null,
     sealed.ciphertext, sealed.iv, webhook, input.coexistence ? 1 : 0, now, now,
   );
+  await bindLink(env, tenantId, "whatsapp", input.phone_number_id, num.display_phone_number ? String(num.display_phone_number) : null);
   return { phone_number_id: input.phone_number_id, display_phone: num.display_phone_number ?? null, verified_name: num.verified_name ?? null, webhook_status: webhook };
 }
 
@@ -155,7 +165,6 @@ export async function manualConnect(
   const other = await first<{ tenant_id: number }>(db, "SELECT tenant_id FROM whatsapp_accounts WHERE phone_number_id = ? AND status = 'active'", input.phone_number_id);
   if (other && other.tenant_id !== tenantId) throw new WaConnectError("owned_by_other_customer", "هذا الرقم مربوط بحساب عميل آخر");
   const mine = await first(db, "SELECT 1 FROM whatsapp_accounts WHERE tenant_id = ? AND status = 'active' AND phone_number_id != ?", tenantId, input.phone_number_id);
-  if (mine) throw new WaConnectError("locked", "مربوط رقم واتساب ثاني — افصله أول");
   const base = graph(env);
   const auth = { Authorization: `Bearer ${input.access_token}` };
   let nums: any;
@@ -166,6 +175,7 @@ export async function manualConnect(
   }
   const num = (Array.isArray(nums?.data) ? nums.data : []).find((n: any) => String(n?.id) === input.phone_number_id);
   if (!num) throw new WaConnectError("number_not_in_waba", "معرّف الرقم مو تابع لحساب واتساب هذا");
+  await makeRoom(env, tenantId, input.phone_number_id, num.display_phone_number ? String(num.display_phone_number) : null, !!mine, f);
   let webhook = "subscribed";
   try {
     await getJson(f, `${base}/${encodeURIComponent(input.waba_id)}/subscribed_apps`, { method: "POST", headers: auth });
@@ -185,6 +195,7 @@ export async function manualConnect(
        connected_at = COALESCE(whatsapp_accounts.connected_at, excluded.connected_at), updated_at = excluded.updated_at`,
     tenantId, input.waba_id, input.phone_number_id, display, name, sealed.ciphertext, sealed.iv, webhook, now, now,
   );
+  await bindLink(env, tenantId, "whatsapp", input.phone_number_id, display);
   return { phone_number_id: input.phone_number_id, display_phone: display, verified_name: name, webhook_status: webhook };
 }
 

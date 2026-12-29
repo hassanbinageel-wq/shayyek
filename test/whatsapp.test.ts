@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DB, TEST_ENV, resetDb } from "./helpers";
 import { encryptSecret } from "../src/worker/lib/crypto";
 import { WA_STARTERS } from "../src/shared/watemplate";
-import { completeSignup, createTemplate, templateProblem, handleWaMessage, listTemplates, manualConnect, templateVars, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
+import { completeSignup, disconnectWhatsapp, createTemplate, templateProblem, handleWaMessage, listTemplates, manualConnect, templateVars, waMessagesOf, WaConnectError, type WaIncoming } from "../src/worker/services/whatsapp";
 
 const BASE = "https://hsn.example.workers.dev";
 const SELF = (exports as any).default as { fetch: (r: Request) => Promise<Response> };
@@ -158,6 +158,22 @@ describe("Embedded Signup", () => {
     sent = [];
     await completeSignup(env, tB, { code: "CODE_1234567890", waba_id: "W8", phone_number_id: "P8", coexistence: true }, graph);
     expect(sent.some((x) => x.url.endsWith("/register"))).toBe(false);
+  });
+
+  it("a customer stays on their number even after disconnecting it; the owner's pass allows one switch", async () => {
+    const env = { ...TEST_ENV, DB, FACEBOOK_APP_ID: "1", FACEBOOK_APP_SECRET: "s" } as any;
+    const signup = (t: number, n: string) => completeSignup(env, t, { code: "CODE_1234567890", waba_id: `W${n}`, phone_number_id: `P${n}`, coexistence: true }, graph);
+    await signup(tA, "9");
+    await disconnectWhatsapp(env, tA, graph);
+    await signup(tA, "9"); // the same one again is fine
+    await disconnectWhatsapp(env, tA, graph);
+    await expect(signup(tA, "7")).rejects.toMatchObject({ code: "locked" });
+    await signup(tB, "8"); // another customer is not affected
+    expect((await call(`/api/owner/tenants/${tA}/link-change`, B, "POST", { platform: "whatsapp", allow: true })).status).toBe(403);
+    expect((await call(`/api/owner/tenants/${tA}/link-change`, OWNER, "POST", { platform: "whatsapp", allow: true })).status).toBe(200);
+    await signup(tA, "7");
+    await expect(signup(tA, "6")).rejects.toMatchObject({ code: "locked" });
+    expect((await DB.prepare("SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ? AND status = 'active'").bind(tA).all<any>()).results).toEqual([{ phone_number_id: "P7" }]);
   });
 
   it("the signup link is one-time and tied to the customer", async () => {

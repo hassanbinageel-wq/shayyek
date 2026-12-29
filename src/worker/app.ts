@@ -2032,6 +2032,30 @@ export function createApp() {
     );
     return c.json({ ok: true });
   });
+  // The same for the Facebook Page and the WhatsApp number.
+  owner.post("/tenants/:id/link-change", async (c) => {
+    const id = idParam(c);
+    const p = await parseBody(c, z.object({ platform: z.enum(["facebook", "whatsapp"]), allow: z.boolean() }));
+    if (!p.ok) return p.res;
+    const t = id && (await first<{ is_owner: number }>(c.env.DB, "SELECT is_owner FROM tenants WHERE id = ?", id));
+    if (!t || t.is_owner) return apiError(c, 404, "not_found", "العميل غير موجود");
+    const fb = p.data.platform === "facebook";
+    const col = fb ? "fb" : "wa";
+    const what = fb ? "صفحة فيسبوك" : "رقم واتساب";
+    await run(c.env.DB, `UPDATE tenants SET ${col}_change_allowed = ?, ${col}_change_request = NULL, updated_at = ? WHERE id = ?`, p.data.allow ? 1 : 0, Date.now(), id);
+    await audit(c.env.DB, T(c), c.get("session").username, p.data.allow ? `owner.${col}_change_allowed` : `owner.${col}_change_refused`, String(id));
+    await notify(
+      c.env,
+      id as number,
+      "service",
+      p.data.allow
+        ? `✅ تمت الموافقة على تغيير ${what}\n${fb ? "اربط صفحتك الجديدة" : "اربط رقمك الجديد"} من «الربط». الموافقة لمرة وحدة.`
+        : `تغيير ${what} ما تمت الموافقة عليه\n${fb ? "اشتراكك يبقى على صفحتك الحالية" : "اشتراكك يبقى على رقمك الحالي"}. للاستفسار تواصل مع الدعم.`,
+      undefined,
+      { link: "/connection" },
+    );
+    return c.json({ ok: true });
+  });
   // Diagnosis of one customer (no tokens, message texts or follower names): checks + details to download.
   owner.get("/tenants/:id/diagnose", async (c) => {
     const id = idParam(c);
@@ -2484,6 +2508,7 @@ export function createApp() {
               (SELECT SUM(m.messages) FROM message_credits m WHERE m.tenant_id = t.id
                   AND m.cycle_key = 'c' || CAST(COALESCE(t.plan_started_at, t.created_at) AS INTEGER) || '-' || CAST(MAX(0, (CAST(? AS INTEGER) - CAST(COALESCE(t.plan_started_at, t.created_at) AS INTEGER)) / ${CYCLE_MS}) AS INTEGER)) AS messages_extra,
               t.ig_bound_username, t.ig_change_allowed, t.ig_change_request,
+              t.fb_bound_name, t.fb_bound_id, t.fb_change_allowed, t.fb_change_request, t.wa_bound_name, t.wa_bound_id, t.wa_change_allowed, t.wa_change_request,
               (SELECT u.username FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS username,
               (SELECT u.email FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS email,
               (SELECT u.email_verified_at FROM admin_users u WHERE u.tenant_id = t.id ORDER BY u.id LIMIT 1) AS email_verified_at,
@@ -2520,7 +2545,7 @@ export function createApp() {
     );
     // Instagram accounts that already used the free plan with another customer.
     const dup = await duplicateIgFlags(c.env.DB);
-    return c.json(rows.map((r) => ({ ...r, plan_free: !!r.plan_free, dup_ig: dup.get(r.id) ?? null, ig_change_allowed: !!r.ig_change_allowed, ig_change_request: r.ig_change_request ? JSON.parse(r.ig_change_request) : null })));
+    return c.json(rows.map((r) => ({ ...r, plan_free: !!r.plan_free, dup_ig: dup.get(r.id) ?? null, ig_change_allowed: !!r.ig_change_allowed, ig_change_request: r.ig_change_request ? JSON.parse(r.ig_change_request) : null, fb_change_request: r.fb_change_request ? JSON.parse(r.fb_change_request) : null, wa_change_request: r.wa_change_request ? JSON.parse(r.wa_change_request) : null })));
   });
   // Who is online / last seen, for the customer list's refresh every minute: sessions only, nothing else.
   owner.get("/presence", async (c) => {

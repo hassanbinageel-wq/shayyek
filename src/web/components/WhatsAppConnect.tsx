@@ -103,7 +103,7 @@ export function WhatsAppConnect({ isOwner, initial }: { isOwner: boolean; initia
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  if (!(await askConfirm({ title: "فصل رقم واتساب؟", message: "يتوقف استقبال رسائل الرقم ويُحذف تفويضه. المحادثات السابقة تبقى في «الرسائل».", confirmLabel: "افصل", danger: true }))) return;
+                  if (!(await askConfirm({ title: "فصل رقم واتساب؟", message: "يتوقف استقبال رسائل الرقم ويُحذف تفويضه. المحادثات السابقة تبقى في «الرسائل». تقدر تربط نفس الرقم من جديد — ربط رقم ثاني يحتاج موافقة الإدارة.", confirmLabel: "افصل", danger: true }))) return;
                   await api("/api/whatsapp", { method: "DELETE" });
                   toast("تم فصل الرقم");
                   reload();
