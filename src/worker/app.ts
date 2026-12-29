@@ -6616,6 +6616,7 @@ export function createApp() {
         db.prepare(`UPDATE webhook_events SET text = NULL, sender_username = NULL, payload = '{}' WHERE account_ig_id IN ${TENANT_IG_IDS}`).bind(t),
         db.prepare("DELETE FROM audit_logs WHERE tenant_id = ?").bind(t),
         db.prepare("DELETE FROM facebook_events WHERE page_id IN (SELECT page_id FROM facebook_pages WHERE tenant_id = ?)").bind(t),
+        db.prepare("DELETE FROM whatsapp_events WHERE phone_number_id IN (SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ?)").bind(t),
       ]);
     } else {
       await db.batch([
@@ -6627,10 +6628,14 @@ export function createApp() {
         db.prepare(`UPDATE action_jobs SET payload = '{}', result = NULL WHERE status NOT IN ('pending','processing','retry_scheduled') AND account_id IN ${ACC}`).bind(t),
         db.prepare(`UPDATE webhook_events SET text = NULL, sender_username = NULL, sender_id = NULL, payload = '{}' WHERE account_ig_id IN ${TENANT_IG_IDS}`).bind(t),
         db.prepare("DELETE FROM facebook_events WHERE page_id IN (SELECT page_id FROM facebook_pages WHERE tenant_id = ?)").bind(t),
+        db.prepare("DELETE FROM whatsapp_events WHERE phone_number_id IN (SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ?)").bind(t),
         db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE tenant_id = ?)").bind(t),
         db.prepare("DELETE FROM fb_participants WHERE tenant_id = ?").bind(t),
         // The reply log keeps only what stops a second reply to the same comment.
         db.prepare("UPDATE facebook_replies SET from_id = '', keyword = NULL WHERE tenant_id = ?").bind(t),
+        db.prepare("DELETE FROM wa_messages WHERE participant_id IN (SELECT id FROM wa_participants WHERE tenant_id = ?)").bind(t),
+        db.prepare("DELETE FROM wa_participants WHERE tenant_id = ?").bind(t),
+        db.prepare("UPDATE whatsapp_replies SET user_id = '', keyword = NULL WHERE tenant_id = ?").bind(t),
       ]);
     }
     await audit(db, t, c.get("session").username, "data.deleted", p.data.scope);

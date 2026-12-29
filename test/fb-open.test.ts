@@ -90,4 +90,32 @@ describe("Facebook data follows the customer's retention and deletion", () => {
     expect(await counts(tB, "PB")).toEqual([1, 1, 1, 1]);
     expect(await DB.prepare("SELECT from_id FROM facebook_replies WHERE tenant_id = ?").bind(tB).first()).toEqual({ from_id: "u1" });
   });
+
+  it("WhatsApp conversations follow the same retention and deletion, for the caller only", async () => {
+    await DB.batch(["whatsapp_events", "wa_messages", "wa_participants", "whatsapp_replies", "whatsapp_accounts"].map((x) => DB.prepare(`DELETE FROM ${x}`)));
+    const wa = async (tenant: number, phone: string, at: number) => {
+      await DB.prepare("INSERT OR IGNORE INTO whatsapp_accounts (tenant_id, waba_id, phone_number_id, status, updated_at) VALUES (?, ?, ?, 'active', 0)").bind(tenant, `w${phone}`, phone).run();
+      await DB.prepare("INSERT INTO whatsapp_events (phone_number_id, kind, payload, received_at) VALUES (?, 'message', '{}', ?)").bind(phone, at).run();
+      const p = await DB.prepare("INSERT INTO wa_participants (tenant_id, phone_number_id, user_id, last_message_at, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(tenant, phone, `u${at}`, at, at).first<{ id: number }>();
+      await DB.prepare("INSERT INTO wa_messages (participant_id, direction, source, text, created_at) VALUES (?, 'in', 'user', 'رسالة', ?)").bind(p!.id, at).run();
+      await DB.prepare("INSERT INTO whatsapp_replies (tenant_id, phone_number_id, mid, user_id, created_at) VALUES (?, ?, ?, 'u1', ?)").bind(tenant, phone, `${phone}_${at}`, at).run();
+    };
+    const n = async (tenant: number, phone: string) =>
+      Promise.all(
+        [
+          DB.prepare("SELECT COUNT(*) AS n FROM whatsapp_events WHERE phone_number_id = ?").bind(phone),
+          DB.prepare("SELECT COUNT(*) AS n FROM wa_messages WHERE participant_id IN (SELECT id FROM wa_participants WHERE tenant_id = ?)").bind(tenant),
+          DB.prepare("SELECT COUNT(*) AS n FROM wa_participants WHERE tenant_id = ?").bind(tenant),
+          DB.prepare("SELECT COUNT(*) AS n FROM whatsapp_replies WHERE tenant_id = ?").bind(tenant),
+        ].map(async (q) => (await q.first<{ n: number }>())!.n),
+      );
+    await wa(tA, "11", NOW - 100 * DAY);
+    await wa(tA, "11", NOW - DAY);
+    await wa(tB, "22", NOW - DAY);
+    await cleanup(DB, NOW);
+    expect(await n(tA, "11")).toEqual([1, 1, 1, 1]);
+    expect((await call("/api/data/delete", A, "POST", { scope: "all_personal", confirm: "DELETE" })).status).toBe(200);
+    expect(await n(tA, "11")).toEqual([0, 0, 0, 1]);
+    expect(await n(tB, "22")).toEqual([1, 1, 1, 1]);
+  });
 });

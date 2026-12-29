@@ -96,6 +96,11 @@ async function cleanupTenant(db: D1Database, tenantId: number, now: number): Pro
     db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE tenant_id = ?) AND created_at < ?").bind(tenantId, scrubBefore),
     db.prepare("DELETE FROM fb_participants WHERE tenant_id = ? AND MAX(created_at, COALESCE(last_message_at, 0), COALESCE(last_user_message_at, 0)) < ?").bind(tenantId, scrubBefore),
     db.prepare("DELETE FROM facebook_replies WHERE tenant_id = ? AND created_at < ?").bind(tenantId, deleteBefore),
+    // WhatsApp number: the same.
+    db.prepare("DELETE FROM whatsapp_events WHERE phone_number_id IN (SELECT phone_number_id FROM whatsapp_accounts WHERE tenant_id = ?) AND received_at < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM wa_messages WHERE participant_id IN (SELECT id FROM wa_participants WHERE tenant_id = ?) AND created_at < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM wa_participants WHERE tenant_id = ? AND MAX(created_at, COALESCE(last_message_at, 0), COALESCE(last_user_message_at, 0)) < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM whatsapp_replies WHERE tenant_id = ? AND created_at < ?").bind(tenantId, deleteBefore),
   ]);
 }
 

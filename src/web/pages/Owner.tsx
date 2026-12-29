@@ -303,6 +303,19 @@ function CustomersTab() {
                 </div>
               )}
               {!t.is_owner && (
+                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
+                  <Toggle
+                    checked={!!t.facebook_extras_access}
+                    onChange={async (v) => {
+                      if (v && !(await askConfirm({ title: `«${t.name}» حساب مراجعة Meta؟`, message: "يشوف نشر منشورات فيسبوك وجدولتها وإحصائيات الصفحة، وربط فيسبوك عنده يطلب الصلاحيتين الجديدتين. افتحه لحساب المراجعة فقط، لأن ربط أي عميل ثاني ممكن يفشل قبل موافقة Meta.", confirmLabel: "افتح له" }))) return;
+                      act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "صار حساب مراجعة Meta" : "رجع حساب عادي");
+                    }}
+                    label="حساب مراجعة Meta"
+                    description="يفتح له نشر فيسبوك وإحصائياته قبل الموافقة"
+                  />
+                </div>
+              )}
+              {!t.is_owner && (
                 <div className="mt-2 rounded-2xl border border-emerald-300/60 px-3 dark:border-emerald-800/60">
                   <Toggle
                     checked={!!t.whatsapp_access}

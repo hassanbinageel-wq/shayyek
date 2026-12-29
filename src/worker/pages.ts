@@ -64,11 +64,12 @@ export function privacyPage(baseUrl: string, lang: Lang = "ar"): string {
       "Privacy Policy",
       `<h1>Privacy Policy — Shayyek</h1>
 <p>Service operator and data controller: ${esc(OPERATOR.nameEn)} (${esc(OPERATOR.name)}), ${esc(CR_EN)}${esc(OPERATOR.addressEn)}.</p>
-<p>Shayyek is a tool that the owner of a professional Instagram account uses to automate replies to comments, story replies and mentions on their own account, and to comments and Messenger messages on a Facebook Page they manage, through Meta's official APIs.</p>
+<p>Shayyek is a tool that the owner of a professional Instagram account uses to automate replies to comments, story replies and mentions on their own account, and to comments and Messenger messages on a Facebook Page they manage, and to WhatsApp messages on their own business number, through Meta's official APIs.</p>
 <h2>Data we process</h2>
 <ul>
 <li>Official Instagram-scoped IDs of people who comment on or message the account, and their username when it is included in the event.</li>
 <li>If the account owner connects a Facebook Page: the Page's name, picture and access token (stored encrypted), the official IDs of people who comment on or message the Page, their name and profile picture when Meta provides them, and the text of those comments and Messenger messages, to reply to them and show them to the account owner.</li>
+<li>If the account owner connects a WhatsApp Business number: the number, its display name and access token (stored encrypted), its message templates, the WhatsApp ID of people who message the number, their phone number and name when WhatsApp shares them, and the text and delivery status of the messages, to reply to them and show them to the account owner.</li>
 <li>The text of the received comment or message, to match it against the campaign keywords.</li>
 <li>The text of direct-message conversations with the account, to show them to the account owner in the inbox inside the tool.</li>
 <li>Whether a person follows the account (follower / not a follower / unknown), through the official User Profile API, when allowed.</li>
@@ -79,10 +80,11 @@ export function privacyPage(baseUrl: string, lang: Lang = "ar"): string {
 <li>Payments: card payments are processed by the licensed payment gateway Moyasar. We never see or store card numbers; we keep only the amount, the plan or message pack, the status and the transaction reference.</li>
 <li>If the account owner connects their store (Salla) with read-only permissions: product data (name, price, cost price, link, image) and only the order data needed for analytics (amount, discount, shipping, tax, status, coupon, payment method, city, products, time, and a one-way hash of the customer ID to tell new from returning customers) — without the buyer's name, phone, email or detailed address.</li>
 <li>If the account owner uses scheduled publishing: the photos and videos they upload for their own account, kept privately until the post is published and then deleted automatically (or one day after a cancellation or failure).</li>
-<li>If the account owner allows the insights permission: aggregated Instagram numbers for their own posts (views, reach, likes, saves, shares) and aggregated audience data (age, gender, countries) as returned by Meta, not linked to any person.</li>
+<li>If the account owner allows the insights permission: aggregated Instagram numbers for their own posts (views, reach, likes, saves, shares) and aggregated audience data (age, gender, countries) as returned by Meta, not linked to any person. For a connected Facebook Page: aggregated Page numbers (followers, views, reach, engagement), shown only to its owner.</li>
+<li>If the account owner publishes to their Facebook Page: the text, link and images they write or upload for that post. Our copy of the images is deleted once Facebook has them.</li>
 </ul>
 <h2>Service providers</h2>
-<p>Cloudflare (hosting and database), Meta (Instagram, Facebook and Messenger APIs), Resend (account emails), Moyasar (card payments), Salla (only if the customer connects their store) and Anthropic (only if the customer turns on smart replies: the text of the comment being answered and the business description the customer wrote, to word the public reply). Each receives only what its part of the service needs.</p>
+<p>Cloudflare (hosting and database), Meta (Instagram, Facebook, Messenger and WhatsApp APIs), Resend (account emails), Moyasar (card payments), Salla (only if the customer connects their store) and Anthropic (only if the customer turns on smart replies: the text of the comment being answered and the business description the customer wrote, to word the public reply). Each receives only what its part of the service needs.</p>
 <h2>What we never do</h2>
 <ul><li>We never ask for an Instagram or Facebook password.</li><li>We do not sell or share data with third parties for advertising.</li><li>We do not collect follower lists and do not use scraping.</li></ul>
 <h2>Retention and deletion</h2>
@@ -97,11 +99,12 @@ ${contact(lang)}
     "سياسة الخصوصية",
     `<h1>سياسة الخصوصية — شيّك</h1>
 <p>مشغّل الخدمة والمسؤول عن البيانات: ${esc(OPERATOR.name)}، ${esc(CR_AR)}${esc(OPERATOR.address)}.</p>
-<p>شيّك أداة يستخدمها صاحب الحساب لأتمتة الرد على التعليقات وردود الستوري والإشارات في حسابه الاحترافي على إنستقرام، وعلى التعليقات ورسائل ماسنجر في صفحة فيسبوك يديرها، عبر واجهات Meta الرسمية.</p>
+<p>شيّك أداة يستخدمها صاحب الحساب لأتمتة الرد على التعليقات وردود الستوري والإشارات في حسابه الاحترافي على إنستقرام، وعلى التعليقات ورسائل ماسنجر في صفحة فيسبوك يديرها، وعلى رسائل واتساب في رقم نشاطه، عبر واجهات Meta الرسمية.</p>
 <h2>البيانات التي نعالجها</h2>
 <ul>
 <li>معرّفات Instagram الرسمية للمستخدمين الذين يعلّقون أو يراسلون الحساب (Instagram-scoped ID) واسم المستخدم عند توفره في الحدث.</li>
 <li>إذا ربط صاحب الحساب صفحة فيسبوك: اسم الصفحة وصورتها ورمز الوصول لها (مخزّن مشفّر)، والمعرّفات الرسمية لمن يعلّق على الصفحة أو يراسلها، واسمه وصورته عندما توفرهما Meta، ونص التعليقات ورسائل ماسنجر، للرد عليها وعرضها لصاحب الحساب.</li>
+<li>إذا ربط صاحب الحساب رقم واتساب للأعمال: الرقم واسمه الظاهر ورمز الوصول له (مخزّن مشفّر)، وقوالب رسائله، ومعرّف واتساب لمن يراسل الرقم، ورقم جواله واسمه عندما يشاركهما واتساب، ونص الرسائل وحالة وصولها، للرد عليها وعرضها لصاحب الحساب.</li>
 <li>نص التعليق أو الرسالة المستلمة لغرض المطابقة مع كلمات الأتمتة.</li>
 <li>نص الرسائل المتبادلة في المحادثات الخاصة مع الحساب، لعرضها لصاحب الحساب في صندوق الرسائل داخل الأداة.</li>
 <li>نتيجة التحقق من متابعة الحساب (متابع/غير متابع/غير معروف) عبر User Profile API الرسمي عند السماح بذلك.</li>
@@ -113,10 +116,11 @@ ${contact(lang)}
 <li>المدفوعات: الدفع بالبطاقة تعالجه بوابة الدفع المرخّصة «ميسّر» (Moyasar). لا نرى رقم البطاقة ولا نخزّنه؛ نحتفظ فقط بالمبلغ والباقة أو حزمة الرسائل وحالة العملية ورقمها المرجعي.</li>
 <li>إذا ربط صاحب الحساب متجره (سلة) بصلاحيات قراءة فقط: بيانات المنتجات (الاسم والسعر وسعر التكلفة والرابط والصورة) وبيانات الطلبات اللازمة للتحليل فقط (المبلغ والخصم والشحن والضريبة، الحالة، كود الخصم، طريقة الدفع، المدينة، المنتجات، الوقت، ورمز مشفّر باتجاه واحد لمعرّف العميل لتمييز العميل الجديد من المتكرر) — بدون اسم المشتري أو جواله أو بريده أو عنوانه التفصيلي.</li>
 <li>إذا استخدم صاحب الحساب جدولة النشر: الصور والفيديوهات اللي يرفعها لحسابه هو، تُحفظ بشكل خاص لين يُنشر المنشور ثم تُحذف تلقائيًا (أو بعد يوم من الإلغاء أو الفشل).</li>
-<li>إذا سمح صاحب الحساب بصلاحية الإحصاءات: أرقام إنستقرام المجمّعة لمنشورات حسابه هو فقط (المشاهدات، الوصول، الإعجابات، الحفظ، المشاركات) وإحصاءات جمهور متابعيه المجمّعة (العمر، الجنس، الدول) كما تعيدها Meta، دون ربطها بأي شخص.</li>
+<li>إذا سمح صاحب الحساب بصلاحية الإحصاءات: أرقام إنستقرام المجمّعة لمنشورات حسابه هو فقط (المشاهدات، الوصول، الإعجابات، الحفظ، المشاركات) وإحصاءات جمهور متابعيه المجمّعة (العمر، الجنس، الدول) كما تعيدها Meta، دون ربطها بأي شخص. ولصفحة فيسبوك المربوطة: أرقام الصفحة المجمّعة (المتابعون والظهور والوصول والتفاعل)، تظهر لصاحبها فقط.</li>
+<li>إذا نشر صاحب الحساب على صفحته في فيسبوك: النص والرابط والصور اللي يكتبها أو يرفعها للمنشور. نسختنا من الصور تُحذف بعد ما يستلمها فيسبوك.</li>
 </ul>
 <h2>مزوّدو الخدمة</h2>
-<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهات إنستقرام وفيسبوك وماسنجر)، Resend (إيميلات الحساب)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره)، وAnthropic (فقط إذا شغّل العميل «الردود الذكية»: نص التعليق اللي نرد عليه ووصف النشاط اللي كتبه العميل، عشان تنصاغ صيغة الرد العام). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
+<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهات إنستقرام وفيسبوك وماسنجر وواتساب)، Resend (إيميلات الحساب)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره)، وAnthropic (فقط إذا شغّل العميل «الردود الذكية»: نص التعليق اللي نرد عليه ووصف النشاط اللي كتبه العميل، عشان تنصاغ صيغة الرد العام). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
 <h2>ما لا نفعله</h2>
 <ul><li>لا نطلب كلمة مرور إنستقرام أو فيسبوك أبدًا.</li><li>لا نبيع البيانات ولا نشاركها مع أي طرف ثالث لأغراض إعلانية.</li><li>لا نجمع قوائم المتابعين ولا نستخدم scraping.</li></ul>
 <h2>الاحتفاظ والحذف</h2>
@@ -136,7 +140,7 @@ export function termsPage(lang: Lang = "ar"): string {
       `<h1>Terms of Use — Shayyek</h1>
 <p>These terms govern the use of Shayyek, provided by ${esc(OPERATOR.nameEn)} (${esc(OPERATOR.name)}), ${esc(CR_EN)}${esc(OPERATOR.addressEn)}. By creating an account or using the service you agree to them.</p>
 <h2>1. The service</h2>
-<p>Shayyek automates replies to comments, story replies, mentions and direct messages on the customer's own professional Instagram account, and to comments and Messenger messages on a Facebook Page they manage, through Meta's official APIs, with an inbox, statistics and related tools. The service depends on Meta's platform: we do not control its availability, limits or policy changes, and some features may change or stop if Meta changes them.</p>
+<p>Shayyek automates replies to comments, story replies, mentions and direct messages on the customer's own professional Instagram account, and to comments and Messenger messages on a Facebook Page they manage and WhatsApp messages on their business number, through Meta's official APIs, with an inbox, statistics and related tools. The service depends on Meta's platform: we do not control its availability, limits or policy changes, and some features may change or stop if Meta changes them.</p>
 <h2>2. Your account</h2>
 <ul><li>You must be legally able to contract and own (or be authorised to manage) the connected Instagram account, which must be a professional (business or creator) account. The same applies to a connected Facebook Page.</li>
 <li>You are responsible for keeping your login details safe and for everything done through your account and your staff accounts.</li>
@@ -173,7 +177,7 @@ ${contact(lang)}
     `<h1>شروط الاستخدام — شيّك</h1>
 <p>تنظّم هذه الشروط استخدام «شيّك» التي تقدّمها ${esc(OPERATOR.name)}، ${esc(CR_AR)}${esc(OPERATOR.address)}. بإنشاء حساب أو استخدام الخدمة فأنت توافق عليها.</p>
 <h2>1. الخدمة</h2>
-<p>شيّك تؤتمت الرد على التعليقات وردود الستوري والإشارات والرسائل الخاصة في حساب إنستقرام الاحترافي الخاص بالعميل، وعلى التعليقات ورسائل ماسنجر في صفحة فيسبوك يديرها، عبر واجهات Meta الرسمية، مع صندوق رسائل وإحصائيات وأدوات مرتبطة. تعتمد الخدمة على منصة Meta: لا نتحكم في توفرها أو حدودها أو تغيّر سياساتها، وقد تتغير بعض الميزات أو تتوقف إذا غيّرتها Meta.</p>
+<p>شيّك تؤتمت الرد على التعليقات وردود الستوري والإشارات والرسائل الخاصة في حساب إنستقرام الاحترافي الخاص بالعميل، وعلى التعليقات ورسائل ماسنجر في صفحة فيسبوك يديرها ورسائل واتساب في رقم نشاطه، عبر واجهات Meta الرسمية، مع صندوق رسائل وإحصائيات وأدوات مرتبطة. تعتمد الخدمة على منصة Meta: لا نتحكم في توفرها أو حدودها أو تغيّر سياساتها، وقد تتغير بعض الميزات أو تتوقف إذا غيّرتها Meta.</p>
 <h2>2. حسابك</h2>
 <ul><li>يجب أن تكون أهلًا للتعاقد، ومالكًا لحساب إنستقرام المربوط أو مفوّضًا بإدارته، وأن يكون الحساب احترافيًا (تجاري أو صانع محتوى). ونفس الشيء لصفحة فيسبوك المربوطة.</li>
 <li>أنت مسؤول عن حماية بيانات دخولك وعن كل ما يتم عبر حسابك وحسابات المستخدمين اللي تضيفهم.</li>
