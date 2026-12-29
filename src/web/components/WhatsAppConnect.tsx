@@ -31,10 +31,10 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
       await openOAuth(r.url);
     });
   const ok = a?.webhook_status === "subscribed";
-  const manualForm = isOwner ? (
+  const manualForm = data.manual ? (
     manual ? (
       <div className="mt-3 space-y-2 rounded-xl border border-dashed border-[var(--border)] p-3">
-        <div className="text-sm font-semibold">ربط يدوي (للمالك)</div>
+        <div className="text-sm font-semibold">ربط يدوي</div>
         <p className="muted text-[11px] leading-relaxed">من Meta: التطبيق ← WhatsApp ← API Setup. انسخ «WhatsApp Business Account ID» و«Phone number ID» ورمز الوصول. يُحفظ الرمز مشفّرًا.</p>
         <input className="input" dir="ltr" inputMode="numeric" placeholder="WhatsApp Business Account ID" value={manual.waba_id} onChange={(e) => setManual({ ...manual, waba_id: e.target.value.replace(/\D/g, "") })} />
         <input className="input" dir="ltr" inputMode="numeric" placeholder="Phone number ID" value={manual.phone_number_id} onChange={(e) => setManual({ ...manual, phone_number_id: e.target.value.replace(/\D/g, "") })} />
@@ -58,7 +58,7 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
         </div>
       </div>
     ) : (
-      <button className="muted mt-2 w-full text-center text-xs underline" onClick={() => setManual({ waba_id: a?.waba_id ?? "", phone_number_id: a?.phone_number_id ?? "", access_token: "" })}>{a ? "تحديث الرمز يدويًا (للمالك)" : "ربط يدوي برمز من Meta (للمالك)"}</button>
+      <button className="muted mt-2 w-full text-center text-xs underline" onClick={() => setManual({ waba_id: a?.waba_id ?? "", phone_number_id: a?.phone_number_id ?? "", access_token: "" })}>{a ? "تحديث الرمز يدويًا" : "ربط يدوي برمز من Meta"}</button>
     )
   ) : null;
 

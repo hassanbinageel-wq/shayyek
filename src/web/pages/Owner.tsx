@@ -307,11 +307,11 @@ function CustomersTab() {
                   <Toggle
                     checked={!!t.facebook_extras_access}
                     onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `«${t.name}» حساب مراجعة Meta؟`, message: "يشوف نشر منشورات فيسبوك وجدولتها وإحصائيات الصفحة، وربط فيسبوك عنده يطلب الصلاحيتين الجديدتين. افتحه لحساب المراجعة فقط، لأن ربط أي عميل ثاني ممكن يفشل قبل موافقة Meta.", confirmLabel: "افتح له" }))) return;
+                      if (v && !(await askConfirm({ title: `«${t.name}» حساب مراجعة Meta؟`, message: "يشوف نشر فيسبوك وإحصائياته، وواتساب (مع الربط اليدوي)، والرد اليدوي لين 7 أيام، وربط فيسبوك عنده يطلب الصلاحيات الجديدة. يحتاج الباقة الاحترافية. افتحه لحساب المراجعة فقط، لأن ربط أي عميل ثاني ممكن يفشل قبل موافقة Meta.", confirmLabel: "افتح له" }))) return;
                       act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "صار حساب مراجعة Meta" : "رجع حساب عادي");
                     }}
                     label="حساب مراجعة Meta"
-                    description="يفتح له نشر فيسبوك وإحصائياته قبل الموافقة"
+                    description="يفتح له نشر فيسبوك وإحصائياته وواتساب والرد لين 7 أيام قبل الموافقة"
                   />
                 </div>
               )}
@@ -854,7 +854,7 @@ function PlansTab() {
         <Toggle
           checked={!!settings.human_agent}
           onChange={async (on) => {
-            if (on && !(await askConfirm({ title: "تشغيل الرد بعد 24 ساعة؟", message: "العميل يقدر يرد بنفسه من «الرسائل» لين 7 أيام من آخر رسالة من الشخص — لخدمة العملاء فقط، بدون عروض.\n\nشغّله بعد ما توافق Meta على خاصية Human Agent في مراجعة التطبيق (أو للتجربة على الحسابات المختبِرة) — وإلا يرفض إنستقرام الرد.", confirmLabel: "شغّل" }))) return;
+            if (on && !(await askConfirm({ title: "تشغيل الرد بعد 24 ساعة؟", message: "العميل يقدر يرد بنفسه من «الرسائل» لين 7 أيام من آخر رسالة من الشخص — لخدمة العملاء فقط، بدون عروض.\n\nشغّله بعد ما توافق Meta على خاصية Human Agent في مراجعة التطبيق (أو للتجربة على الحسابات المختبِرة) — وإلا ترفض Meta الرد. يشمل إنستقرام وماسنجر.", confirmLabel: "شغّل" }))) return;
             saveSetting({ human_agent: on });
           }}
           label="السماح بالرد اليدوي لين 7 أيام"

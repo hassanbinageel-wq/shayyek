@@ -45,7 +45,9 @@ export async function whatsappOpenFor(db: D1Database, tenantId: number, isOwner:
     isOwner ||
     tenantId === OWNER_TENANT ||
     (await getSetting<boolean>(db, OWNER_TENANT, "whatsapp_customers", false)) === true ||
-    (await getSetting<boolean>(db, tenantId, "whatsapp_access", false)) === true
+    (await getSetting<boolean>(db, tenantId, "whatsapp_access", false)) === true ||
+    // The account given to Meta's reviewers.
+    (await getSetting<boolean>(db, tenantId, "facebook_extras_access", false)) === true
   );
 }
 

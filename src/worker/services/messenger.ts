@@ -104,13 +104,13 @@ export async function recordFbMessage(db: D1Database, m: { participantId: number
   return true;
 }
 
-/** Send a Messenger message to a person (inside the 24-hour window). */
-export async function sendMessenger(env: Env, pageId: string, psid: string, text: string | Record<string, unknown>, token: string, f: Fetch): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
+/** Send a Messenger message to a person (inside the 24-hour window; `humanAgent`: typed by a person, up to 7 days). */
+export async function sendMessenger(env: Env, pageId: string, psid: string, text: string | Record<string, unknown>, token: string, f: Fetch, humanAgent = false): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
   try {
     const r = await f(`${graph(env)}/${encodeURIComponent(pageId)}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message: typeof text === "string" ? { text } : text }),
+      body: JSON.stringify({ recipient: { id: psid }, ...(humanAgent ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : { messaging_type: "RESPONSE" }), message: typeof text === "string" ? { text } : text }),
     });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || j?.error) return { ok: false, error: String(j?.error?.message ?? `HTTP ${r.status}`).slice(0, 200) };

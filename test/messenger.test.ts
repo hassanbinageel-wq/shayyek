@@ -124,6 +124,40 @@ describe("Messenger automatic replies and inbox", () => {
     expect(j(await call(`/api/fb-inbox/${p!.id}/send`, A, "POST", { text: "هلا" }))).toMatchObject({ error: { code: "window_closed" } });
   });
 
+  it("the Meta review account answers by hand up to 7 days with the HUMAN_AGENT tag, gets WhatsApp, and nobody else does", async () => {
+    await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
+    await connectPage(tA, "PA");
+    await connectPage(tB, "PB");
+    await handleMessage(TEST_ENV, msg("PA", "هلا"), graph);
+    await handleMessage(TEST_ENV, msg("PB", "هلا"), graph);
+    stubGlobalGraph();
+    const id = async (t: number) => (await DB.prepare("SELECT id FROM fb_participants WHERE tenant_id = ?").bind(t).first<{ id: number }>())!.id;
+    const age = (h: number) => DB.prepare("UPDATE fb_participants SET last_user_message_at = ?").bind(Date.now() - h * 3600_000).run();
+    const [pa, pb] = [await id(tA), await id(tB)];
+    const send = async (h: H, p: number) => (await call(`/api/fb-inbox/${p}/send`, h, "POST", { text: "معليش على التأخير" })).status;
+    sent = [];
+    await age(30);
+    expect(await send(A, pa)).toBe(409);
+    expect((await call(`/api/owner/tenants/${tA}/facebook-extras`, OWNER, "POST", { allowed: true })).status).toBe(200);
+    expect(j(await call(`/api/fb-inbox/${pa}`, A))).toMatchObject({ window_open: false, agent_open: true });
+    expect(j(await call("/api/inbox", A))[0]).toMatchObject({ platform: "facebook", window_open: false, agent_open: true });
+    expect(await send(A, pa)).toBe(200);
+    expect(sent.at(-1)!.body).toMatchObject({ messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT", message: { text: "معليش على التأخير" } });
+    expect(j(await call("/api/whatsapp", A))).toMatchObject({ open: true, manual: true });
+    // the other customer: closed
+    expect(await send(B, pb)).toBe(409);
+    expect(j(await call("/api/whatsapp", B))).toMatchObject({ open: false, manual: false });
+    expect((await call("/api/whatsapp/manual", B, "POST", {})).status).toBe(403);
+    // inside 24 hours: a normal reply; after 7 days: closed
+    await age(2);
+    expect(await send(A, pa)).toBe(200);
+    expect(sent.at(-1)!.body).toMatchObject({ messaging_type: "RESPONSE" });
+    expect(sent.at(-1)!.body.tag).toBeUndefined();
+    await age(7 * 24 + 1);
+    expect(await send(A, pa)).toBe(409);
+    expect(sent).toHaveLength(2);
+  });
+
   it("tenant isolation: another customer cannot list, open, label or answer a Messenger conversation", async () => {
     await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
     await connectPage(tA, "PA");
