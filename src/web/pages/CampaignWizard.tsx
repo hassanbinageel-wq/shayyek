@@ -332,6 +332,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
   useEffect(() => {
     if (offer && !id && location.hash.includes("resume=1")) void resume();
   }, []);
+  // Not now: it stays kept (and shown in the automations list), and the person goes on to wherever they want.
+  const later = () => {
+    setOffer(null);
+    navigate("/campaigns");
+  };
   const discard = () => {
     clearDraft(id);
     setOffer(null);
@@ -1110,7 +1115,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
         </div>,
         document.body,
       )}
-      <Modal open={!!offer} onClose={() => setOffer(null)} title={id ? "عندك تعديل ما حفظته" : "عندك أتمتة ما كمّلتها"}>
+      <Modal open={!!offer} onClose={later} title={id ? "عندك تعديل ما حفظته" : "عندك أتمتة ما كمّلتها"}>
         {offer && (
           <div className="space-y-4">
             <p className="muted text-sm">حفظناها لك على هذا الجهاز {fmtAgo(offer.at)}.</p>
@@ -1120,7 +1125,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <div><dt className="inline font-bold">وقفت عند: </dt><dd className="inline">الخطوة {Math.min(offer.step + 1, draftSteps(offer, followStep))} من {draftSteps(offer, followStep)}</dd></div>
             </dl>
             <button type="button" className="btn btn-primary w-full" onClick={() => void resume()}>{id ? "كمّل التعديل" : `كمّل من الخطوة ${Math.min(offer.step + 1, draftSteps(offer, followStep))}`}</button>
-            <button type="button" className="btn btn-ghost w-full" onClick={discard}>{id ? "تجاهل التعديل" : "ابدأ أتمتة جديدة"}</button>
+            <button type="button" className="btn btn-ghost w-full" onClick={later}>أكمّلها لاحقًا</button>
+            <button type="button" className="muted mx-auto block min-h-10 px-3 text-sm font-semibold underline" onClick={discard}>{id ? "تجاهل التعديل" : "امسحها وابدأ من جديد"}</button>
           </div>
         )}
       </Modal>
