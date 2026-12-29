@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrandTile } from "./BrandLogos";
 import { api } from "../api";
-import { isNative, openOAuth } from "../platform";
+import { isNative, openOAuth, PLAY_BUILD } from "../platform";
 import { askConfirm } from "./Confirm";
 import { Alert, Modal, fmtTime, toast, useAsync } from "./ui";
 
@@ -21,7 +21,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
   }, [pickId]);
 
   if (!data) return null;
-  // Hidden from customers until the owner opens it (after Meta's approval) and the Meta app is set up.
+  // Hidden from customers while it is closed on the server or the Meta app is not set up.
   if (!isOwner && (!data.open || !data.configured)) return null;
   const p = data.page;
   const run = async (fn: () => Promise<void>) => {
@@ -59,7 +59,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
             <div className="muted text-xs" dir="ltr" style={{ textAlign: "right" }}>Facebook Page</div>
           </div>
           {!data.allowed && data.configured ? (
-            <span className="chip bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">الباقة الاحترافية</span>
+            <span className="chip bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">{PLAY_BUILD ? "مو ضمن باقتك" : "الباقة الاحترافية"}</span>
           ) : p ? (
             <span className={`chip ${p.webhook_status === "subscribed" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"}`}>{p.webhook_status === "subscribed" ? "● متصل" : "يحتاج إعادة ربط"}</span>
           ) : <span className="chip surface-2 muted">غير مربوط</span>}
@@ -69,7 +69,7 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
         ) : !data.allowed ? (
           <div className="mt-3 space-y-3">
             <p className="muted text-xs leading-relaxed">ردود تلقائية على تعليقات صفحتك ورسائل ماسنجر — نفس أتمتة إنستقرام.</p>
-            <a className="btn btn-ghost w-full" href="#/subscription">رقِّ باقتك</a>
+            {!PLAY_BUILD && <a className="btn btn-ghost w-full" href="#/subscription">رقِّ باقتك</a>}
           </div>
         ) : p ? (
           <div className="mt-3 space-y-3">
@@ -104,6 +104,12 @@ export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
             <p className="muted text-xs leading-relaxed">اربط <b>صفحة</b> فيسبوك عشان يرد شيّك على تعليقاتها ورسائل ماسنجر. صفحة وحدة لكل اشتراك.</p>
             <p className="rounded-xl bg-blue-50 p-2.5 text-[11px] leading-relaxed text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">ℹ️ الربط يكون لـ<b>صفحة فيسبوك</b> فقط، مو الحساب الشخصي — هذا شرط Meta لكل أدوات الرد التلقائي. ما عندك صفحة؟ سوّها من فيسبوك ← الصفحات ← إنشاء صفحة.</p>
             <button className="btn btn-primary w-full !bg-[#1877f2] !bg-none" disabled={busy} onClick={connect}>ربط صفحة فيسبوك</button>
+          </div>
+        )}
+        {data.configured && !data.extras?.open && (
+          <div className="mt-3 flex items-start gap-2 border-t border-[var(--border)] pt-3 text-xs leading-relaxed">
+            <span className="chip shrink-0 bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300">قريبًا</span>
+            <span className="muted pt-0.5">نشر المنشورات وجدولتها، وإحصائيات صفحة فيسبوك.</span>
           </div>
         )}
       </section>

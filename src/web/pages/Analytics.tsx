@@ -334,7 +334,11 @@ function FacebookAnalytics({ range, heading }: { range: { from: number; to: numb
               </div>
             ) : <p className="muted py-4 text-center text-sm">ما فيه أتمتة فيسبوك نشطة.</p>}
           </Card>
-          {!fbx.open && <p className="muted text-xs">أرقام صفحة فيسبوك نفسها (المتابعين والوصول ومرات الظهور) قريبًا — تحتاج موافقة إضافية من Meta.</p>}
+          {!fbx.open && (
+            <Card title="إحصائيات صفحة فيسبوك" action={<StatusPill kind="soon" />}>
+              <p className="muted text-sm">المتابعين والوصول ومرات الظهور على صفحتك. نضيفها أول ما توافق Meta على صلاحيتها.</p>
+            </Card>
+          )}
         </>
       ) : null}
     </>

@@ -91,6 +91,11 @@ async function cleanupTenant(db: D1Database, tenantId: number, now: number): Pro
       .prepare(`DELETE FROM conversation_flows WHERE account_id IN ${ACC} AND updated_at < ? AND state IN ('content_sent','verification_unavailable','expired','failed','cancelled')`)
       .bind(tenantId, scrubBefore),
     db.prepare(`DELETE FROM participants WHERE account_id IN ${ACC} AND updated_at < ? AND id NOT IN (SELECT participant_id FROM conversation_flows)`).bind(tenantId, scrubBefore),
+    // Facebook Page: raw events, Messenger conversations, then the reply log (it carries the dedup keys).
+    db.prepare("DELETE FROM facebook_events WHERE page_id IN (SELECT page_id FROM facebook_pages WHERE tenant_id = ?) AND received_at < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM fb_messages WHERE participant_id IN (SELECT id FROM fb_participants WHERE tenant_id = ?) AND created_at < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM fb_participants WHERE tenant_id = ? AND MAX(created_at, COALESCE(last_message_at, 0), COALESCE(last_user_message_at, 0)) < ?").bind(tenantId, scrubBefore),
+    db.prepare("DELETE FROM facebook_replies WHERE tenant_id = ? AND created_at < ?").bind(tenantId, deleteBefore),
   ]);
 }
 

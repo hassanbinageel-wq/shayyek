@@ -303,19 +303,6 @@ function CustomersTab() {
                 </div>
               )}
               {!t.is_owner && (
-                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
-                  <Toggle
-                    checked={!!t.facebook_access}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `فتح فيسبوك لـ «${t.name}»؟`, message: "يشوف ربط صفحة فيسبوك وأتمتة فيسبوك وماسنجر قبل باقي العملاء — مناسب لحساب مراجعة Meta. يحتاج الباقة الاحترافية.", confirmLabel: "افتح له" }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/facebook`, { body: { allowed: v } }), v ? "فُتح فيسبوك لهذا العميل" : "قُفل فيسبوك عن هذا العميل");
-                    }}
-                    label="فتح فيسبوك لهذا العميل"
-                    description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
-                  />
-                </div>
-              )}
-              {!t.is_owner && (
                 <div className="mt-2 rounded-2xl border border-emerald-300/60 px-3 dark:border-emerald-800/60">
                   <Toggle
                     checked={!!t.whatsapp_access}
@@ -325,19 +312,6 @@ function CustomersTab() {
                     }}
                     label="فتح واتساب لهذا العميل"
                     description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
-                  />
-                </div>
-              )}
-              {!t.is_owner && !!t.facebook_access && (
-                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
-                  <Toggle
-                    checked={!!t.facebook_extras_access}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `فتح إضافات فيسبوك لـ «${t.name}»؟`, message: "نشر منشورات فيسبوك وجدولتها، وأرقام الصفحة، وسحب فيسبوك. ربط فيسبوك عنده بيطلب صلاحيتين جديدتين ما وافقت عليها Meta بعد — لا تفتحها لحساب مراجعة Meta.", confirmLabel: "افتح له" }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "فُتحت إضافات فيسبوك لهذا العميل" : "قُفلت إضافات فيسبوك عن هذا العميل");
-                    }}
-                    label="إضافات فيسبوك (النشر، الأرقام، السحب)"
-                    description="للتجربة قبل موافقة Meta — لا تفتحها لحساب المراجعة"
                   />
                 </div>
               )}
@@ -845,17 +819,6 @@ function PlansTab() {
   };
   return (
     <div className="space-y-5">
-      <Card title="🔵 ربط فيسبوك للعملاء">
-        <Toggle
-          checked={!!settings.facebook_customers}
-          onChange={async (on) => {
-            if (on && !(await askConfirm({ title: "إظهار ربط فيسبوك للعملاء؟", message: "عملاء الباقة الاحترافية يشوفون مربع «فيسبوك» في صفحة الربط ويقدرون يربطون صفحاتهم.\n\nشغّله بعد ما توافق Meta على صلاحيات الصفحات وماسنجر في مراجعة التطبيق — قبلها ربط العملاء يفشل.", confirmLabel: "أظهر للعملاء" }))) return;
-            saveSetting({ facebook_customers: on });
-          }}
-          label="إظهار ربط صفحة فيسبوك للعملاء"
-          description={settings.facebook_customers ? "ظاهر: عملاء الباقة الاحترافية يقدرون يربطون صفحاتهم." : "مخفي: الربط لحسابك أنت فقط (للتجربة ومراجعة Meta)."}
-        />
-      </Card>
       <AiModelCard />
       <Card title={<span className="inline-flex items-center gap-2"><WhatsAppLogo size={22} />ربط واتساب</span>}>
         <Field label="رقم إعداد Embedded Signup (Configuration ID)" hint="من لوحة Meta: Facebook Login for Business ← Configurations ← إعداد «WhatsApp Embedded Signup». رقم عام وليس سرًا.">

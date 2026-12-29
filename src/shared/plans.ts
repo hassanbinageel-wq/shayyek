@@ -127,6 +127,7 @@ export function orderFeatures(order?: readonly string[] | null): string[] {
 
 /** One-line explanation of each plan point, shown in a hover box on the plans. */
 export const FEATURE_HINTS: Record<string, string> = {
+  facebook: "رد تلقائي على تعليقات صفحتك ورسائل ماسنجر، ومحادثات ماسنجر في صندوق الرسائل. نشر المنشورات وجدولتها وإحصائيات الصفحة: قريبًا.",
   utm: "يضيف لروابط أتمتتك وسوم Google Analytics، فتعرف من تقارير متجرك كم زائر وطلب جابت كل أتمتة — حتى اللي اشتروا بدون كود خصم.",
   public_reply: "رد علني قصير تحت تعليق المتابع (مثل «أرسلنا لك في الخاص») بصيغ متنوعة، إضافةً للرسالة الخاصة.",
   link_tracking: "يحوّل رابطك لرابط تتبع، وتعرف كم شخص ضغط عليه فعلًا من كل أتمتة.",
