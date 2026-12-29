@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { api } from "../api";
 import { BrandTile, FacebookLogo, InstagramLogo } from "./BrandLogos";
-import { Modal, useAsync } from "./ui";
+import { Modal, Spinner, useAsync } from "./ui";
 import { hasPlatform } from "../lib/me";
 
 export type Platform = "" | "instagram" | "facebook";
@@ -27,7 +28,15 @@ export function PlatformFilter({ value, onChange, allLabel = "كل المنصا�
 type Choice = { desc: string; onPick?: () => void; soon?: string };
 
 /** «… — على أي منصة؟»: Instagram or Facebook, as when creating an automation. A choice with `soon` is shown locked. */
-export function PlatformChooser({ open, onClose, title, instagram, facebook }: { open: boolean; onClose: () => void; title: string; instagram: Choice; facebook: Choice }) {
+export function PlatformChooser({ open, onClose, title, instagram, facebook, loading, single }: { open: boolean; onClose: () => void; title: string; instagram: Choice; facebook: Choice; loading: boolean; single: boolean }) {
+  // Pressed before the platforms are known: waits here. Instagram only: straight on to it.
+  const skip = open && !loading && single;
+  useEffect(() => {
+    if (!skip) return;
+    onClose();
+    instagram.onPick?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skip]);
   const tile = (brand: "instagram" | "facebook", name: string, choice: Choice) => {
     // A staff member without this platform sees it locked.
     const c: Choice = hasPlatform(brand) ? choice : { ...choice, onPick: undefined, soon: "هذي المنصة غير مفتوحة لك" };
@@ -50,10 +59,12 @@ export function PlatformChooser({ open, onClose, title, instagram, facebook }: {
   };
   return (
     <Modal open={open} onClose={onClose} title={title} center>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {tile("instagram", "إنستقرام", instagram)}
-        {tile("facebook", "فيسبوك", facebook)}
-      </div>
+      {loading || single ? <Spinner /> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {tile("instagram", "إنستقرام", instagram)}
+          {tile("facebook", "فيسبوك", facebook)}
+        </div>
+      )}
     </Modal>
   );
 }

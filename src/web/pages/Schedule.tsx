@@ -75,7 +75,7 @@ export function SchedulePage() {
             <p className="muted max-w-md text-sm">تقدر الحين تجدول منشورات إنستقرام. نشر المنشورات على صفحة فيسبوك يحتاج موافقة جديدة من Meta، وبنضيفه أول ما توصل.</p>
           </div>
         </Card>
-      ) : !meta || (!ready && fbx.loading) ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
+      ) : !meta || (!ready && fbx.loading) ? <Spinner /> : ready ? <Planner meta={meta} fbLoading={fbx.loading} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
     </div>
   );
 }
@@ -110,7 +110,7 @@ function PublishSetup({ meta, onChanged }: { meta: any; onChanged: () => void })
 
 // ---- calendar ------------------------------------------------------------------------------------------------------
 
-function Planner({ meta, fbAvail, fbPosts, onFbPost }: { meta: any; fbAvail: boolean; fbPosts: boolean; onFbPost: () => void }) {
+function Planner({ meta, fbLoading, fbAvail, fbPosts, onFbPost }: { meta: any; fbLoading: boolean; fbAvail: boolean; fbPosts: boolean; onFbPost: () => void }) {
   const [choose, setChoose] = useState(false);
   const off: number = meta.tz_offset_min ?? 180;
   const [view, setView] = useState<View>("month");
@@ -167,10 +167,12 @@ function Planner({ meta, fbAvail, fbPosts, onFbPost }: { meta: any; fbAvail: boo
   return (
     <Card
       title="تقويم النشر"
-      action={<button className="btn btn-primary min-h-9 text-xs" onClick={() => (fbAvail ? setChoose(true) : setEditing({}))}><Icon name="plus" size={15} />منشور جديد</button>}
+      action={<button className="btn btn-primary min-h-9 text-xs" onClick={() => setChoose(true)}><Icon name="plus" size={15} />منشور جديد</button>}
     >
       <PlatformChooser
         open={choose}
+        loading={fbLoading}
+        single={!fbAvail}
         onClose={() => setChoose(false)}
         title="منشور جديد — على أي منصة؟"
         instagram={{ desc: "منشور، ريلز، ستوري، أو ألبوم", onPick: () => setEditing({}) }}

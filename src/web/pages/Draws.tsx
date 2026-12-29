@@ -324,10 +324,12 @@ export function DrawsHomePage() {
     <div className="space-y-4">
       <DrawsTabs active="draws" note="سحب عشوائي عادل للفائزين من تعليقات منشوراتك وريلزاتك أو ردود الستوري. الاختيار يتم على الخادم بمولد أرقام عشوائية آمن.">
         {/* The empty list has its own button: one main button on the page. */}
-        {!(shown && !shown.length && (pf !== "facebook" || fbx.open)) && <button className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>+ قرعة جديدة</button>}
+        {!(shown && !shown.length && (pf !== "facebook" || fbx.open)) && <button className="btn btn-primary" onClick={() => setChoose(true)}>+ قرعة جديدة</button>}
       </DrawsTabs>
       <PlatformChooser
         open={choose}
+        loading={fbx.loading}
+        single={!fbAvail}
         onClose={() => setChoose(false)}
         title="قرعة جديدة — على أي منصة؟"
         instagram={{ desc: "من تعليقات منشور أو ريلز، أو ردود الستوري", onPick: () => setCreating(true) }}
@@ -352,7 +354,7 @@ export function DrawsHomePage() {
         ) : pf === "facebook" && !fbx.open ? (
           <p className="muted py-6 text-center text-sm">السحب من تعليقات صفحة فيسبوك قريبًا. سحوباتك الحالية كلها على إنستقرام.</p>
         ) : !shown.length ? (
-          <EmptyState icon={<Icon name="gift" size={28} />} title="ما عندك قرعة بعد" text="اختر منشور من حسابك، وشيّك يسحب الفائز من تعليقاته." action={<button type="button" className="btn btn-primary" onClick={() => (fbAvail ? setChoose(true) : setCreating(true))}>سوِّ أول قرعة</button>} />
+          <EmptyState icon={<Icon name="gift" size={28} />} title="ما عندك قرعة بعد" text="اختر منشور من حسابك، وشيّك يسحب الفائز من تعليقاته." action={<button type="button" className="btn btn-primary" onClick={() => setChoose(true)}>سوِّ أول قرعة</button>} />
         ) : (
           <div className="divide-y divide-[var(--border)]">
             {shown.map((d) => (

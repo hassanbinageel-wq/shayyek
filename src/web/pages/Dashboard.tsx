@@ -1,3 +1,4 @@
+import { NewAutomationButton } from "../components/NewAutomation";
 import { webhookLabel } from "../../shared/states";
 import { askConfirm } from "../components/Confirm";
 import { useMemo, useState } from "react";
@@ -97,7 +98,7 @@ export function DashboardPage() {
                 </button>
               ))}
             </div>
-            {hasPerm("campaigns") && <Link to="/campaigns/new" className="btn btn-primary"><Icon name="plus" size={18} />أتمتة جديدة</Link>}
+            {hasPerm("campaigns") && <NewAutomationButton />}
           </>
         }
       />
@@ -293,7 +294,7 @@ function GettingStarted({ fb, connected, igName, total, active }: { fb: any; con
     fbOffered
       ? { done: linked, title: "اربط حسابك", text: "واحد يكفي للبداية، وتقدر تضيف الثاني أي وقت. الربط رسمي عبر Meta وبدون كلمة مرور.", to: "/connection", cta: "", connect: true }
       : { done: connected, title: "اربط حساب إنستقرام حقك", text: "دقيقة وحدة عبر Meta الرسمي، بدون كلمة مرور إنستقرام. لازم يكون الحساب «احترافي» (أعمال أو صانع محتوى) — التحويل مجاني من إعدادات إنستقرام.", to: "/connection", cta: "اربط حسابي" },
-    { done: allTotal > 0, title: "أنشئ أول أتمتة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: !connected && fbPage ? "/campaigns/fb/new" : "/campaigns/new", cta: "أتمتة جديدة" },
+    { done: allTotal > 0, title: "أنشئ أول أتمتة", text: "اختر المنشور، والكلمة اللي يكتبها المتابع، والرسالة اللي توصله.", to: !connected && fbPage ? "/campaigns/fb/new" : "/campaigns?new=1", cta: "أتمتة جديدة" },
     { done: allActive > 0, title: "جرّبها ثم فعّلها", text: "المحاكاة تبيّن لك وش يصير بالضبط، بدون إرسال أي رسالة حقيقية.", to: allTotal > 0 ? "/campaigns" : "/simulator", cta: allTotal > 0 ? "الأتمتة" : "المحاكاة" },
   ];
   // Optional: the store, for orders and profit per campaign (only when the plan includes it).

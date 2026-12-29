@@ -1,3 +1,4 @@
+import { NewAutomationButton } from "./components/NewAutomation";
 import { autoAskNative, disablePush, initNativePush } from "./lib/push";
 import { PhonePrompt } from "./components/PhoneInput";
 import { PushPrompt } from "./components/PushPrompt";
@@ -634,9 +635,7 @@ export function App() {
           );
         })}
         <div className="flex justify-center">
-          {!route.startsWith("/campaigns/") && hasPerm("campaigns") && <Link to="/campaigns/new" className="grad -mt-5 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/40" aria-label="أتمتة جديدة">
-            <Icon name="plus" size={26} />
-          </Link>}
+          {!route.startsWith("/campaigns/") && hasPerm("campaigns") && <NewAutomationButton round />}
         </div>
         {(() => {
           const n = NAV.find((x) => x.to === "/inbox")!;

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { BrandTile, FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
+import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { WaCard, WaRuleEditor, type WaRule, type WaRulesData } from "../components/WhatsAppRules";
 import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
 import { AR_LABELS } from "../../shared/states";
+import { NewAutomationChooser } from "../components/NewAutomation";
 import { Alert, Badge, Modal, Spinner, fmtAgo, toast, useAsync } from "../components/ui";
 import { clearDraft, readDraft, type WizardDraft } from "../lib/wizardDraft";
 import { Icon } from "../components/Icon";
@@ -155,6 +156,19 @@ export function CampaignsPage() {
   const waAvail = !!wa.data?.allowed && !!wa.data?.account;
   const waRules = useAsync(() => (waAvail ? api<WaRulesData>("/api/whatsapp/rules") : Promise.resolve(null)), [waAvail]);
   const [waEdit, setWaEdit] = useState<WaRule | null | undefined>(undefined);
+  // #/campaigns?new=1 opens the platforms; ?wa=new («واتساب» picked elsewhere, or from the bottom bar here) opens its editor.
+  useEffect(() => {
+    const read = () => {
+      const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+      if (q.get("wa") === "new") setWaEdit(null);
+      else if (q.get("new")) setChoose(true);
+      else return;
+      history.replaceState(null, "", "#/campaigns");
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
   const multi = fbAvail || waAvail;
   // Card size (min card width in px), remembered on this device.
   const [size, setSize] = useState(() => {
@@ -220,7 +234,7 @@ export function CampaignsPage() {
             <Icon name="image" size={19} className="muted" />
           </label>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => (multi ? setChoose(true) : navigate("/campaigns/new"))}><Icon name="plus" size={18} />أتمتة جديدة</button>
+        <button type="button" className="btn btn-primary" onClick={() => setChoose(true)}><Icon name="plus" size={18} />أتمتة جديدة</button>
       </header>
       {draft && (
         <section className="card flex flex-wrap items-center gap-3 p-4 ring-1 ring-violet-300 dark:ring-violet-700" aria-label="أتمتة ما كمّلتها">
@@ -235,29 +249,7 @@ export function CampaignsPage() {
           </div>
         </section>
       )}
-      <Modal open={choose} onClose={() => setChoose(false)} title="أتمتة جديدة — على أي منصة؟" center>
-        <div className={`grid gap-3 ${fbAvail && waAvail ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-pink-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/new"); }}>
-            <BrandTile brand="instagram" />
-            <b className="font-display">إنستقرام</b>
-            <span className="muted text-xs">تعليقات المنشورات والريلز، الستوري، المنشن</span>
-          </button>
-          {fbAvail && (
-          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-blue-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/fb/new"); }}>
-            <BrandTile brand="facebook" />
-            <b className="font-display">فيسبوك</b>
-            <span className="muted text-xs">تعليقات الصفحة، رسائل ماسنجر، رسالة ترحيب</span>
-          </button>
-          )}
-          {waAvail && (
-          <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-emerald-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); setWaEdit(null); }}>
-            <BrandTile brand="whatsapp" />
-            <b className="font-display">واتساب</b>
-            <span className="muted text-xs">رسالة ترحيب، رد حسب الكلمة، أزرار</span>
-          </button>
-          )}
-        </div>
-      </Modal>
+      <NewAutomationChooser open={choose} onClose={() => setChoose(false)} channels={fb.loading || wa.loading ? null : { fb: fbAvail, wa: waAvail }} onWhatsapp={() => setWaEdit(null)} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />
@@ -309,7 +301,7 @@ export function CampaignsPage() {
         if (!igList.length && !fbList.length && !waList.length)
           return (
             <div className="grid max-w-md">
-              <button type="button" onClick={() => (multi ? setChoose(true) : navigate("/campaigns/new"))} className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
+              <button type="button" onClick={() => setChoose(true)} className="flex min-h-[180px] flex-col items-center sm:min-h-[220px] justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] text-center transition hover:border-violet-400">
                 <span className="grad flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-violet-500/30"><Icon name="plus" size={26} /></span>
                 <b className="font-display mt-2 text-base">{q || status || type ? "ما فيه أتمتة بهذا البحث" : "لا توجد أتمتة — أنشئ أول أتمتة"}</b>
                 <span className="muted text-xs">ابدأ واختبرها في المحاكاة قبل التفعيل</span>
