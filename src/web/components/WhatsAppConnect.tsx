@@ -36,9 +36,9 @@ export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
       <div className="mt-3 space-y-2 rounded-xl border border-dashed border-[var(--border)] p-3">
         <div className="text-sm font-semibold">ربط يدوي</div>
         <p className="muted text-[11px] leading-relaxed">من Meta: التطبيق ← WhatsApp ← API Setup. انسخ «WhatsApp Business Account ID» و«Phone number ID» ورمز الوصول. يُحفظ الرمز مشفّرًا.</p>
-        <input className="input" dir="ltr" inputMode="numeric" placeholder="WhatsApp Business Account ID" value={manual.waba_id} onChange={(e) => setManual({ ...manual, waba_id: e.target.value.replace(/\D/g, "") })} />
-        <input className="input" dir="ltr" inputMode="numeric" placeholder="Phone number ID" value={manual.phone_number_id} onChange={(e) => setManual({ ...manual, phone_number_id: e.target.value.replace(/\D/g, "") })} />
-        <input className="input" dir="ltr" type="password" autoComplete="off" placeholder="Access token" value={manual.access_token} onChange={(e) => setManual({ ...manual, access_token: e.target.value.trim() })} />
+        <input className="input" dir="ltr" inputMode="numeric" autoComplete="off" name="wa-account-id" placeholder="WhatsApp Business Account ID" value={manual.waba_id} onChange={(e) => setManual({ ...manual, waba_id: e.target.value.replace(/\D/g, "") })} />
+        <input className="input" dir="ltr" inputMode="numeric" autoComplete="off" name="wa-phone-id" placeholder="Phone number ID" value={manual.phone_number_id} onChange={(e) => setManual({ ...manual, phone_number_id: e.target.value.replace(/\D/g, "") })} />
+        <input className="input" dir="ltr" type="password" autoComplete="new-password" name="wa-token" placeholder="Access token" value={manual.access_token} onChange={(e) => setManual({ ...manual, access_token: e.target.value.trim() })} />
         <div className="flex gap-2">
           <button
             className="btn btn-primary min-h-10 flex-1 text-sm !bg-[#25D366] !bg-none"
