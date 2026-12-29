@@ -5,7 +5,8 @@ import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { Link, navigate } from "../App";
 import { AR_LABELS } from "../../shared/states";
-import { Alert, Badge, Modal, Spinner, toast, useAsync } from "../components/ui";
+import { Alert, Badge, Modal, Spinner, fmtAgo, toast, useAsync } from "../components/ui";
+import { clearDraft, readDraft, type WizardDraft } from "../lib/wizardDraft";
 import { Icon } from "../components/Icon";
 import { FbCard, FbRepliesLog, type FbRulesData } from "../components/FacebookRules";
 import { MetaThumb } from "../components/MetaThumb";
@@ -131,7 +132,12 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
   );
 }
 
+type Draft = WizardDraft<{ keywords?: Array<{ keyword: string; kind: string }> }>;
+
 export function CampaignsPage() {
+  // Left before saving (kept on this device): shown here too, so it is not found only by pressing «أتمتة جديدة».
+  const [draft, setDraft] = useState<Draft | null>(() => readDraft(null));
+  const draftWords = (draft?.form.keywords ?? []).filter((k) => k.kind === "include").map((k) => k.keyword).join("، ");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
@@ -216,6 +222,19 @@ export function CampaignsPage() {
         </div>
         <button type="button" className="btn btn-primary" onClick={() => (multi ? setChoose(true) : navigate("/campaigns/new"))}><Icon name="plus" size={18} />أتمتة جديدة</button>
       </header>
+      {draft && (
+        <section className="card flex flex-wrap items-center gap-3 p-4 ring-1 ring-violet-300 dark:ring-violet-700" aria-label="أتمتة ما كمّلتها">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300"><Icon name="clock" size={19} /></span>
+          <div className="min-w-0 flex-1 basis-48">
+            <b className="block">عندك أتمتة ما كمّلتها</b>
+            <span className="muted block truncate text-sm">{[draftWords && `كلمة التشغيل: ${draftWords}`, `محفوظة على هذا الجهاز ${fmtAgo(draft.at)}`].filter(Boolean).join(" · ")}</span>
+          </div>
+          <div className="flex gap-2 max-sm:w-full">
+            <button type="button" className="btn btn-primary max-sm:flex-1" onClick={() => navigate("/campaigns/new?resume=1")}>كمّلها</button>
+            <button type="button" className="btn btn-ghost" onClick={async () => { if (await askConfirm({ title: "تمسح الأتمتة اللي ما كمّلتها؟", confirmLabel: "امسحها", danger: true })) { clearDraft(null); setDraft(null); } }}>امسحها</button>
+          </div>
+        </section>
+      )}
       <Modal open={choose} onClose={() => setChoose(false)} title="أتمتة جديدة — على أي منصة؟" center>
         <div className={`grid gap-3 ${fbAvail && waAvail ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <button type="button" className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border)] p-5 text-center transition hover:border-pink-400 hover:bg-[var(--surface-2)]" onClick={() => { setChoose(false); navigate("/campaigns/new"); }}>

@@ -190,20 +190,25 @@ function MediaPicker({ media, selected, onChange, onRefreshed, kind = "media" }:
   );
 }
 
-function KeywordEditor({ kind, keywords, onChange }: { kind: "include" | "exclude"; keywords: Keyword[]; onChange: (k: Keyword[]) => void }) {
+function KeywordEditor({ kind, keywords, onChange, onTyping }: { kind: "include" | "exclude"; keywords: Keyword[]; onChange: (k: Keyword[]) => void; onTyping?: (k: Keyword[]) => void }) {
   const [kw, setKw] = useState("");
   const [mt, setMt] = useState<Keyword["match_type"]>("contains");
   const list = keywords.map((k, i) => ({ ...k, i })).filter((k) => k.kind === kind);
+  const parse = (t: string): Keyword[] => t.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean).map((p) => ({ keyword: p, kind, match_type: mt }));
+  const type = (t: string) => {
+    setKw(t);
+    onTyping?.(parse(t));
+  };
   const add = () => {
-    const parts = kw.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
-    if (!parts.length) return;
-    onChange([...keywords, ...parts.map((p) => ({ keyword: p, kind, match_type: mt }))]);
-    setKw("");
+    const words = parse(kw);
+    if (!words.length) return;
+    onChange([...keywords, ...words]);
+    type("");
   };
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <input className="input min-h-12 flex-1" value={kw} onChange={(e) => setKw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} onBlur={add} aria-label={kind === "include" ? "كلمة تشغيل" : "كلمة استثناء"} />
+        <input className="input min-h-12 flex-1" value={kw} onChange={(e) => type(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} onBlur={add} aria-label={kind === "include" ? "كلمة تشغيل" : "كلمة استثناء"} />
         <button type="button" className="btn btn-ghost shrink-0" onClick={add}>إضافة</button>
       </div>
       <select className="input sm:max-w-xs" value={mt} onChange={(e) => setMt(e.target.value as Keyword["match_type"])} aria-label="نوع المطابقة">
@@ -292,16 +297,19 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const clean = useRef(fingerprint({ ...EMPTY, timezone: currentTz() }));
   const base = useRef<number | null>(null);
   const wrote = useRef(false);
+  // A word still in the box (not added yet) counts too: the page may close while the cursor is in it.
+  const [typing, setTyping] = useState<Keyword[]>([]);
   useEffect(() => {
     if (loading || forPost) return;
-    if (fingerprint(form) !== clean.current) {
+    const written = typing.length ? { ...form, keywords: [...form.keywords, ...typing] } : form;
+    if (fingerprint(written) !== clean.current) {
       wrote.current = true;
-      writeDraft(id, { form, mode, step, savedId, base: base.current });
+      writeDraft(id, { form: written, mode, step, savedId, base: base.current });
     } else if (wrote.current) {
       wrote.current = false;
       clearDraft(id);
     }
-  }, [form, mode, step, savedId, loading]);
+  }, [form, typing, mode, step, savedId, loading]);
   // Phones: the bar stays under the thumb, so a new step starts from its top.
   const shownStep = useRef(step);
   useEffect(() => {
@@ -320,6 +328,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
     if (!id) setSavedId(still ? d.savedId : null);
     setOffer(null);
   };
+  // «كمّلها» in the automations list already is the answer.
+  useEffect(() => {
+    if (offer && !id && location.hash.includes("resume=1")) void resume();
+  }, []);
   const discard = () => {
     clearDraft(id);
     setOffer(null);
@@ -612,7 +624,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               {form.match_all && <p className="muted mt-2 text-[13px]">أي نص يطابق، مع احترام كلمات الاستثناء.</p>}
             </div>
             {!form.match_all && <div className="font-display -mb-1 inline-flex items-center gap-1 text-[15px] font-bold">كلمات التشغيل <InfoDot text="الكلمات اللي إذا كتبها العميل في تعليقه (أو رده على الستوري) تشتغل الأتمتة وترد عليه. اكتب الكلمة واضغط «إضافة»، وتقدر تضيف أكثر من كلمة، مثل: بكم، السعر، رابط. واختر طريقة المطابقة: «يحتوي» يكفي إن العبارة موجودة داخل التعليق، «كلمة كاملة» لازم تكون كلمة مستقلة، و«مطابق تمامًا» لازم يكون التعليق هو الكلمة نفسها." /></div>}
-            {!form.match_all && <KeywordEditor kind="include" keywords={form.keywords} onChange={(k) => set("keywords", k)} />}
+            {!form.match_all && <KeywordEditor onTyping={setTyping} kind="include" keywords={form.keywords} onChange={(k) => set("keywords", k)} />}
             <p className="muted text-[13px]">المطابقة تتجاهل التشكيل والتطويل والإيموجي والمسافات الزائدة وحالة الأحرف الإنجليزية.</p>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <div className="rounded-2xl border border-[var(--border)] px-4 py-1">
@@ -625,7 +637,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
         return (
           <div className="space-y-2">
             <p className="muted text-sm">إذا احتوى النص على أي كلمة استثناء لن تعمل الأتمتة، حتى في وضع «جميع التعليقات».</p>
-            <KeywordEditor kind="exclude" keywords={form.keywords} onChange={(k) => set("keywords", k)} />
+            <KeywordEditor onTyping={setTyping} kind="exclude" keywords={form.keywords} onChange={(k) => set("keywords", k)} />
           </div>
         );
       case 5: {
