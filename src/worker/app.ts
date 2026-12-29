@@ -346,14 +346,14 @@ async function storePlanName(db: D1Database): Promise<string | null> {
 }
 async function planBlock(c: C, feature: keyof PlanLimits): Promise<Response | null> {
   const e = await ENT(c);
-  if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
+  if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال");
   if (!e.limits[feature]) return apiError(c, 403, "plan_feature", `باقتك لا تشمل: ${FEATURE_LABELS[feature] ?? feature} — رقِّ باقتك من صفحة «اشتراكي»`);
   return null;
 }
 /** Can one more campaign of this type be active? (excludeId: the campaign being activated). */
 async function activationBlock(c: C, type: string, excludeId: number | null): Promise<Response | null> {
   const e = await ENT(c);
-  if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
+  if (!e.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال");
   if (!e.limits.events.includes(type as any)) return apiError(c, 403, "plan_event", `باقتك لا تشمل أتمتة «${EVENT_LABELS[type] ?? type}»`);
   if (e.limits.active_campaigns !== null) {
     const n = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM campaigns WHERE tenant_id = ? AND status = 'active' AND deleted_at IS NULL AND id != ?", T(c), excludeId ?? 0);
@@ -5562,7 +5562,7 @@ export function createApp() {
     if (!p.ok) return p.res;
     const d = p.data;
     const ent = await ENT(c);
-    if (!ent.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
+    if (!ent.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال");
     if (ent.limits.draws_per_month !== null && (await drawsThisMonth(c.env.DB, T(c))) >= ent.limits.draws_per_month) {
       return apiError(c, 403, "plan_draws", ent.limits.draws_per_month === 0 ? "باقتك لا تشمل: السحوبات — رقِّ باقتك من صفحة «اشتراكي»" : `وصلت لحد السحوبات الشهري في باقتك (${ent.limits.draws_per_month})`);
     }
@@ -5604,7 +5604,7 @@ export function createApp() {
     const d = p.data;
     if (!d.media_id) return apiError(c, 422, "validation", "اختر منشورًا من صفحتك");
     const ent = await ENT(c);
-    if (!ent.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال — أدخل كود التفعيل من صفحة «اشتراكي»");
+    if (!ent.active) return apiError(c, 403, "subscription_inactive", "اشتراكك غير فعّال");
     if (ent.limits.draws_per_month !== null && (await drawsThisMonth(c.env.DB, T(c))) >= ent.limits.draws_per_month) {
       return apiError(c, 403, "plan_draws", ent.limits.draws_per_month === 0 ? "باقتك لا تشمل: السحوبات — رقِّ باقتك من صفحة «اشتراكي»" : `وصلت لحد السحوبات الشهري في باقتك (${ent.limits.draws_per_month})`);
     }
