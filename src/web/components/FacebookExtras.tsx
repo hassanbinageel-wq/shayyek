@@ -120,6 +120,22 @@ export function FbPostComposer({ onClose, onSent }: { onClose: () => void; onSen
 /** «الجدولة» with the Facebook filter: the Page's posts from Shayyek (scheduled and published). */
 export function FbPostsCard({ onNew, reloadKey }: { onNew: () => void; reloadKey: number }) {
   const { data, reload } = useAsync(() => api<{ items: any[] }>("/api/facebook/compose"), [reloadKey]);
+  const [edit, setEdit] = useState<{ id: number; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!edit) return;
+    setSaving(true);
+    try {
+      await api(`/api/facebook/compose/${edit.id}`, { method: "PUT", body: { message: edit.message.trim() } });
+      toast("تم تعديل المنشور على فيسبوك ✅");
+      setEdit(null);
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setSaving(false);
+    }
+  };
   const remove = async (p: any) => {
     if (!(await askConfirm({ title: p.status === "scheduled" ? "إلغاء الجدولة؟" : "حذف المنشور من فيسبوك؟", message: p.status === "scheduled" ? "ينحذف من جدولة فيسبوك وما ينشر." : "ينحذف المنشور من صفحتك.", confirmLabel: "نعم", danger: true }))) return;
     try {
@@ -146,11 +162,20 @@ export function FbPostsCard({ onNew, reloadKey }: { onNew: () => void; reloadKey
               </div>
               <span className={`chip ${STATUS[p.status]?.[1] ?? "surface-2"}`}>{STATUS[p.status]?.[0] ?? p.status}</span>
               {p.fb_post_id && <a className="btn btn-ghost min-h-9 px-3 text-xs" href={`https://www.facebook.com/${p.fb_post_id}`} target="_blank" rel="noreferrer">فتح</a>}
+              {p.fb_post_id && <button className="btn btn-ghost min-h-9 px-3 text-xs" onClick={() => setEdit({ id: p.id, message: p.message ?? "" })}>✏️ تعديل</button>}
               <button className="btn btn-ghost min-h-9 px-2.5 text-xs text-red-600" onClick={() => remove(p)} aria-label="حذف">🗑️</button>
             </div>
           ))}
         </div>
       )}
+      <Modal open={!!edit} onClose={() => setEdit(null)} title="تعديل منشور فيسبوك">
+        {edit && (
+          <div className="space-y-3">
+            <Field label="النص" hint="يتعدّل المنشور نفسه على صفحتك. الصور والرابط ما تتغير."><textarea className="input min-h-32" maxLength={5000} value={edit.message} onChange={(e) => setEdit({ ...edit, message: e.target.value })} /></Field>
+            <button className="btn btn-primary w-full !bg-[#0866FF] !bg-none" disabled={saving || !edit.message.trim()} onClick={save}>{saving ? "نعدّل…" : "احفظ التعديل"}</button>
+          </div>
+        )}
+      </Modal>
     </Card>
   );
 }

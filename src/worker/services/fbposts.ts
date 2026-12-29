@@ -91,6 +91,15 @@ export async function sendFbPost(env: Env, post: FbPostRow, f: Fetch = (i, init)
   return { ok: true, status: scheduled ? "scheduled" : "published", fb_post_id: String(r.data.id) };
 }
 
+/** Change the text of a published or scheduled post (Facebook lets an app edit only posts it created itself). */
+export async function editFbPost(env: Env, post: FbPostRow, message: string, f: Fetch = (i, init) => fetch(i, init)): Promise<{ ok: boolean; error?: string }> {
+  if (!post.fb_post_id) return { ok: false, error: "المنشور غير موجود على فيسبوك" };
+  const token = await pageToken(env, post.page_id);
+  if (!token) return { ok: false, error: "صفحة فيسبوك غير مربوطة — أعد الربط" };
+  const r = await call(f, `${graph(env)}/${encodeURIComponent(post.fb_post_id)}`, token, { message });
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
+}
+
 /** Cancel a scheduled post on Facebook (it was never shown), or delete a published one. */
 export async function deleteFbPost(env: Env, post: FbPostRow, f: Fetch = (i, init) => fetch(i, init)): Promise<{ ok: boolean; error?: string }> {
   if (!post.fb_post_id) return { ok: true };

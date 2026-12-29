@@ -1,5 +1,5 @@
 import { exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DB, TEST_ENV, resetDb } from "./helpers";
 import { encryptSecret } from "../src/worker/lib/crypto";
 import { facebookAuthorizeUrl } from "../src/worker/services/facebook";
@@ -105,6 +105,30 @@ describe("Facebook posts", () => {
     await call("/api/owner/settings", OWNER, "PUT", { facebook_extras_customers: true });
     expect((await call(`/api/facebook/compose/${id}`, A, "DELETE")).status).toBe(404);
     expect(j(await call("/api/facebook/compose", A)).items).toHaveLength(0);
+  });
+});
+
+describe("Editing a Facebook post", () => {
+  it("changes the text of the caller's own published or scheduled post on Facebook, never a draft or another customer's", async () => {
+    await connectPage(1, "P1", "pages_manage_posts");
+    await connectPage(tA, "PA", "pages_manage_posts");
+    await call("/api/owner/settings", OWNER, "PUT", { facebook_extras_customers: true });
+    const add = async (tenant: number, page: string, status: string, fb: string | null) =>
+      (await DB.prepare("INSERT INTO fb_posts (tenant_id, page_id, message, status, fb_post_id, created_at, updated_at) VALUES (?, ?, 'قديم', ?, ?, 0, 0) RETURNING id").bind(tenant, page, status, fb).first<{ id: number }>())!.id;
+    const [pub, sch, draft, other] = [await add(tA, "PA", "published", "PA_1"), await add(tA, "PA", "scheduled", "PA_2"), await add(tA, "PA", "draft", null), await add(1, "P1", "published", "P1_1")];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (i: RequestInfo | URL, init?: RequestInit) => (String(i).includes("graph.facebook.com") ? graph(i, init) : real(i as any, init)));
+    try {
+      const edit = async (id: number, message: string) => (await call(`/api/facebook/compose/${id}`, A, "PUT", { message })).status;
+      expect([await edit(pub, "جديد"), await edit(sch, "جديد ٢")]).toEqual([200, 200]);
+      expect(sent).toEqual([{ url: "PA_1", body: { message: "جديد" }, method: "POST" }, { url: "PA_2", body: { message: "جديد ٢" }, method: "POST" }]);
+      expect([await edit(draft, "x"), await edit(other, "x"), await edit(pub, "  ")]).toEqual([404, 404, 422]);
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const text = async (id: number) => (await DB.prepare("SELECT message FROM fb_posts WHERE id = ?").bind(id).first<{ message: string }>())!.message;
+    expect([await text(pub), await text(sch), await text(other)]).toEqual(["جديد", "جديد ٢", "قديم"]);
   });
 });
 

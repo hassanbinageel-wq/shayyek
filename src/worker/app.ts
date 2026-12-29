@@ -1,7 +1,7 @@
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
 import { drawsHolder, fbDrawPost, fbDrawsHolder, fetchFbBatch, IG_DRAWS_HOLDER, isDrawsHolder } from "./services/fbdraws";
-import { deleteFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
+import { deleteFbPost, editFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
 import { completeSignup, createTemplate as createWaTemplate, deleteTemplate as deleteWaTemplate, disconnectWhatsapp, listTemplates as listWaTemplates, manualConnect as waManualConnect, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
@@ -3994,6 +3994,19 @@ export function createApp() {
     for (const k of postImages(post)) await c.env.MEDIA?.delete(k).catch(() => undefined);
     await audit(c.env.DB, T(c), c.get("session").username, r.status === "scheduled" ? "facebook_post.scheduled" : "facebook_post.published", r.fb_post_id);
     return c.json({ ok: true, status: r.status });
+  });
+  api.put("/facebook/compose/:id", async (c) => {
+    const g = await fbExtrasGate(c, "pages_manage_posts");
+    if ("res" in g) return g.res;
+    const p = await parseBody(c, z.object({ message: z.string().trim().min(1, "اكتب نص المنشور").max(5000) }));
+    if (!p.ok) return p.res;
+    const post = await fbPostById(c.env.DB, T(c), idParam(c) ?? 0);
+    if (!post || !post.fb_post_id || !["published", "scheduled"].includes(post.status)) return apiError(c, 404, "not_found", "المنشور غير موجود");
+    const r = await editFbPost(c.env, post, p.data.message);
+    if (!r.ok) return apiError(c, 502 as any, "meta_error", `فيسبوك رفض التعديل: ${r.error}`);
+    await run(c.env.DB, "UPDATE fb_posts SET message = ?, updated_at = ? WHERE id = ?", p.data.message, Date.now(), post.id);
+    await audit(c.env.DB, T(c), c.get("session").username, "facebook_post.edited", String(post.id));
+    return c.json({ ok: true });
   });
   api.delete("/facebook/compose/:id", async (c) => {
     const g = await fbExtrasGate(c, "pages_manage_posts");
