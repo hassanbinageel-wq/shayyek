@@ -618,7 +618,8 @@ export function App() {
         </main>
       </div>
 
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-start border-t border-[var(--border)] bg-[var(--surface)] lg:hidden" aria-label="التنقل">
+      {/* Stays above the open «المزيد» sheet: any tab leaves it, and «المزيد» again closes it. */}
+      <nav className={`safe-bottom fixed inset-x-0 bottom-0 ${menuOpen ? "z-[51]" : "z-40"} grid grid-cols-5 items-start border-t border-[var(--border)] bg-[var(--surface)] lg:hidden`} aria-label="التنقل" onClick={(e) => (e.target as Element).closest("a") && setMenuOpen(false)}>
         {MOBILE_TABS.slice(0, 2).map((to) => {
           const n = NAV.find((x) => x.to === to)!;
           if (!can(to)) return <div key={to} />;
@@ -645,7 +646,7 @@ export function App() {
             </Link>
           );
         })()}
-        <button onClick={() => setMenuOpen(true)} className="font-display muted flex flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-bold" aria-haspopup="dialog">
+        <button onClick={() => setMenuOpen((o) => !o)} className={`font-display flex flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-bold ${menuOpen ? "text-violet-600 dark:text-violet-400" : "muted"}`} aria-haspopup="dialog" aria-expanded={menuOpen}>
           <Icon name="menu" size={22} />المزيد
         </button>
       </nav>

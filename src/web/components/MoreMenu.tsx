@@ -78,10 +78,11 @@ export function MoreMenu({ items, pins, isOwner, name, sub, unread, isActive, Na
     }
   };
 
+  // The app's bottom bar stays usable over the open menu; only arranging covers it, so a stray tap loses nothing.
   // While arranging, a tap outside doesn't throw the changes away (حفظ or إلغاء does).
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 lg:hidden" onClick={() => !draft && onClose()}>
-      <div className="card absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] max-w-3xl flex-col overflow-hidden rounded-b-none !rounded-t-3xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={draft ? "ترتيب القائمة" : "المزيد"}>
+    <div className={`fixed inset-0 ${draft ? "z-[52]" : "z-50"} bg-black/40 lg:hidden`} onClick={() => !draft && onClose()}>
+      <div className="card absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] max-w-3xl flex-col overflow-hidden rounded-b-none !rounded-t-3xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal={!!draft} aria-label={draft ? "ترتيب القائمة" : "المزيد"}>
         <div className="mx-auto mb-2 mt-3 h-1.5 w-12 shrink-0 rounded-full bg-[var(--border)]" />
         {draft ? (
           <>
@@ -119,7 +120,7 @@ export function MoreMenu({ items, pins, isOwner, name, sub, unread, isActive, Na
             </div>
           </>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)" }}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 6rem)" }}>
             <div className="flex items-center gap-3 pb-3 pt-1">
               <span className="grad font-display grid size-11 shrink-0 place-items-center rounded-xl text-lg font-extrabold text-white" aria-hidden>{(name || "?")[0]?.toUpperCase()}</span>
               <span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-sm">{name}</b><span className="muted block truncate text-xs">{sub}</span></span>
