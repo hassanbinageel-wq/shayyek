@@ -6,8 +6,8 @@ import { askConfirm } from "./Confirm";
 import { Alert, Modal, fmtTime, toast, useAsync } from "./ui";
 
 /** Facebook Page connection (top plan): one page per subscription, comments and Messenger. */
-export function FacebookConnect({ isOwner }: { isOwner: boolean }) {
-  const { data, reload } = useAsync(() => api<any>("/api/facebook"), []);
+export function FacebookConnect({ isOwner, initial }: { isOwner: boolean; initial?: any }) {
+  const { data, reload } = useAsync(() => api<any>("/api/facebook"), [], initial);
   const [busy, setBusy] = useState(false);
   const pickId = new URLSearchParams(location.hash.split("?")[1] ?? "").get("fb_pick");
   const [pick, setPick] = useState<{ id: string; pages: Array<{ id: string; name: string; picture: string | null }> } | null>(null);

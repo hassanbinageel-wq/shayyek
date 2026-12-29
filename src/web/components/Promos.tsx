@@ -33,16 +33,17 @@ export function TopupModal({ onClose }: { onClose: () => void }) {
 }
 
 /** The packs to buy, side by side like the plans, with the total and the payment button. */
-export function TopupPicker({ onCancel }: { onCancel?: () => void }) {
-  const [data, setData] = useState<any>(null);
-  const [sel, setSel] = useState<number | null>(null);
+export function TopupPicker({ onCancel, initial }: { onCancel?: () => void; initial?: any }) {
+  const popularOf = (d: any): number | null => (d?.packs?.find((p: Pack) => p.badge) ?? d?.packs?.[Math.floor((d.packs.length - 1) / 2)])?.id ?? null;
+  const [data, setData] = useState<any>(initial ?? null);
+  const [sel, setSel] = useState<number | null>(() => popularOf(initial));
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    if (initial) return;
     api<any>("/api/topups")
       .then((d) => {
         setData(d);
-        const popular = d.packs.find((p: Pack) => p.badge) ?? d.packs[Math.floor((d.packs.length - 1) / 2)];
-        setSel(popular?.id ?? null);
+        setSel(popularOf(d));
       })
       .catch((e) => toast(e.message, "bad"));
   }, []);

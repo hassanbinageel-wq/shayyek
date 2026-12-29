@@ -353,10 +353,34 @@ export function currentTz() {
   return tzValue;
 }
 
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
-  const [tick, setTick] = useState(0);
+/**
+ * Several answers a page needs before it is drawn, so its boxes appear together. An answer that fails or takes more than
+ * 5 seconds comes back as undefined: the page opens and that box loads by itself.
+ */
+export function useTogether<T extends Record<string, () => Promise<any>>>(calls: T): { [K in keyof T]?: any } | null {
+  const [got, setGot] = useState<{ [K in keyof T]?: any } | null>(null);
   useEffect(() => {
+    let alive = true;
+    const one = (f: () => Promise<any>) => Promise.race([f().then((v) => v ?? undefined, () => undefined), new Promise((r) => setTimeout(() => r(undefined), 5000))]);
+    void Promise.all(Object.entries(calls).map(async ([k, f]) => [k, await one(f)])).then((all) => alive && setGot(Object.fromEntries(all)));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return got;
+}
+
+/** `initial`: the answer is already here (see useTogether), so nothing is asked until a change or a reload. */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T) {
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>(() => (initial === undefined ? { loading: true } : { data: initial, loading: false }));
+  const [tick, setTick] = useState(0);
+  const have = useRef(initial !== undefined);
+  useEffect(() => {
+    if (have.current) {
+      have.current = false;
+      return;
+    }
     let alive = true;
     setState((s) => ({ ...s, loading: true }));
     fn().then(

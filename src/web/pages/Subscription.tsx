@@ -5,11 +5,11 @@ import { isNative, openExternal, PLAY_BUILD } from "../platform";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { PlansShowcase } from "../components/PlansShowcase";
-import { MyReceipts, RECEIPT_SENT, TransferModal, useTransfer, type TransferTarget } from "../components/TransferPay";
+import { MyReceipts, RECEIPT_SENT, TransferModal, useTransfer, warmTransfer, type TransferTarget } from "../components/TransferPay";
 import { TopupPicker } from "../components/Promos";
 import { AccountEmailCard } from "../components/AccountEmail";
 import { extraNote, messagesUsed, usageBarStyle } from "../lib/messagesBar";
-import { Alert, Card, InfoDot, Spinner, fmtDate, fmtTime, toast, useAsync } from "../components/ui";
+import { Alert, Card, InfoDot, Spinner, fmtDate, fmtTime, toast, useAsync, useTogether } from "../components/ui";
 
 const n = (v: number | null) => (v === null ? "غير محدود" : v.toLocaleString("en-US"));
 
@@ -96,7 +96,16 @@ export function SubscriptionPage() {
   useEffect(() => {
     if (data) window.dispatchEvent(new CustomEvent("shayyek:usage", { detail: { active: data.active, expires_at: data.expires_at, reason: data.reason } }));
   }, [data]);
-  const { data: email, reload: reloadEmail } = useAsync(() => api<{ email: string | null; verified: boolean; enabled: boolean }>("/api/account/email").catch(() => null), []);
+  // The invitation, the extra messages and the payment options are drawn together with the plans.
+  const boxes = useTogether({
+    referral: () => api("/api/referral"),
+    topups: () => api("/api/topups"),
+    upgrade: () => api("/api/subscription/upgrade"),
+    email: () => api("/api/account/email"),
+    transfer: warmTransfer,
+  });
+  const { data: freshEmail, reload: reloadEmail } = useAsync(() => (boxes ? api<{ email: string | null; verified: boolean; enabled: boolean }>("/api/account/email").catch(() => null) : Promise.resolve(null)), []);
+  const email = freshEmail ?? boxes?.email;
   const freePlan = data?.plans?.find((p: any) => p.free);
   const hasFree = !!freePlan;
   // The free plan needs a confirmed email first (when emails are on); not shown to someone already on it.
@@ -245,7 +254,7 @@ export function SubscriptionPage() {
       setPayResult({ status: "initiated" });
     } else location.href = r.url;
   };
-  if (loading && !data) return <Spinner />;
+  if ((loading && !data) || !boxes) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
   if (data.owner) return <Alert tone="info">حساب المالك يعمل بكل المزايا بدون اشتراك.</Alert>;
   // Next to «باقتك»: the upgrade card when a higher plan can be bought, otherwise (top plan) the invitation card.
@@ -312,9 +321,9 @@ export function SubscriptionPage() {
             <p className="muted text-sm">ما فيه اشتراك فعّال الحين — اختر باقة من تحت.</p>
           )}
         </Strip>
-        <ReferralCard />
+        <ReferralCard initial={boxes.referral} />
       </div>
-      {canUpgrade && !PLAY_BUILD && <div id="upgrade" className="scroll-mt-20"><UpgradeCard data={data} onPay={goPay} /></div>}
+      {canUpgrade && !PLAY_BUILD && <div id="upgrade" className="scroll-mt-20"><UpgradeCard initial={boxes.upgrade} data={data} onPay={goPay} /></div>}
       {PLAY_BUILD ? (
         // Google Play build: no purchases in the app — only the free plan can be started here.
         hasFree && !data.active && !isStaff() ? (
@@ -337,32 +346,32 @@ export function SubscriptionPage() {
       <PlansShowcase cardLabel="💳 الدفع بالبطاقة" lockBelow={!!data.active && !!data.plan?.id && !data.plans?.find((p: any) => p.id === data.plan?.id)?.free} catalog={data} currentPlanId={data.plan?.id} onCardPay={(data.card_payments || hasFree) && !isStaff() ? payCard : undefined} onActivate={activate} onTransfer={transfer?.allowed && !isStaff() ? payTransfer : undefined} />
       <TransferModal target={transferTo} onClose={() => setTransferTo(null)} />
       {/* Extra messages under the plans. */}
-      {data.active && !isStaff() && <TopupCard />}
+      {data.active && !isStaff() && <TopupCard initial={boxes.topups} />}
       </>}
     </div>
   );
 }
 
 /** Extra message packs, always on «اشتراكي» while the plan is active (hidden when the owner sells none). */
-function TopupCard() {
-  const [has, setHas] = useState(true);
+function TopupCard({ initial }: { initial?: any }) {
+  const [has, setHas] = useState(!initial || !!initial.packs?.length);
   return has ? (
     <div id="topup" className="scroll-mt-20">
       <Card title={<span className="flex items-center gap-2"><Icon name="zap" size={18} />رسائل إضافية</span>}>
-        <TopupPickerOrHide onEmpty={() => setHas(false)} />
+        <TopupPickerOrHide initial={initial} onEmpty={() => setHas(false)} />
       </Card>
     </div>
   ) : null;
 }
-function TopupPickerOrHide({ onEmpty }: { onEmpty: () => void }) {
-  const { data } = useAsync(() => api<any>("/api/topups").catch(() => null), []);
+function TopupPickerOrHide({ initial, onEmpty }: { initial?: any; onEmpty: () => void }) {
+  const { data } = useAsync(() => api<any>("/api/topups").catch(() => null), [], initial);
   useEffect(() => { if (data && !data.packs?.length) onEmpty(); }, [data]);
-  return data?.packs?.length ? <TopupPicker /> : <Spinner />;
+  return data?.packs?.length ? <TopupPicker initial={data} /> : <Spinner />;
 }
 
 /** The customer's invitation link: a friend who signs up with it gives both of them bonus days. */
-function ReferralCard() {
-  const { data } = useAsync(() => api<any>("/api/referral").catch(() => null), []);
+function ReferralCard({ initial }: { initial?: any }) {
+  const { data } = useAsync(() => api<any>("/api/referral").catch(() => null), [], initial);
   if (!data || (!data.days_per_referral && !data.messages_per_referral)) return null;
   // «7 أيام و 500 رسالة» — whichever the owner turned on.
   const d = data.days_per_referral;
@@ -416,8 +425,8 @@ function Strip({ icon, title, sub, badge, label, children }: { icon: string; tit
  * Upgrading to a higher plan, fully automatic: the price is the higher plan for the days left less what is left of
  * the current plan (its unused share), the customer pays it and the plan changes with the same expiry date.
  */
-function UpgradeCard({ data, onPay }: { data: any; onPay: (r: { id: number; url: string }) => void }) {
-  const { data: st } = useAsync(() => api<{ upgrade: any }>("/api/subscription/upgrade"), []);
+function UpgradeCard({ data, onPay, initial }: { initial?: any; data: any; onPay: (r: { id: number; url: string }) => void }) {
+  const { data: st } = useAsync(() => api<{ upgrade: any }>("/api/subscription/upgrade"), [], initial);
   const current = data.plans?.find((p: any) => p.id === data.plan?.id);
   const higher = (data.plans ?? []).filter((p: any) => p.card_price && current?.card_price && p.card_price > current.card_price);
   const [target, setTarget] = useState("");

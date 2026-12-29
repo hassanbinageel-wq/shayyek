@@ -6,8 +6,8 @@ import { askConfirm } from "./Confirm";
 import { Alert, fmtTime, toast, useAsync } from "./ui";
 
 /** WhatsApp Business number (top plan): one number per subscription, connected with Meta's Embedded Signup. */
-export function WhatsAppConnect({ isOwner }: { isOwner: boolean }) {
-  const { data, reload } = useAsync(() => api<any>("/api/whatsapp"), []);
+export function WhatsAppConnect({ isOwner, initial }: { isOwner: boolean; initial?: any }) {
+  const { data, reload } = useAsync(() => api<any>("/api/whatsapp"), [], initial);
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState<{ waba_id: string; phone_number_id: string; access_token: string } | null>(null);
   if (!data) return null;

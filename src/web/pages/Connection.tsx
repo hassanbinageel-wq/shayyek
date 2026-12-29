@@ -8,11 +8,19 @@ import { StoreConnect } from "../components/StoreConnect";
 import { FacebookConnect } from "../components/FacebookConnect";
 import { WhatsAppConnect } from "../components/WhatsAppConnect";
 import { AccountAvatar } from "../components/UserAvatar";
-import { Toggle, Alert, Badge, Card, PageHeader, Spinner, fmtTime, toast, useAsync } from "../components/ui";
+import { Toggle, Alert, Badge, Card, PageHeader, Spinner, fmtTime, toast, useAsync, useTogether } from "../components/ui";
 
 export function ConnectionPage() {
   const { data, loading, error, reload } = useAsync(() => api("/api/account"), []);
-  const { data: me } = useAsync(() => api<{ is_owner?: boolean }>("/api/auth/me"), []);
+  // Every box of the page is drawn at once (Instagram, Facebook, WhatsApp, the store).
+  const boxes = useTogether({
+    me: () => api("/api/auth/me"),
+    facebook: () => api("/api/facebook"),
+    whatsapp: () => api("/api/whatsapp"),
+    stores: () => api("/api/stores"),
+    custom: () => api("/api/stores/custom"),
+  });
+  const me: { is_owner?: boolean } | undefined = boxes?.me;
   const [diagData, setDiagData] = useState<{ checks: Array<{ name: string; ok: boolean | null; detail?: string }> } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // How the last attempt ended (from the return page). Read once, then taken off the address: refreshing the page or
@@ -25,7 +33,7 @@ export function ConnectionPage() {
     if (status) history.replaceState(null, "", `${location.pathname}${location.search}#/connection`);
   }, [status]);
 
-  if (loading && !data) return <Spinner />;
+  if ((loading && !data) || !boxes) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
   const a = data.account;
   const connected = a && a.status !== "disconnected";
@@ -117,8 +125,8 @@ export function ConnectionPage() {
               </div>
             )}
           </section>
-          <FacebookConnect isOwner={!!me?.is_owner} />
-          <WhatsAppConnect isOwner={!!me?.is_owner} />
+          <FacebookConnect initial={boxes.facebook} isOwner={!!me?.is_owner} />
+          <WhatsAppConnect initial={boxes.whatsapp} isOwner={!!me?.is_owner} />
         </div>
         {connected && me?.is_owner && (
           <div className="mt-4 rounded-2xl border border-amber-300/60 px-4 py-1 dark:border-amber-800/60">
@@ -153,7 +161,7 @@ export function ConnectionPage() {
         </Card>
       )}
 
-      <StoreConnect />
+      <StoreConnect initial={boxes.stores} custom={boxes.custom} />
 
       {/* Missing permissions: the only thing left of the permissions box (the list and the Meta settings are not shown). */}
       {missing.length > 0 && <Alert tone="warn">صلاحيات ناقصة: {missing.join(", ")} — أعد الربط ووافق عليها.</Alert>}

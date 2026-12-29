@@ -21,13 +21,17 @@ const load = () => {
   }
   return cache;
 };
+/** The answer already here, so a page that asked for it first (warmTransfer) draws the button at once. */
+let ready: TransferInfo | null = null;
+export const warmTransfer = async () => (PLAY_BUILD || isStaff() ? undefined : (ready = await load()));
 const refresh = () => {
   cache = null;
+  ready = null;
   listeners.forEach((f) => f());
 };
 
 export function useTransfer(): TransferInfo | null {
-  const [v, setV] = useState<TransferInfo | null>(null);
+  const [v, setV] = useState<TransferInfo | null>(() => (ready && Date.now() - cacheAt < 20_000 ? ready : null));
   useEffect(() => {
     if (PLAY_BUILD || isStaff()) return;
     let stop = false;

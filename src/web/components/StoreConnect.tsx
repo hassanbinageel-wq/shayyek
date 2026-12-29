@@ -7,8 +7,8 @@ import { isNative, openOAuth, PLAY_BUILD } from "../platform";
 import { useEffect, useState } from "react";
 
 /** Connect the customer's online store (Salla now, Zid later) through the platform's official approval page. */
-export function StoreConnect() {
-  const { data, reload } = useAsync(() => api<any>("/api/stores"), []);
+export function StoreConnect({ initial, custom }: { initial?: any; custom?: any }) {
+  const { data, reload } = useAsync(() => api<any>("/api/stores"), [], initial);
   const [busy, setBusy] = useState<string | null>(null);
   // Coming back from an install started on Salla's side: claim the store for this account.
   useEffect(() => {
@@ -92,7 +92,7 @@ export function StoreConnect() {
           )}
         </section>
 
-        <CustomStoreCard plan={!!data.plan} onChange={reload} />
+        <CustomStoreCard initial={custom} plan={!!data.plan} onChange={reload} />
 
         {/* Zid — next */}
         <section className="rounded-2xl border border-dashed border-[var(--border)] p-4" aria-label="زد">
@@ -224,8 +224,8 @@ async function smallLogo(file: File): Promise<string> {
 }
 
 /** «متجر خاص»: a store the account holder built sends its orders to Shayyek with a key. */
-export function CustomStoreCard({ plan, onChange }: { plan: boolean; onChange: () => void }) {
-  const { data, reload } = useAsync(() => api<{ store: any; endpoint: string }>("/api/stores/custom"), []);
+export function CustomStoreCard({ plan, onChange, initial }: { initial?: any; plan: boolean; onChange: () => void }) {
+  const { data, reload } = useAsync(() => api<{ store: any; endpoint: string }>("/api/stores/custom"), [], initial);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState(false);
