@@ -325,7 +325,7 @@ export function App() {
     let alive = true;
     const load = () => {
       Promise.all([
-        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null, wa: r.whatsapp ?? null })).catch(() => null),
+        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null, wa: r.whatsapp ?? null })).then((account) => { if (alive) setShell((s) => ({ ...s, account })); }).catch(() => undefined),
         api<{ unread: number }>("/api/inbox-unread").then((r) => r.unread).catch(() => 0),
         // The usage bar changes slowly: asked at most every 10 minutes (its counts read many rows).
         isOwner && Date.now() - usageAt.current.at > 600_000
@@ -337,7 +337,7 @@ export function App() {
             }).catch(() => null)
           : Promise.resolve(isOwner ? usageAt.current.req : null),
         isOwner ? Promise.resolve(null) : api<any>("/api/cycle").catch(() => null),
-      ]).then(([account, unread, req, cycle]) => alive && setShell({ account, unread, usagePct: req?.pct, usageUsed: req?.used, usagePaid: !!req?.paid, cycle: cycle?.used == null ? null : cycle }));
+      ]).then(([, unread, req, cycle]) => alive && setShell((s) => ({ account: s.account, unread, usagePct: req?.pct, usageUsed: req?.used, usagePaid: !!req?.paid, cycle: cycle?.used == null ? null : cycle })));
     };
     load();
     // Kept current: on every page change, when the app comes back to the screen, when a page saw newer usage
@@ -496,6 +496,8 @@ export function App() {
           <BrandLogo className="h-10" />
         </Link>
         <Link to="/connection" className="mb-3 flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5">
+          {/* Not known yet (first moments after a refresh): a placeholder, never "not linked". */}
+          {!acc ? <><span className="sr-only">الربط</span><span className="animate-pulse bg-black/10 dark:bg-white/10 size-9 shrink-0 rounded-full" /><span className="flex-1 space-y-1.5"><span className="animate-pulse bg-black/10 dark:bg-white/10 block h-3.5 w-3/4 rounded" /><span className="animate-pulse bg-black/10 dark:bg-white/10 block h-3 w-1/2 rounded" /></span></> : <>
           <span className="rounded-full p-[2px]" style={{ background: acc?.ig || !acc?.fb ? "conic-gradient(from 200deg,#f97316,#db2777,#7c3aed,#f97316)" : "#0866FF" }}>
             <span className="block rounded-full border-2 border-[var(--surface)]">
               <AccountAvatar url={acc?.ig ? acc?.profile_picture_url : acc?.fb?.picture_url ?? acc?.profile_picture_url} name={acc?.ig ? acc?.username : acc?.fb?.name ?? acc?.username} size={32} />
@@ -519,6 +521,7 @@ export function App() {
               </span>
             )}
           </span>
+          </>}
         </Link>
         <nav className="flex-1 overflow-y-auto">
           {(isOwner

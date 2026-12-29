@@ -75,7 +75,7 @@ export function SchedulePage() {
             <p className="muted max-w-md text-sm">تقدر الحين تجدول منشورات إنستقرام. نشر المنشورات على صفحة فيسبوك يحتاج موافقة جديدة من Meta، وبنضيفه أول ما توصل.</p>
           </div>
         </Card>
-      ) : !meta ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
+      ) : !meta || (!ready && fbx.loading) ? <Spinner /> : ready ? <Planner meta={meta} fbAvail={fbAvail} fbPosts={fbx.posts} onFbPost={() => setComposer(true)} /> : <PublishSetup meta={meta} onChanged={reloadMeta} />}
     </div>
   );
 }

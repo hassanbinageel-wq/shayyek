@@ -32,6 +32,7 @@ function daily(rows: Array<{ d: number; n: number }> | undefined, days: number):
 export function DashboardPage() {
   const [days, setDays] = useState(7);
   const { data, loading, error, reload } = useAsync(() => api("/api/dashboard?days=" + days), [days]);
+  // undefined = not known yet, null = could not be read: neither may be shown as "not linked".
   const { data: fbInfo } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +47,7 @@ export function DashboardPage() {
     return Array.from({ length: chartDays }, (_, i) => f.format(new Date((today - (chartDays - 1 - i)) * 86_400_000 + 43_200_000)));
   }, [chartDays]);
 
-  if (loading && !data) return <Spinner />;
+  if ((loading && !data) || fbInfo === undefined) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
   const d = data!;
   const ev = d.events as Row[];
@@ -60,6 +61,7 @@ export function DashboardPage() {
   // A Facebook Page counts too: the same switch runs its automations.
   const fbPage = fbInfo?.open && fbInfo?.allowed ? fbInfo.page ?? null : null;
   const anyLinked = linked || !!fbPage;
+  const unlinked = !anyLinked && fbInfo !== null;
 
   const toggleAutomation = async (enabled: boolean) => {
     if (!enabled && !(await askConfirm({ title: "إيقاف كل الأتمتة؟", message: "تُلغى الرسائل المعلّقة، وما تُعالج التعليقات الجديدة لين تشغّلها من جديد.", confirmLabel: "إيقاف الأتمتة", danger: true }))) return;
@@ -101,9 +103,9 @@ export function DashboardPage() {
       />
 
       <EmailNudge />
-      {!isStaff() && <GettingStarted connected={!!acc && acc.status === "active"} igName={acc?.username ?? null} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
+      {!isStaff() && <GettingStarted fb={fbInfo} connected={!!acc && acc.status === "active"} igName={acc?.username ?? null} total={(d.campaigns?.active ?? 0) + (d.campaigns?.paused ?? 0) + (d.campaigns?.draft ?? 0)} active={d.campaigns?.active ?? 0} />}
 
-      {(!fresh || !!fbInfo?.page) && <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+      {(!fresh || !!fbInfo?.page) && <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${fresh ? "" : "lg:grid-cols-2"}`}>
         <ValueCard />
         {!fresh && <Card title={`📊 نشاط ${days === 1 ? "آخر 24 ساعة" : days === 7 ? "آخر 7 أيام" : `آخر ${days} يومًا`}`}>
           <div className="grid grid-cols-2 gap-3">
@@ -142,7 +144,7 @@ export function DashboardPage() {
           )}
         </Card>}
 
-        <Card className="order-first lg:order-none" title="حالة النظام" action={anyLinked ? <Badge value={d.automation_enabled ? "active" : "paused"} label={d.automation_enabled ? "يعمل" : "متوقف"} /> : <Badge value="paused" label="غير مربوط" />}>
+        <Card className="order-first lg:order-none" title="حالة النظام" action={anyLinked ? <Badge value={d.automation_enabled ? "active" : "paused"} label={d.automation_enabled ? "يعمل" : "متوقف"} /> : unlinked ? <Badge value="paused" label="غير مربوط" /> : undefined}>
           <div className="space-y-4">
             {anyLinked && <Toggle
               checked={!!d.automation_enabled}
@@ -179,7 +181,7 @@ export function DashboardPage() {
                 <Link to="/connection" className="btn btn-ghost min-h-9 px-3 text-xs">إدارة</Link>
               </div>
             )}
-            {!anyLinked && <Alert tone="warn">لا يوجد حساب متصل. اربط إنستقرام أو صفحة فيسبوك — الأتمتة لن تعمل قبل الربط الرسمي عبر Meta.</Alert>}
+            {unlinked && <Alert tone="warn">لا يوجد حساب متصل. اربط إنستقرام أو صفحة فيسبوك — الأتمتة لن تعمل قبل الربط الرسمي عبر Meta.</Alert>}
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
                 ["نشطة", d.campaigns?.active ?? 0, "text-emerald-700 dark:text-emerald-400"],
@@ -265,13 +267,21 @@ export function DashboardPage() {
 
 
 /** First steps for a new account; disappears once an account (Instagram or Facebook) is connected and an automation is running. */
-function GettingStarted({ connected, igName, total, active }: { connected: boolean; igName: string | null; total: number; active: number }) {
-  const { data: stores } = useAsync(() => api<any>("/api/stores").catch(() => null), []);
-  const { data: fb } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+function GettingStarted({ fb, connected, igName, total, active }: { fb: any; connected: boolean; igName: string | null; total: number; active: number }) {
   // Facebook is offered only when it is open for this customer and in the plan.
   const fbOffered = !!fb?.open && !!fb?.allowed;
   const fbPage = fbOffered ? fb?.page ?? null : null;
-  const { data: fbRules } = useAsync(() => (fbPage ? api<{ rules: Array<{ status: string }> }>("/api/facebook/rules").catch(() => null) : Promise.resolve(null)), [!!fbPage]);
+  const { data: more } = useAsync(
+    () =>
+      Promise.all([
+        api<any>("/api/stores").catch(() => null),
+        fbPage ? api<{ rules: Array<{ status: string }> }>("/api/facebook/rules").catch(() => null) : null,
+      ]),
+    [!!fbPage],
+  );
+  // Shown only when every answer is in, so a customer who finished the steps never sees them flash on refresh.
+  if (!more || (!connected && !fb) || (fbPage && !more[1])) return null;
+  const [stores, fbRules] = more;
   const fbTotal = fbRules?.rules.length ?? 0;
   const fbActive = fbRules?.rules.filter((r) => r.status === "active").length ?? 0;
   const linked = connected || !!fbPage;
