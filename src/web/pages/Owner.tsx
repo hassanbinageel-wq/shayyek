@@ -6,7 +6,7 @@ import { PlaceholderChips, TemplateBar } from "../components/MessageTemplates";
 import { DiagnoseModal } from "../components/Diagnose";
 import { hasPerm } from "../lib/me";
 import { normText } from "../lib/text";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { DateTimeField } from "../components/DateTimeField";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { askConfirm, askText, showCopy } from "../components/Confirm";
@@ -160,8 +160,7 @@ function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boo
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"new" | "most" | "least">("new");
   const [only, setOnly] = useState<"all" | "free" | "dup" | "online">("all");
-  const [open, setOpen] = useState<Set<number>>(() => new Set());
-  const toggle = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const [openId, setOpenId] = useState<number | null>(null);
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -172,6 +171,8 @@ function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boo
     }
   };
   const all = (data ?? []).filter((t) => !t.is_owner);
+  const opened = all.find((t) => t.id === openId);
+  const credits = (t: any) => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"));
   const nq = normText(q);
   const dups = all.filter((t) => t.dup_ig);
   const online = all.filter((t) => t.online_kind);
@@ -187,6 +188,7 @@ function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boo
   const customers = [...sorted.filter((t) => t.online_kind), ...sorted.filter((t) => !t.online_kind)];
   return (
     <div className="space-y-5">
+      {opened && <CustomerModal t={opened} act={act} reload={reload} onClose={() => setOpenId(null)} onPlan={() => setPlanFor(opened)} onMessages={() => credits(opened)} onMessage={() => setMessageFor(opened)} onDiagnose={() => setDiagnoseFor(opened)} />}
       {adding && <NewCustomer onClose={() => onAdding(false)} onDone={reload} />}
       {creditsFor && <CreditsModal t={creditsFor} onClose={() => setCreditsFor(null)} onDone={() => { setCreditsFor(null); reload(); }} />}
       {messageFor && <MessageModal tenant={messageFor} preset={preset} onClose={() => { setMessageFor(null); setPreset(null); }} />}
@@ -240,7 +242,7 @@ function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boo
         <div className="space-y-2.5">
           {customers.map((t) => (
             <div key={t.id} className={`card px-3 py-3 sm:px-4 ${t.status !== "active" ? "opacity-70" : ""}`}>
-              <CustomerRow t={t} open={open.has(t.id)} onToggle={() => toggle(t.id)} onPlan={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
+              <CustomerRow t={t} onOpen={() => setOpenId(t.id)} onPlan={() => setPlanFor(t)} onMessages={() => credits(t)} />
               {t.dup_ig && (
                 <div className="mt-3 rounded-2xl border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
                   <b className="block">⚠️ إنستقرام مكرر</b>
@@ -287,126 +289,6 @@ function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boo
                   <button className="btn btn-ghost min-h-8 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: false } }), "أُلغي السماح")}>إلغاء</button>
                 </div>
               )}
-              {open.has(t.id) && (<>
-              <div className="mt-3 space-y-0.5 text-xs">
-                <span className="muted block">اسم المستخدم: <b className="text-[var(--text)]">{t.name}</b> · الدخول: <b className="text-[var(--text)]" dir="ltr">{t.username ?? "—"}</b></span>
-                {!t.is_owner && <span className="muted block">الجوال: {t.phone ? <><b className="text-[var(--text)]" dir="ltr">{phoneCountry(t.phone)?.flag ?? ""} {t.phone}</b> <a className="text-emerald-700 underline dark:text-emerald-300" href={`https://wa.me/${t.phone.slice(1)}`} target="_blank" rel="noopener noreferrer">واتساب</a></> : <span className="text-amber-700 dark:text-amber-400">لم يضفه بعد</span>}</span>}
-                {!t.is_owner && <span className="muted block">الإيميل: {t.email ? <><b className="text-[var(--text)]" dir="ltr">{t.email}</b> {t.email_verified_at ? <span className="text-emerald-700 dark:text-emerald-400">✓ مؤكَّد</span> : <span className="text-amber-700 dark:text-amber-400">(غير مؤكَّد)</span>}</> : "—"}</span>}
-                {!t.is_owner && !!t.totp_enabled_at && (
-                  <span className="muted flex flex-wrap items-center gap-2">
-                    🔐 التحقق بخطوتين: <b className="text-emerald-700 dark:text-emerald-400">مفعّل</b>
-                    <button
-                      type="button"
-                      className="font-semibold text-red-600 underline"
-                      onClick={async () => {
-                        if (!(await askConfirm({ title: `إيقاف التحقق بخطوتين لـ «${t.name}»؟`, message: "استخدمه بس إذا العميل ضيّع جواله ورموز الاسترداد، وتأكدت إنه صاحب الحساب فعلًا. بعدها يدخل بكلمة المرور وحدها ويقدر يفعّله من جديد.", confirmLabel: "إيقاف", danger: true }))) return;
-                        act(() => api(`/api/owner/tenants/${t.id}/totp-reset`, { body: {} }), "تم إيقاف التحقق بخطوتين");
-                      }}
-                    >
-                      إيقاف (فقد جواله)
-                    </button>
-                  </span>
-                )}
-                <PlatformLines t={t} />
-              </div>
-
-              {t.notes && <p className="muted mt-2 text-xs">📝 {t.notes}</p>}
-              <p className="muted mt-2 text-[11px]">أُنشئ {fmtTime(t.created_at)} · آخر دخول {t.last_seen_at ? fmtTime(t.last_seen_at) : "لم يدخل بعد"}</p>
-              {t.ig_username && (
-                <div className="mt-2 rounded-2xl border border-amber-300/60 px-3 dark:border-amber-800/60">
-                  <Toggle
-                    checked={!!t.follow_gate_allowed}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: "السماح بشرط المتابعة الإلزامي؟", message: "معيار Meta للسبام يمنعه، وهو مخصص لحساباتك أنت فقط.", confirmLabel: "أفهم المخاطرة — اسمح", danger: true }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/follow-gate`, { body: { allowed: v } }), v ? "سُمح بالشرط" : "أُوقف الشرط");
-                    }}
-                    label="شرط المتابعة الإلزامي"
-                    description="لحساباتك فقط — لا تفعّله لحسابات العملاء"
-                  />
-                </div>
-              )}
-              {!t.is_owner && (
-                <div className="mt-2 rounded-2xl border border-blue-300/60 px-3 dark:border-blue-800/60">
-                  <Toggle
-                    checked={!!t.facebook_extras_access}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `«${t.name}» حساب مراجعة Meta؟`, message: "يشوف نشر فيسبوك وإحصائياته، وواتساب (مع الربط اليدوي)، وربط فيسبوك عنده يطلب الصلاحيات الجديدة. يحتاج الباقة الاحترافية. افتحه لحساب المراجعة فقط، لأن ربط أي عميل ثاني ممكن يفشل قبل موافقة Meta.", confirmLabel: "افتح له" }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "صار حساب مراجعة Meta" : "رجع حساب عادي");
-                    }}
-                    label="حساب مراجعة Meta"
-                    description="يفتح له نشر فيسبوك وإحصائياته وواتساب قبل الموافقة"
-                  />
-                </div>
-              )}
-              {!t.is_owner && (
-                <div className="mt-2 rounded-2xl border border-emerald-300/60 px-3 dark:border-emerald-800/60">
-                  <Toggle
-                    checked={!!t.whatsapp_access}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `فتح واتساب لـ «${t.name}»؟`, message: "يشوف ربط واتساب وأتمتة واتساب قبل باقي العملاء — مناسب لحساب مراجعة Meta. يحتاج الباقة الاحترافية.", confirmLabel: "افتح له" }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/whatsapp`, { body: { allowed: v } }), v ? "فُتح واتساب لهذا العميل" : "قُفل واتساب عن هذا العميل");
-                    }}
-                    label="فتح واتساب لهذا العميل"
-                    description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
-                  />
-                </div>
-              )}
-              {!t.is_owner && (
-                <div className="mt-2 rounded-2xl border border-violet-300/60 px-3 dark:border-violet-800/60">
-                  <Toggle
-                    checked={!!t.ai_access}
-                    onChange={async (v) => {
-                      if (v && !(await askConfirm({ title: `فتح «الردود الذكية» لـ «${t.name}»؟`, message: "Claude يكتب الرد العام على تعليقات عملائه باللهجة السعودية. كل رد له تكلفة على حساب Anthropic حقك (بحد أقصى 1000 رد باليوم لكل عميل).", confirmLabel: "افتح له" }))) return;
-                      act(() => api(`/api/owner/tenants/${t.id}/ai`, { body: { allowed: v } }), v ? "فُتحت الردود الذكية لهذا العميل" : "قُفلت الردود الذكية عن هذا العميل");
-                    }}
-                    label="🤖 الردود الذكية (Claude)"
-                    description="يقدر يشغّلها من الإعدادات ويكتب وصف نشاطه"
-                  />
-                </div>
-              )}
-              {!t.is_owner && <ManualPaySelect t={t} onSaved={reload} />}
-              {t.app_version && <p className="muted mt-2 flex items-center gap-1.5 text-[11px]">التطبيق: <AppVersionPill v={t.app_version} /></p>}
-              {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
-                <p className="muted mt-2 text-[11px]">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
-              )}
-              {LINKS.map((l) => t[`${l.col}_bound_id`] && !t[`${l.col}_change_allowed`] && !t[`${l.col}_change_request`] && (
-                <p key={l.col} className="muted mt-2 text-[11px]">🔐 {l.what}: مقفل على <bdi>{t[`${l.col}_bound_name`] ?? l.current}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/link-change`, { body: { platform: l.platform, allow: true } }), `مسموح له يغيّر ${l.what} مرة وحدة`)}>اسمح بالتغيير</button></p>
-              ))}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setPlanFor(t)}><Icon name="zap" size={15} />الباقة</button>
-                {!t.is_owner && <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setMessageFor(t)}><Icon name="send" size={15} />رسالة</button>}
-                {!t.is_owner && <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setDiagnoseFor(t)}>🩺 تشخيص</button>}
-                <button
-                  className="btn btn-ghost min-h-9 text-xs"
-                  onClick={async () => {
-                    const pw = generatePassword();
-                    if (!(await askConfirm({ title: `كلمة مرور جديدة لـ «${t.name}»؟`, message: "يُسجَّل خروجه من كل الأجهزة، وتعطيه كلمة المرور الجديدة بنفسك.", confirmLabel: "تعيين كلمة مرور جديدة" }))) return;
-                    act(() => api(`/api/owner/tenants/${t.id}/password`, { body: { password: pw } }).then(() => showCopy({ title: "كلمة المرور الجديدة", message: "انسخها وأرسلها للعميل. ما راح تظهر مرة ثانية.", text: pw })), "تم تعيين كلمة مرور جديدة");
-                  }}
-                >
-                  <Icon name="lock" size={15} />كلمة مرور جديدة
-                </button>
-                {t.status === "active" ? (
-                  <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={async () => (await askConfirm({ title: `إيقاف «${t.name}»؟`, message: "يُسجَّل خروجه وتتوقف ردوده التلقائية. بياناته تبقى، وتقدر تفعّله لاحقًا.", confirmLabel: "إيقاف العميل", danger: true })) && act(() => api(`/api/owner/tenants/${t.id}/status`, { body: { status: "suspended" } }), "تم إيقاف العميل")}>
-                    إيقاف
-                  </button>
-                ) : (
-                  <button className="btn btn-ghost min-h-9 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/status`, { body: { status: "active" } }), "تم تفعيل العميل")}>
-                    تفعيل
-                  </button>
-                )}
-                <button
-                  className="btn btn-ghost min-h-9 text-xs text-red-600"
-                  onClick={async () => {
-                    const typed = await askText({ title: `حذف «${t.name}» نهائيًا؟`, message: "تنحذف كل بياناته: الأتمتة والرسائل والسحوبات والسجلات. ما يمكن التراجع.", label: "للتأكيد اكتب اسم العميل كما هو", expect: t.name, confirmLabel: "حذف العميل نهائيًا", danger: true });
-                    if (typed === null) return;
-                    act(() => api(`/api/owner/tenants/${t.id}`, { method: "DELETE", body: { confirm: typed } }), "تم حذف العميل");
-                  }}
-                >
-                  <Icon name="x" size={15} />حذف
-                </button>
-              </div>
-              </>)}
             </div>
           ))}
         </div>
@@ -438,51 +320,206 @@ const LINKS = [
   { platform: "facebook", col: "fb", what: "صفحة فيسبوك", other: "صفحة ثانية", current: "صفحته الحالية" },
   { platform: "whatsapp", col: "wa", what: "رقم واتساب", other: "رقم ثاني", current: "رقمه الحالي" },
 ] as const;
-function PlatformLines({ t }: { t: any }) {
+
+function Avatar({ t, big }: { t: any; big?: boolean }) {
+  return <span className={`grid shrink-0 place-items-center rounded-xl bg-gradient-to-br font-extrabold text-white ${big ? "size-12 text-xl" : "size-10 text-base"} ${AVATAR_GRADS[t.id % AVATAR_GRADS.length]}`}>{initial(t.name)}</span>;
+}
+/** Login name, and when (and where) the customer was last here. */
+function LastSeen({ t }: { t: any }) {
   return (
-    <span className="muted block">
-      إنستقرام: <b className="text-[var(--text)]" dir="ltr">{t.ig_username ? `@${t.ig_username}` : "—"}</b>
-      {(t.fb_page_name || t.facebook_access) && <> · فيسبوك: <b className="text-[var(--text)]">{t.fb_page_name ?? "—"}</b></>}
-      {(t.wa_phone || t.whatsapp_access) && <> · واتساب: <b className="text-[var(--text)]" dir="ltr">{t.wa_phone ?? "—"}</b></>}
-    </span>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11.5px]">
+      <span className="muted truncate" dir="ltr">{t.username ?? ""}</span>
+      <span className="muted hidden sm:inline">·</span>
+      {t.online_kind ? (
+        <span className="flex shrink-0 items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
+          متصل الآن <ClientPill client={t.online_kind} />
+        </span>
+      ) : t.last_seen_at ? (
+        <span className="muted flex shrink-0 items-center gap-1">آخر ظهور {ago(t.last_seen_at)} <ClientPill client={t.last_seen_kind} /></span>
+      ) : (
+        <span className="muted shrink-0">لم يدخل بعد</span>
+      )}
+    </div>
+  );
+}
+/** The subscription's state in one word: suspended, expired, ending soon, active. */
+function statusChip(t: any): string[] {
+  const sub = subscriptionLeft(t.plan_expires_at ?? null);
+  const soon = sub.active && sub.daysLeft <= 7;
+  return t.status !== "active" ? ["موقوف", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : !sub.active && t.plan_expires_at ? ["منتهي", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : soon ? ["ينتهي قريبًا", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"] : ["نشط", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"];
+}
+
+/** Everything about one customer, over the list: details and locks on the right, what is open to them on the left, actions below. */
+function CustomerModal({ t, act, reload, onClose, onPlan, onMessages, onMessage, onDiagnose }: { t: any; act: (fn: () => Promise<unknown>, msg: string) => Promise<void>; reload: () => void; onClose: () => void; onPlan: () => void; onMessages: () => void; onMessage: () => void; onDiagnose: () => void }) {
+  const chip = statusChip(t);
+  const info = (label: string, value: ReactNode) => (
+    <div className="min-w-0">
+      <span className="muted block text-[11.5px]">{label}</span>
+      <div className="break-words text-[13px] font-bold">{value}</div>
+    </div>
+  );
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={`تفاصيل ${t.name}`}
+      header={
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Avatar t={t} big />
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display truncate text-lg font-extrabold">{t.name}</h2>
+            <LastSeen t={t} />
+          </div>
+          <span className={`chip shrink-0 ${chip[1]}`}>{chip[0]}</span>
+        </div>
+      }
+    >
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
+        <div className="min-w-0 space-y-4">
+          <SubscriptionBar t={t} onEdit={onPlan} onMessages={onMessages} />
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-1">
+            {info("الدخول", <bdi dir="ltr">{t.username ?? "—"}</bdi>)}
+            {info("الأتمتة والتفاعل", `${t.active_campaigns} نشطة من ${t.campaigns} · تفاعل ${(t.flows_30d ?? 0).toLocaleString("en-US")}`)}
+            {info("الجوال", t.phone ? <><bdi dir="ltr">{phoneCountry(t.phone)?.flag ?? ""} {t.phone}</bdi> <a className="text-xs text-emerald-700 underline dark:text-emerald-300" href={`https://wa.me/${t.phone.slice(1)}`} target="_blank" rel="noopener noreferrer">واتساب</a></> : <span className="text-amber-700 dark:text-amber-400">لم يضفه بعد</span>)}
+            {info("الإيميل", t.email ? <><bdi dir="ltr" className="break-all">{t.email}</bdi> {t.email_verified_at ? <span className="text-xs text-emerald-700 dark:text-emerald-400">✓ مؤكَّد</span> : <span className="text-xs text-amber-700 dark:text-amber-400">(غير مؤكَّد)</span>}</> : "—")}
+            {info("إنستقرام", <bdi dir="ltr">{t.ig_username ? `@${t.ig_username}` : "—"}</bdi>)}
+            {(t.fb_page_name || t.facebook_access) && info("فيسبوك", t.fb_page_name ?? "—")}
+            {(t.wa_phone || t.whatsapp_access) && info("واتساب", <bdi dir="ltr">{t.wa_phone ?? "—"}</bdi>)}
+            {info("أُنشئ", fmtTime(t.created_at))}
+            {info("آخر دخول", t.last_seen_at ? fmtTime(t.last_seen_at) : "لم يدخل بعد")}
+            {t.app_version && info("التطبيق", <AppVersionPill v={t.app_version} />)}
+          </div>
+          {t.notes && <p className="muted px-1 text-xs">📝 {t.notes}</p>}
+          <div className="space-y-2 px-1 text-xs empty:hidden">
+                {!!t.totp_enabled_at && (
+                  <span className="muted flex flex-wrap items-center gap-2">
+                    🔐 التحقق بخطوتين: <b className="text-emerald-700 dark:text-emerald-400">مفعّل</b>
+                    <button
+                      type="button"
+                      className="font-semibold text-red-600 underline"
+                      onClick={async () => {
+                        if (!(await askConfirm({ title: `إيقاف التحقق بخطوتين لـ «${t.name}»؟`, message: "استخدمه بس إذا العميل ضيّع جواله ورموز الاسترداد، وتأكدت إنه صاحب الحساب فعلًا. بعدها يدخل بكلمة المرور وحدها ويقدر يفعّله من جديد.", confirmLabel: "إيقاف", danger: true }))) return;
+                        act(() => api(`/api/owner/tenants/${t.id}/totp-reset`, { body: {} }), "تم إيقاف التحقق بخطوتين");
+                      }}
+                    >
+                      إيقاف (فقد جواله)
+                    </button>
+                  </span>
+                )}
+              {t.ig_bound_username && !t.ig_change_allowed && !t.ig_change_request && (
+                <p className="muted">🔐 الاشتراك مقفل على <bdi dir="ltr">@{t.ig_bound_username}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/ig-change`, { body: { allow: true } }), "مسموح له يغيّر الحساب مرة وحدة")}>اسمح بتغيير الحساب</button></p>
+              )}
+              {LINKS.map((l) => t[`${l.col}_bound_id`] && !t[`${l.col}_change_allowed`] && !t[`${l.col}_change_request`] && (
+                <p key={l.col} className="muted">🔐 {l.what}: مقفل على <bdi>{t[`${l.col}_bound_name`] ?? l.current}</bdi> — <button type="button" className="font-semibold text-violet-700 underline dark:text-violet-300" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/link-change`, { body: { platform: l.platform, allow: true } }), `مسموح له يغيّر ${l.what} مرة وحدة`)}>اسمح بالتغيير</button></p>
+              ))}
+          </div>
+        </div>
+        <div className="h-fit min-w-0 rounded-2xl border border-[var(--border)] px-4 py-3">
+          <h3 className="font-display mb-1 text-[15px] font-bold">الصلاحيات</h3>
+          <div className="divide-y divide-[var(--border)]">
+            <ManualPaySelect t={t} onSaved={reload} />
+            <Toggle
+            checked={!!t.whatsapp_access}
+            onChange={async (v) => {
+              if (v && !(await askConfirm({ title: `فتح واتساب لـ «${t.name}»؟`, message: "يشوف ربط واتساب وأتمتة واتساب قبل باقي العملاء — مناسب لحساب مراجعة Meta. يحتاج الباقة الاحترافية.", confirmLabel: "افتح له" }))) return;
+              act(() => api(`/api/owner/tenants/${t.id}/whatsapp`, { body: { allowed: v } }), v ? "فُتح واتساب لهذا العميل" : "قُفل واتساب عن هذا العميل");
+            }}
+            label="فتح واتساب لهذا العميل"
+            description="قبل فتحه للكل — مثلًا حساب مراجعة Meta"
+          />
+            <Toggle
+            checked={!!t.ai_access}
+            onChange={async (v) => {
+              if (v && !(await askConfirm({ title: `فتح «الردود الذكية» لـ «${t.name}»؟`, message: "Claude يكتب الرد العام على تعليقات عملائه باللهجة السعودية. كل رد له تكلفة على حساب Anthropic حقك (بحد أقصى 1000 رد باليوم لكل عميل).", confirmLabel: "افتح له" }))) return;
+              act(() => api(`/api/owner/tenants/${t.id}/ai`, { body: { allowed: v } }), v ? "فُتحت الردود الذكية لهذا العميل" : "قُفلت الردود الذكية عن هذا العميل");
+            }}
+            label="🤖 الردود الذكية (Claude)"
+            description="يقدر يشغّلها من الإعدادات ويكتب وصف نشاطه"
+          />
+            <Toggle
+            checked={!!t.facebook_extras_access}
+            onChange={async (v) => {
+              if (v && !(await askConfirm({ title: `«${t.name}» حساب مراجعة Meta؟`, message: "يشوف نشر فيسبوك وإحصائياته، وواتساب (مع الربط اليدوي)، وربط فيسبوك عنده يطلب الصلاحيات الجديدة. يحتاج الباقة الاحترافية. افتحه لحساب المراجعة فقط، لأن ربط أي عميل ثاني ممكن يفشل قبل موافقة Meta.", confirmLabel: "افتح له" }))) return;
+              act(() => api(`/api/owner/tenants/${t.id}/facebook-extras`, { body: { allowed: v } }), v ? "صار حساب مراجعة Meta" : "رجع حساب عادي");
+            }}
+            label="حساب مراجعة Meta"
+            description="يفتح له نشر فيسبوك وإحصائياته وواتساب قبل الموافقة"
+          />
+            {t.ig_username && (
+            <Toggle
+            checked={!!t.follow_gate_allowed}
+            onChange={async (v) => {
+              if (v && !(await askConfirm({ title: "السماح بشرط المتابعة الإلزامي؟", message: "معيار Meta للسبام يمنعه، وهو مخصص لحساباتك أنت فقط.", confirmLabel: "أفهم المخاطرة — اسمح", danger: true }))) return;
+              act(() => api(`/api/owner/tenants/${t.id}/follow-gate`, { body: { allowed: v } }), v ? "سُمح بالشرط" : "أُوقف الشرط");
+            }}
+            label="شرط المتابعة الإلزامي"
+            description="لحساباتك فقط — لا تفعّله لحسابات العملاء"
+          />
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
+                <button className="btn btn-ghost min-h-9 text-xs" onClick={() => onPlan()}><Icon name="zap" size={15} />الباقة</button>
+                <button className="btn btn-ghost min-h-9 text-xs" onClick={() => onMessage()}><Icon name="send" size={15} />رسالة</button>
+                <button className="btn btn-ghost min-h-9 text-xs" onClick={() => onDiagnose()}>🩺 تشخيص</button>
+                <button
+                  className="btn btn-ghost min-h-9 text-xs"
+                  onClick={async () => {
+                    const pw = generatePassword();
+                    if (!(await askConfirm({ title: `كلمة مرور جديدة لـ «${t.name}»؟`, message: "يُسجَّل خروجه من كل الأجهزة، وتعطيه كلمة المرور الجديدة بنفسك.", confirmLabel: "تعيين كلمة مرور جديدة" }))) return;
+                    act(() => api(`/api/owner/tenants/${t.id}/password`, { body: { password: pw } }).then(() => showCopy({ title: "كلمة المرور الجديدة", message: "انسخها وأرسلها للعميل. ما راح تظهر مرة ثانية.", text: pw })), "تم تعيين كلمة مرور جديدة");
+                  }}
+                >
+                  <Icon name="lock" size={15} />كلمة مرور جديدة
+                </button>
+                {t.status === "active" ? (
+                  <button className="btn btn-ghost min-h-9 text-xs !text-red-600 dark:!text-red-400" onClick={async () => (await askConfirm({ title: `إيقاف «${t.name}»؟`, message: "يُسجَّل خروجه وتتوقف ردوده التلقائية. بياناته تبقى، وتقدر تفعّله لاحقًا.", confirmLabel: "إيقاف العميل", danger: true })) && act(() => api(`/api/owner/tenants/${t.id}/status`, { body: { status: "suspended" } }), "تم إيقاف العميل")}>
+                    إيقاف
+                  </button>
+                ) : (
+                  <button className="btn btn-ghost min-h-9 text-xs" onClick={() => act(() => api(`/api/owner/tenants/${t.id}/status`, { body: { status: "active" } }), "تم تفعيل العميل")}>
+                    تفعيل
+                  </button>
+                )}
+                <button
+                  className="btn btn-ghost min-h-9 text-xs !text-red-600 dark:!text-red-400"
+                  onClick={async () => {
+                    const typed = await askText({ title: `حذف «${t.name}» نهائيًا؟`, message: "تنحذف كل بياناته: الأتمتة والرسائل والسحوبات والسجلات. ما يمكن التراجع.", label: "للتأكيد اكتب اسم العميل كما هو", expect: t.name, confirmLabel: "حذف العميل نهائيًا", danger: true });
+                    if (typed === null) return;
+                    act(() => api(`/api/owner/tenants/${t.id}`, { method: "DELETE", body: { confirm: typed } }), "تم حذف العميل");
+                  }}
+                >
+                  <Icon name="x" size={15} />حذف
+                </button>
+      </div>
+    </Modal>
   );
 }
 
 /** One customer as a compact row: who, platforms, automations, engagement, the plan (days and messages left), status. */
-function CustomerRow({ t, open, onToggle, onPlan, onMessages }: { t: any; open: boolean; onToggle: () => void; onPlan: () => void; onMessages: () => void }) {
+function CustomerRow({ t, onOpen, onPlan, onMessages }: { t: any; onOpen: () => void; onPlan: () => void; onMessages: () => void }) {
   const sub = subscriptionLeft(t.plan_expires_at ?? null);
   const limit: number | null = t.plan_id ? (t.messages_limit == null ? null : t.messages_limit + (t.messages_extra ?? 0)) : 0;
   const used = t.messages_month ?? 0;
   const left = limit === null ? null : Math.max(0, limit - used);
   const leftPct = limit ? Math.max(0, Math.min(100, (left! / limit) * 100)) : 0;
   const leftTone = limit === null ? "text-emerald-700 dark:text-emerald-400" : leftPct < 10 ? "text-red-600 dark:text-red-400" : leftPct < 25 ? "text-amber-700 dark:text-amber-400" : "";
-  const soon = sub.active && sub.daysLeft <= 7;
-  const chip = t.status !== "active" ? ["موقوف", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : !sub.active && t.plan_expires_at ? ["منتهي", "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"] : soon ? ["ينتهي قريبًا", "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"] : ["نشط", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"];
+  const chip = statusChip(t);
   return (
     <div className="grid items-center gap-x-4 gap-y-3 [grid-template-columns:minmax(0,1fr)_auto] lg:[grid-template-columns:minmax(0,2.2fr)_minmax(0,1.4fr)_5rem_5rem_minmax(0,1.8fr)_auto]">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-base font-extrabold text-white ${AVATAR_GRADS[t.id % AVATAR_GRADS.length]}`}>{initial(t.name)}</span>
+      <button type="button" onClick={onOpen} className="flex min-w-0 items-center gap-2.5 text-right">
+        <Avatar t={t} />
         <div className="min-w-0">
           <b className="font-display block truncate">{t.name}</b>
-          <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
-            <span className="muted truncate" dir="ltr">{t.username ?? ""}</span>
-            <span className="muted">·</span>
-            {t.online_kind ? (
-              <span className="flex shrink-0 items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
-                متصل الآن <ClientPill client={t.online_kind} />
-              </span>
-            ) : t.last_seen_at ? (
-              <span className="muted flex shrink-0 items-center gap-1">آخر ظهور {ago(t.last_seen_at)} <ClientPill client={t.last_seen_kind} /></span>
-            ) : (
-              <span className="muted shrink-0">لم يدخل بعد</span>
-            )}
-          </div>
+          <LastSeen t={t} />
         </div>
-      </div>
+      </button>
       <div className="flex items-center gap-1.5 justify-self-end lg:order-last">
         <span className={`chip ${chip[1]}`}>{chip[0]}</span>
-        <button type="button" className="btn btn-ghost min-h-9 px-2.5" aria-expanded={open} aria-label={`تفاصيل ${t.name}`} onClick={onToggle}><Icon name="chev" size={16} className={`transition ${open ? "rotate-180" : ""}`} /></button>
+        <button type="button" className="btn btn-ghost min-h-9 px-2.5" aria-haspopup="dialog" aria-label={`تفاصيل ${t.name}`} onClick={onOpen}><Icon name="chev" size={16} className="rotate-90" /></button>
       </div>
       <div className="col-span-2 lg:col-span-1"><PlatformLogos t={t} /></div>
       <div className="text-center"><b className="font-display block">{t.active_campaigns}/{t.campaigns}</b><span className="muted text-[11px]">أتمتة نشطة</span></div>
@@ -511,7 +548,7 @@ function SubscriptionBar({ t, onEdit, onMessages }: { t: any; onEdit: () => void
   const sub = subscriptionLeft(exp);
   const { active, pct } = sub;
   return (
-    <div className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3 transition hover:border-violet-400">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-3 transition hover:border-violet-400">
     <button type="button" onClick={onEdit} className="block w-full text-right" title="تعديل الاشتراك">
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-display text-sm font-extrabold">{t.plan_name ?? "بدون باقة"}</span>
@@ -1050,6 +1087,7 @@ export function OwnerPage() {
   };
   const [tab, setTab] = useState<OwnerTab>(() => fromHash() ?? "customers");
   const [adding, setAdding] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [sentCount, setSentCount] = useState(0); // a new notice refreshes the «الرسائل المرسلة» count
   // A link to a tab (e.g. a support notification → #/owner?tab=support) while the page is already open.
   useEffect(() => {
@@ -1081,8 +1119,8 @@ export function OwnerPage() {
         <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">العملاء والاشتراكات</h1>
         {tab === "customers" && (
           <div className="flex items-center gap-2">
-            <BroadcastButton onSent={() => setSentCount((n) => n + 1)} />
-            <SentMessages refresh={sentCount} />
+            <BroadcastButton open={noticeOpen} setOpen={setNoticeOpen} onSent={() => setSentCount((n) => n + 1)} />
+            <SentMessages refresh={sentCount} onNew={() => setNoticeOpen(true)} />
             <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />عميل جديد</button>
           </div>
         )}
@@ -1373,8 +1411,7 @@ function FeatureOrderCard({ saved, onSaved }: { saved: string[]; onSaved: () => 
 }
 
 /** A notice to every active customer's bell — in plain words, without technical details. */
-function BroadcastButton({ onSent }: { onSent: () => void }) {
-  const [open, setOpen] = useState(false);
+function BroadcastButton({ open, setOpen, onSent }: { open: boolean; setOpen: (v: boolean) => void; onSent: () => void }) {
   const [link, setLink] = useState("/");
   const [days, setDays] = useState(7);
   const [title, setTitle] = useState("");
@@ -1648,13 +1685,17 @@ function CouponsTab() {
 
 const LINK_LABEL = Object.fromEntries(MESSAGE_LINKS.map((l) => [l.to, l.label]));
 
-/** Messages and notices already sent: who read them, opened the link; remind (rings again), delete. */
-function SentMessages({ refresh }: { refresh: number }) {
+type SentFilter = "all" | "notice" | "private" | "unread";
+
+/** Messages and notices already sent, like a mailbox: the list on the right, the chosen message beside it (over it on a phone). */
+function SentMessages({ refresh, onNew }: { refresh: number; onNew: () => void }) {
   const { data: sent, reload, loading } = useAsync(() => api<any[]>("/api/owner/messages"), [refresh]);
   const data = sent ?? [];
   const [open, setOpen] = useState(false);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  // While the list is open it refreshes itself every 30 seconds (read / opened the link).
+  const [picked, setPicked] = useState<number | null>(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<SentFilter>("all");
+  // While the window is open it refreshes itself every 30 seconds (read / opened the link).
   useEffect(() => {
     if (!open) return;
     const t = setInterval(reload, 30_000);
@@ -1662,85 +1703,173 @@ function SentMessages({ refresh }: { refresh: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const clearAll = async () => {
-    if (!(await askConfirm({ title: "حذف كل الرسائل المرسلة؟", message: `تنحذف ${data.length} رسالة من سجلك ومن إشعارات كل العملاء. ما يمكن التراجع.`, confirmLabel: "حذف الكل", danger: true }))) return;
+    if (!(await askConfirm({ title: "حذف كل الرسائل المرسلة؟", message: "تنحذف كل الرسائل من سجلك ومن إشعارات كل العملاء. ما يمكن التراجع.", confirmLabel: "حذف الكل", danger: true }))) return;
     await api("/api/owner/messages", { method: "DELETE" }).then(() => toast("تم حذف كل الرسائل")).catch((e) => toast(e.message, "bad"));
+    setPicked(null);
     reload();
   };
+  const is: Record<SentFilter, (m: any) => boolean> = { all: () => true, notice: (m) => !m.tenant_id, private: (m) => !!m.tenant_id, unread: (m) => m.read < m.copies };
+  const nq = normText(q);
+  const list = data.filter((m) => is[filter](m) && (!nq || [m.title, m.body, m.tenant_name, m.tenant_usernames].some((v) => v && normText(String(v)).includes(nq))));
+  const chosen = list.find((m) => m.id === picked);
+  // A computer always has a message beside the list; a phone shows the list until one is tapped.
+  const shown = chosen ?? list[0];
   return (
     <>
-      <button type="button" className="btn btn-ghost relative px-3" title="الرسائل المرسلة" aria-label={`الرسائل المرسلة (${data.length})`} onClick={() => { setOpen(true); reload(); }}>
+      <button type="button" className="btn btn-ghost relative px-3" title="الرسائل المرسلة" aria-label={`الرسائل المرسلة (${data.length})`} onClick={() => { setPicked(null); setOpen(true); reload(); }}>
         <Icon name="mail" size={18} />
         {data.length > 0 && <span className="absolute -left-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-violet-600 px-1 text-[10.5px] font-bold text-white">{data.length}</span>}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={`📨 الرسائل المرسلة (${data.length})`}>
-        <div className="mb-3 flex flex-wrap gap-2">
-          <button className="btn btn-ghost min-h-9 text-xs" disabled={loading} onClick={reload}><Icon name="refresh" size={14} />{loading ? "…" : "تحديث"}</button>
-          <button className="btn btn-ghost min-h-9 text-xs text-red-600" disabled={!data.length} onClick={clearAll}>حذف الكل</button>
-        </div>
-        <p className="muted mb-2 text-[11px]">🟠 ما قرأها · 🟢 قرأها · 🔵 فتح الرابط · ⚪ حذفها من عنده — كل مرحلة تنحفظ عندك حتى لو حذفها. اضغط على أي رسالة لتفاصيلها، ومنها تقدر تذكّرهم أو تحذفها من عندهم. تتحدث تلقائيًا كل 30 ثانية.</p>
-        {!data.length && <Empty title={loading ? "جارٍ التحميل…" : "ما أرسلت رسائل بعد"} />}
-        <div className="divide-y divide-[var(--border)]">
-          {data.map((m) => (
-            <div key={m.id} className="py-3">
-              <div className="flex flex-wrap items-start gap-3">
-                <button type="button" className="min-w-0 flex-1 text-right" onClick={() => setExpanded(expanded === m.id ? null : m.id)} aria-expanded={expanded === m.id}>
-                  <div className="text-sm font-semibold">{expanded === m.id ? "▾" : "◂"} {m.title}</div>
-                  <div className="muted text-xs">
-                    {m.tenant_id ? (
-                      <>إلى: <b className="text-[var(--text)]">{m.tenant_name ?? "عميل محذوف"}</b>{m.tenant_usernames ? <> · اسم الحساب: <b className="text-[var(--text)]" dir="ltr">{m.tenant_usernames}</b></> : null}</>
-                    ) : "إلى: كل العملاء"}
-                    {" · "}{fmtTime(m.created_at)}
-                    {m.reminders ? ` · ذكّرت ${m.reminders} مرة` : ""}
-                  </div>
-                </button>
-                <ReadBox copies={m.copies} read={m.read} clicked={m.clicked} deleted={m.deleted} single={!!m.tenant_id} />
+      <Modal
+        open={open}
+        wide
+        onClose={() => setOpen(false)}
+        title="الرسائل المرسلة"
+        header={
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h2 className="font-display min-w-0 flex-1 text-lg font-extrabold">الرسائل المرسلة</h2>
+            <span className="hidden sm:block"><button className="btn btn-ghost min-h-10 px-3" disabled={loading} onClick={reload} aria-label="تحديث" title="تحديث (تتحدث تلقائيًا كل 30 ثانية)"><Icon name="refresh" size={16} /></button></span>
+            <button className="btn btn-primary min-h-10 text-xs" onClick={() => { setOpen(false); onNew(); }}><Icon name="plus" size={15} />إشعار جديد</button>
+          </div>
+        }
+      >
+        {!data.length ? (
+          <Empty title={loading ? "جارٍ التحميل…" : "ما أرسلت رسائل بعد"} />
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:h-[66vh] md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+            <div className={`min-h-0 min-w-0 flex-col ${chosen ? "hidden md:flex" : "flex"}`}>
+              <div className="relative">
+                <span className="muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Icon name="search" size={17} /></span>
+                <input className="input pr-10" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بالعنوان أو العميل" aria-label="بحث في الرسائل المرسلة" />
               </div>
-              {expanded === m.id && <MessageDetail m={m} onChange={() => { setExpanded(null); reload(); }} />}
+              <Chips value={filter} onChange={setFilter} items={([["all", "الكل"], ["notice", "عامة"], ["private", "لعميل"], ["unread", "ما انقرأت"]] as Array<[SentFilter, string]>).map(([k, l]) => [k, l, data.filter(is[k]).length])} />
+              <div className="-mx-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-1 pb-1">
+                {!list.length && <p className="muted py-6 text-center text-sm">ما فيه رسائل هنا</p>}
+                {list.map((m) => (
+                  <button key={m.id} type="button" onClick={() => setPicked(m.id)} aria-current={shown?.id === m.id} className={`flex w-full items-center gap-3 rounded-2xl p-2.5 text-right transition hover:bg-[var(--surface-2)] ${shown?.id === m.id ? "md:bg-violet-500/10 md:ring-1 md:ring-violet-400/60" : ""}`}>
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${m.tenant_id ? "bg-sky-500/10 text-sky-700 dark:text-sky-300" : "bg-violet-500/10 text-violet-700 dark:text-violet-300"}`}><Icon name={m.tenant_id ? "mail" : "bell"} size={17} /></span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-sm">{m.title}</b>
+                      <span className="muted block truncate text-[11.5px]">{m.tenant_id ? <bdi>{m.tenant_name ?? "عميل محذوف"}</bdi> : "كل العملاء"} · {fmtTime(m.created_at)}</span>
+                    </span>
+                    <SentState m={m} />
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs">
+                <span className="muted">{list.length} من {data.length}</span>
+                <button type="button" className="font-semibold text-red-600 underline dark:text-red-400" onClick={clearAll}>حذف الكل</button>
+              </div>
             </div>
-          ))}
-        </div>
+            {shown && (
+              <div className={`min-h-0 min-w-0 md:block md:overflow-y-auto ${chosen ? "" : "hidden"}`}>
+                <div className="mb-3 md:hidden"><button type="button" className="btn btn-ghost min-h-9 text-xs" onClick={() => setPicked(null)}><Icon name="chev" size={15} className="-rotate-90" />كل الرسائل</button></div>
+                <MessageDetail key={shown.id} m={shown} onChange={reload} onDeleted={() => { setPicked(null); reload(); }} />
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
     </>
   );
 }
 
-/** The full message, where it leads, who got it (per customer for a notice), and its actions. */
-function MessageDetail({ m, onChange }: { m: any; onChange: () => void }) {
-  const { data: who } = useAsync(() => api<any[]>(`/api/owner/messages/${m.id}`), [m.id]);
+/** Small filter pills with a count each. */
+function Chips<K extends string>({ value, onChange, items }: { value: K; onChange: (v: K) => void; items: Array<[K, string, number]> }) {
   return (
-    <div className="surface-2 mt-2 space-y-3 rounded-2xl p-3 text-sm">
+    <div className="flex flex-wrap gap-1.5 py-2.5">
+      {items.map(([k, label, n]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={`rounded-full border px-2.5 py-1 text-xs font-bold transition ${value === k ? "border-violet-400/60 bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200" : "border-[var(--border)] text-[var(--text-2)] hover:border-violet-400"}`}>
+          {label} {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A sent message's state in one small pill. */
+function SentState({ m }: { m: any }) {
+  if (!m.copies) return box("grey", "ما وصلت", true);
+  if (!m.tenant_id) return box(m.read >= m.copies ? "green" : "orange", `قرأها ${m.read}/${m.copies}`, true);
+  return m.clicked ? box("blue", "فتح الرابط", true) : m.read ? box("green", "قرأها", true) : box("orange", "ما قرأها", true);
+}
+
+/** The full message, where it leads, who got it (per customer for a notice), and its actions. */
+function MessageDetail({ m, onChange, onDeleted }: { m: any; onChange: () => void; onDeleted: () => void }) {
+  const { data: who, reload } = useAsync(() => api<any[]>(`/api/owner/messages/${m.id}`), [m.read, m.clicked, m.deleted, m.reminded_at]);
+  const [seen, setSeen] = useState<"all" | "unread" | "read">("all");
+  const [busy, setBusy] = useState(false);
+  const people = who ?? [];
+  const unread = people.filter((w) => !w.read_at);
+  const rows = seen === "unread" ? unread : seen === "read" ? people.filter((w) => w.read_at) : people;
+  const remind = async (unreadOnly: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api<{ sent: number }>(`/api/owner/messages/${m.id}/remind`, { body: { unread_only: unreadOnly } });
+      toast(`وصل التذكير لـ ${r.sent}`);
+      onChange();
+      reload();
+    } catch (e: any) {
+      toast(e.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const del = async () => {
+    if (!(await askConfirm({ title: "حذف الرسالة؟", message: "تنحذف من سجلك ومن إشعارات العملاء.", confirmLabel: "حذف", danger: true }))) return;
+    await api(`/api/owner/messages/${m.id}`, { method: "DELETE" }).then(onDeleted, (e) => toast(e.message, "bad"));
+  };
+  const stat = (n: number, label: string, cls = "") => (
+    <div className="surface-2 rounded-xl px-1 py-2 text-center">
+      <b className={`font-display block text-lg font-extrabold leading-tight ${cls}`}>{n}</b>
+      <span className="muted text-[11px]">{label}</span>
+    </div>
+  );
+  return (
+    <div className="space-y-3 rounded-2xl border border-[var(--border)] p-4 text-sm">
       <div>
-        <div className="muted text-xs">الموضوع</div>
-        <div className="font-semibold">{m.title}</div>
+        <h3 className="font-display text-base font-extrabold">{m.title}</h3>
+        <p className="muted text-xs">
+          إلى: {m.tenant_id ? <><b className="text-[var(--text)]"><bdi>{m.tenant_name ?? "عميل محذوف"}</bdi></b>{m.tenant_usernames && <> (<bdi dir="ltr">{m.tenant_usernames}</bdi>)</>}</> : <b className="text-[var(--text)]">كل العملاء</b>} · {fmtTime(m.created_at)}
+        </p>
       </div>
-      <div>
-        <div className="muted text-xs">نص الرسالة</div>
-        <p className="whitespace-pre-wrap">{m.body || <span className="muted">بدون نص</span>}</p>
-        {/\{[^}]+\}/.test(`${m.title} ${m.body ?? ""}`) && <p className="muted mt-1 text-[11px]">الكلمات بين {"{ }"} تعبّت تلقائي لكل عميل ببياناته وقت الإرسال.</p>}
-      </div>
-      <div className="muted grid gap-1 text-xs sm:grid-cols-3">
-        <div>يفتح على: <b className="text-[var(--text)]">{LINK_LABEL[m.link ?? "/"] ?? m.link}</b></div>
-        <div>تبقى عنده: <b className="text-[var(--text)]">{m.keep_days} يوم</b></div>
-        <div>أُرسلت: <b className="text-[var(--text)]">{fmtTime(m.created_at)}</b>{m.reminded_at ? ` · آخر تذكير ${fmtTime(m.reminded_at)}` : ""}</div>
-      </div>
-      {m.tenant_id && who?.[0] && <Stages w={who[0]} />}
-      {!m.tenant_id && who && who.length > 0 && (
-        <div>
-          <div className="muted mb-1 text-xs">العملاء ({who.length})</div>
-          <div className="max-h-48 divide-y divide-[var(--border)] overflow-y-auto rounded-xl bg-[var(--surface)] px-3">
-            {who.map((w) => (
-              <div key={w.tenant_id} className="space-y-1 py-2 text-xs">
-                <span className="block truncate"><b>{w.tenant_name}</b>{w.tenant_usernames ? <span className="muted" dir="ltr"> · {w.tenant_usernames}</span> : null}</span>
-                <Stages w={w} compact />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <p className="whitespace-pre-wrap leading-relaxed">{m.body || <span className="muted">بدون نص</span>}</p>
+      {/\{[^}]+\}/.test(`${m.title} ${m.body ?? ""}`) && <p className="muted text-[11px]">الكلمات بين {"{ }"} تعبّت تلقائي لكل عميل ببياناته وقت الإرسال.</p>}
+      <p className="muted text-xs">
+        يفتح على: <b className="text-[var(--text)]">{LINK_LABEL[m.link ?? "/"] ?? m.link}</b> · تبقى عنده: <b className="text-[var(--text)]">{m.keep_days} {m.keep_days <= 10 ? "أيام" : "يوم"}</b>
+        {m.reminders ? ` · ذكّرت ${m.reminders} مرة، آخرها ${fmtTime(m.reminded_at)}` : ""}
+      </p>
       <div className="flex flex-wrap gap-2">
-        <button className="btn btn-ghost min-h-9 text-xs" onClick={async () => { try { const r = await api<{ sent: number }>(`/api/owner/messages/${m.id}/remind`, { body: {} }); toast(`وصل التذكير لـ ${r.sent}`); onChange(); } catch (e: any) { toast(e.message, "bad"); } }}>🔔 تذكير</button>
-        <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={async () => { if (await askConfirm({ title: "حذف الرسالة؟", message: "تنحذف من سجلك ومن إشعارات العملاء.", confirmLabel: "حذف", danger: true })) { await api(`/api/owner/messages/${m.id}`, { method: "DELETE" }); onChange(); } }}>حذف</button>
+        {!m.tenant_id && unread.length > 0 && <button className="btn btn-primary min-h-9 text-xs" disabled={busy} onClick={() => remind(true)}><Icon name="bell" size={15} />ذكّر اللي ما قرأها ({unread.length})</button>}
+        <button className="btn btn-ghost min-h-9 text-xs" disabled={busy} onClick={() => remind(false)}>{m.tenant_id ? "🔔 تذكير" : "ذكّر الكل"}</button>
+        <button className="btn btn-ghost min-h-9 text-xs !text-red-600 dark:!text-red-400" onClick={del}>حذف</button>
       </div>
+      {m.tenant_id ? (
+        people[0] && <Stages w={people[0]} />
+      ) : (
+        <>
+          <div className="grid grid-cols-4 gap-2">
+            {stat(m.copies, "وصلت")}
+            {stat(m.read, "قرأها", "text-emerald-700 dark:text-emerald-400")}
+            {stat(m.clicked, "فتح الرابط", "text-sky-700 dark:text-sky-400")}
+            {stat(m.copies - m.read, "ما قرأها", "text-orange-700 dark:text-orange-400")}
+          </div>
+          <div>
+            <Chips value={seen} onChange={setSeen} items={[["all", "الكل", people.length], ["unread", "ما قرأها", unread.length], ["read", "قرأها", people.length - unread.length]]} />
+            <div className="divide-y divide-[var(--border)]">
+              {rows.map((w) => (
+                <div key={w.tenant_id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                  <span className="min-w-0 truncate"><b><bdi>{w.tenant_name}</bdi></b>{w.tenant_usernames && <span className="muted"> · <bdi dir="ltr">{w.tenant_usernames}</bdi></span>}</span>
+                  <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                    {w.clicked_at ? box("blue", `فتح الرابط · ${fmtTime(w.clicked_at)}`, true) : w.read_at ? box("green", `قرأها · ${fmtTime(w.read_at)}`, true) : box("orange", "ما قرأها", true)}
+                    {w.deleted_at ? box("grey", "حذفها من عنده", true) : !w.on_bell ? box("grey", "انتهت مدتها", true) : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -1753,40 +1882,17 @@ const TONE = {
 } as const;
 const box = (t: keyof typeof TONE, text: string, small = false) => <span className={`shrink-0 rounded-xl border font-bold ${small ? "px-2 py-0.5 text-[10.5px]" : "px-3 py-1.5 text-xs"} ${TONE[t]}`}>{text}</span>;
 
-/**
- * Status of a sent message, from the permanent record (kept even after the customer deletes it):
- * blue = opened the link, green = read, orange = not yet, grey = removed from their bell (shown alongside).
- */
-function ReadBox({ copies, read, clicked, deleted, single }: { copies: number; read: number; clicked: number; deleted: number; single: boolean }) {
-  if (!copies) return box("grey", "ما وصلت لأحد");
-  if (single)
-    return (
-      <span className="flex shrink-0 flex-wrap gap-1.5">
-        {clicked ? box("blue", "🔗 فتح الرابط") : read ? box("green", "✓ قرأها") : box("orange", "● ما قرأها")}
-        {deleted > 0 && box("grey", "🗑 حذفها من عنده")}
-      </span>
-    );
-  return (
-    <span className="flex shrink-0 flex-wrap gap-1.5">
-      {box(read >= copies ? "green" : "orange", `قرأها ${read} من ${copies}`)}
-      {clicked > 0 && box("blue", `🔗 فتح الرابط ${clicked}`)}
-      {deleted > 0 && box("grey", `🗑 حذفها ${deleted}`)}
-    </span>
-  );
-}
-
 /** Every stage for one customer, with its time: delivered → read → opened the link → removed / expired. */
-function Stages({ w, compact }: { w: any; compact?: boolean }) {
-  const step = (done: boolean, tone: keyof typeof TONE, label: string, at?: number | null) =>
-    done ? box(tone, `${label}${at ? ` · ${fmtTime(at)}` : ""}`, compact) : box("orange", `● ${label === "قرأها" ? "ما قرأها" : `ما ${label}`}`, compact);
+function Stages({ w }: { w: any }) {
+  const step = (done: boolean, tone: keyof typeof TONE, label: string, at?: number | null) => (done ? box(tone, `${label}${at ? ` · ${fmtTime(at)}` : ""}`) : box("orange", `● ما ${label}`));
   return (
-    <div className={compact ? "flex flex-wrap gap-1" : "space-y-1.5"}>
-      {!compact && <div className="muted text-xs">مراحل الرسالة (تنحفظ حتى لو حذفها):</div>}
+    <div className="space-y-1.5">
+      <div className="muted text-xs">مراحل الرسالة (تنحفظ حتى لو حذفها):</div>
       <div className="flex flex-wrap gap-1.5">
-        {box("grey", `📬 وصلت · ${fmtTime(w.delivered_at)}${w.last_delivered_at > w.delivered_at ? ` · آخر تذكير ${fmtTime(w.last_delivered_at)}` : ""}`, compact)}
+        {box("grey", `📬 وصلت · ${fmtTime(w.delivered_at)}${w.last_delivered_at > w.delivered_at ? ` · آخر تذكير ${fmtTime(w.last_delivered_at)}` : ""}`)}
         {step(!!w.read_at, "green", "قرأها", w.read_at)}
         {step(!!w.clicked_at, "blue", "فتح الرابط", w.clicked_at)}
-        {w.deleted_at ? box("grey", `🗑 حذفها من عنده · ${fmtTime(w.deleted_at)}`, compact) : !w.on_bell ? box("grey", "⌛ انتهت مدتها عنده", compact) : null}
+        {w.deleted_at ? box("grey", `🗑 حذفها من عنده · ${fmtTime(w.deleted_at)}`) : !w.on_bell ? box("grey", "⌛ انتهت مدتها عنده") : null}
       </div>
     </div>
   );
@@ -2331,8 +2437,6 @@ function ManualPaySelect({ t, onSaved }: { t: any; onSaved: () => void }) {
     }
   };
   return (
-    <div className="mt-2 rounded-2xl border border-amber-300/60 px-3 dark:border-amber-800/60">
-      <Toggle checked={on} onChange={set} label="🧾 الدفع بالتحويل (المحافظ والبنوك)" description="يشوف المحافظ والبنوك في «اشتراكي» والرسائل الإضافية" />
-    </div>
+    <Toggle checked={on} onChange={set} label="🧾 الدفع بالتحويل (المحافظ والبنوك)" description="يشوف المحافظ والبنوك في «اشتراكي» والرسائل الإضافية" />
   );
 }

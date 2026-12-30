@@ -396,11 +396,14 @@ export async function sendOwnerMessage(env: Env, o: { tenantId: number | null; t
   return { id: m!.id, sent };
 }
 
+/** The customers (alias t) who got a message and have not read it yet. */
+const UNREAD_BY = "t.id IN (SELECT tenant_id FROM owner_message_receipts WHERE owner_message_id = ? AND read_at IS NULL)";
+
 /**
  * Puts an owner message (again) on the bell of its customer(s), unread — a reminder rings and flashes again.
  * Placeholders ({الاسم}…) are filled per customer, and each recipient gets a permanent receipt row.
  */
-async function deliverOwnerMessage(env: Env, id: number, prefix: string | null, now: number): Promise<number> {
+async function deliverOwnerMessage(env: Env, id: number, prefix: string | null, now: number, unreadOnly = false): Promise<number> {
   const m = await first<{ id: number; tenant_id: number | null; kind: string; title: string; body: string | null; link: string | null; keep_days: number }>(env.DB, "SELECT * FROM owner_messages WHERE id = ?", id);
   if (!m) return 0;
   const expires = now + m.keep_days * 86_400_000;
@@ -408,8 +411,9 @@ async function deliverOwnerMessage(env: Env, id: number, prefix: string | null, 
   const recipients = await all<{ id: number; name: string; plan_expires_at: number | null; plan_name: string | null }>(
     env.DB,
     `SELECT t.id, t.name, t.plan_expires_at, p.name AS plan_name FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id
-      WHERE t.is_owner = 0 AND ${m.tenant_id === null ? "t.status = 'active'" : "t.id = ?"} ORDER BY t.id`,
+      WHERE t.is_owner = 0 AND ${m.tenant_id === null ? "t.status = 'active'" : "t.id = ?"}${unreadOnly ? ` AND ${UNREAD_BY}` : ""} ORDER BY t.id`,
     ...(m.tenant_id === null ? [] : [m.tenant_id]),
+    ...(unreadOnly ? [m.id] : []),
   );
   if (!recipients.length) return 0;
   const stmts: D1PreparedStatement[] = [];
@@ -441,10 +445,11 @@ async function deliverOwnerMessage(env: Env, id: number, prefix: string | null, 
   return recipients.length;
 }
 
-/** A reminder: the earlier copies leave the bell and one fresh, unread copy arrives (ring + flash). The receipts stay. */
-export async function remindOwnerMessage(env: Env, id: number, now = Date.now()): Promise<number> {
-  await env.DB.prepare("DELETE FROM app_notifications WHERE owner_message_id = ?").bind(id).run();
-  const n = await deliverOwnerMessage(env, id, "🔔 تذكير: ", now);
+/** A reminder: the earlier copies leave the bell and one fresh, unread copy arrives (ring + flash). The receipts stay.
+ *  `unreadOnly`: just the customers who have not read it; the others' copies are left alone. */
+export async function remindOwnerMessage(env: Env, id: number, now = Date.now(), unreadOnly = false): Promise<number> {
+  await env.DB.prepare(`DELETE FROM app_notifications WHERE owner_message_id = ?1${unreadOnly ? " AND tenant_id IN (SELECT tenant_id FROM owner_message_receipts WHERE owner_message_id = ?1 AND read_at IS NULL)" : ""}`).bind(id).run();
+  const n = await deliverOwnerMessage(env, id, "🔔 تذكير: ", now, unreadOnly);
   if (n) await env.DB.prepare("UPDATE owner_messages SET reminders = reminders + 1, reminded_at = ? WHERE id = ?").bind(now, id).run();
   return n;
 }

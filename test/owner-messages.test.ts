@@ -90,6 +90,22 @@ describe("owner messages: permanent receipts, placeholders, templates", () => {
     expect((await DB.prepare("SELECT COUNT(*) AS n FROM owner_message_receipts").first<any>()).n).toBe(0);
   });
 
+  it("a reminder for whoever has not read it leaves the others alone", async () => {
+    const a = await register("shop_a");
+    const b = await register("shop_b");
+    await call("/api/owner/broadcast", OWNER, "POST", { title: "صيانة الليلة", days: 7 });
+    await call("/api/app-notifications/read", a.h, "POST", {});
+    const [m] = (await call("/api/owner/messages", OWNER)).body;
+    expect((await call(`/api/owner/messages/${m.id}/remind`, a.h, "POST", { unread_only: true })).status).toBe(403);
+    expect((await call(`/api/owner/messages/${m.id}/remind`, OWNER, "POST", { unread_only: true })).body.sent).toBe(1);
+    expect((await bell(a.h)).map((x: any) => x.title)).toEqual(["صيانة الليلة"]);
+    expect((await bell(b.h)).map((x: any) => x.title)).toEqual(["🔔 تذكير: صيانة الليلة"]);
+    // everyone has read it: nobody left to remind, and nothing changes on their bell
+    await call("/api/app-notifications/read", b.h, "POST", {});
+    expect((await call(`/api/owner/messages/${m.id}/remind`, OWNER, "POST", { unread_only: true })).status).toBe(404);
+    expect(await bell(b.h)).toHaveLength(1);
+  });
+
   it("templates: defaults, owner edits, customers cannot read or change them", async () => {
     const a = await register("shop_a");
     let r = await call("/api/owner/message-templates", OWNER);

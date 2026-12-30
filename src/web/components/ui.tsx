@@ -259,28 +259,37 @@ export function Alert({ tone = "info", children }: { tone?: "info" | "warn" | "b
   return <div className={`rounded-2xl border border-current/10 px-4 py-3 text-sm ${TONES[tone]}`}>{children}</div>;
 }
 
-export function Modal({ open, onClose, title, children, center = false }: { open: boolean; onClose: () => void; title: string; children: ReactNode; center?: boolean }) {
+/** `header` replaces the title line (the title stays as the dialog's name); `wide` is for two-column content. */
+export function Modal({ open, onClose, title, header, children, center = false, wide = false }: { open: boolean; onClose: () => void; title: string; header?: ReactNode; children: ReactNode; center?: boolean; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Escape closes only the window on top (a question over a customer's window leaves that window open).
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if ([...document.querySelectorAll('[aria-modal="true"]')].pop() !== box.current) return;
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className={`fixed inset-0 z-50 flex justify-center bg-black/50 ${center ? "items-center p-4" : "items-end sm:items-center"}`} onClick={onClose}>
+    <div className={`fixed inset-0 z-50 !m-0 flex justify-center bg-black/50 ${center ? "items-center p-4" : "items-end sm:items-center"}`} onClick={onClose}>
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={center ? "card max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5" : "card max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-b-none p-5 sm:m-4 sm:rounded-2xl"}
+        className={center ? "card max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5" : `card max-h-[90vh] w-full ${wide ? "max-w-5xl" : "max-w-2xl"} overflow-y-auto rounded-b-none p-5 sm:m-4 sm:rounded-2xl`}
         // A sheet at the bottom of a phone keeps its last line above the system buttons (gesture bar / nav keys).
         style={center ? undefined : { paddingBottom: "calc(1.25rem + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)))" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button className="btn btn-ghost min-h-10 px-3" onClick={onClose} aria-label="إغلاق">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          {header ?? <h2 className="text-lg font-bold">{title}</h2>}
+          <button className="btn btn-ghost min-h-10 shrink-0 px-3" onClick={onClose} aria-label="إغلاق">
             ✕
           </button>
         </div>

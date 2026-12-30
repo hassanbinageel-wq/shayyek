@@ -1930,7 +1930,7 @@ export function createApp() {
                 (SELECT MIN(r.read_at) FROM owner_message_receipts r WHERE r.owner_message_id = m.id) AS read_at,
                 (SELECT MIN(r.clicked_at) FROM owner_message_receipts r WHERE r.owner_message_id = m.id) AS clicked_at,
                 (SELECT MAX(r.deleted_at) FROM owner_message_receipts r WHERE r.owner_message_id = m.id) AS deleted_at
-           FROM owner_messages m LEFT JOIN tenants n ON n.id = m.tenant_id ORDER BY m.id DESC LIMIT 50`,
+           FROM owner_messages m LEFT JOIN tenants n ON n.id = m.tenant_id ORDER BY m.id DESC LIMIT 200`,
       ),
     ),
   );
@@ -1959,7 +1959,9 @@ export function createApp() {
   });
   owner.post("/messages/:id/remind", async (c) => {
     if (!(await rateLimit(c.env.DB, "owner_remind", 30, 3_600_000))) return apiError(c, 429, "rate_limited", "تذكيرات كثيرة — جرّب بعد شوي");
-    const n = await remindOwnerMessage(c.env, idParam(c)!);
+    const p = await parseBody(c, z.object({ unread_only: z.boolean().optional() }));
+    if (!p.ok) return p.res;
+    const n = await remindOwnerMessage(c.env, idParam(c)!, Date.now(), p.data.unread_only);
     if (!n) return apiError(c, 404, "not_found", "الرسالة غير موجودة أو ما فيه عملاء نشطين");
     return c.json({ ok: true, sent: n });
   });
