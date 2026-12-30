@@ -166,11 +166,16 @@ export function WaTemplatesPage() {
           <div className="space-y-3">
             <div>
               <div className="mb-1.5 text-sm font-semibold">ابدأ من قالب جاهز <span className="muted text-xs font-normal">— وعدّل عليه براحتك</span></div>
-              <div className="flex flex-wrap gap-1.5">
-                {WA_STARTERS.map((t) => (
-                  <button key={t.key} type="button" className="chip surface-2 hover:bg-violet-100 dark:hover:bg-violet-900/40" onClick={() => setEdit({ name: t.name, category: t.category, header: t.header, body: t.body, footer: t.footer, examples: [...t.examples] })}>{t.title}</button>
-                ))}
-              </div>
+              {(["UTILITY", "MARKETING"] as const).map((k) => (
+                <div key={k} className="mb-2">
+                  <div className="muted mb-1 text-xs">{CATEGORY[k]}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WA_STARTERS.filter((t) => t.category === k).map((t) => (
+                      <button key={t.key} type="button" aria-pressed={edit.name === t.name} className={`chip ${edit.name === t.name ? "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200" : "surface-2 hover:bg-violet-100 dark:hover:bg-violet-900/40"}`} onClick={() => setEdit({ name: t.name, category: t.category, header: t.header, body: t.body, footer: t.footer, examples: [...t.examples] })}>{t.title}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
             <Field label="اسم القالب" hint="بالإنجليزي الصغير وأرقام و _ — مثل order_ready" error={edit.name && !nameOk ? "حروف إنجليزية صغيرة وأرقام و _ فقط" : undefined}>
               <input className="input font-mono" dir="ltr" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/\s+/g, "_") })} placeholder="order_ready" />

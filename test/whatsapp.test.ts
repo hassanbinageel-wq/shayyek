@@ -309,7 +309,9 @@ describe("Manual connect and message templates", () => {
       expect(templateProblem(t), t.key).toBeNull();
       expect(templateVars(t.body).length, t.key).toBe(t.examples.length);
       expect(t.name).toMatch(/^[a-z0-9_]+$/);
+      expect((t.header.length <= 60 && t.footer.length <= 60 && t.body.length <= 1024), t.key).toBe(true);
     }
+    expect(new Set(WA_STARTERS.map((t) => t.name)).size).toBe(WA_STARTERS.length);
     await connect(tA, "PA");
     sent = [];
     await expect(createTemplate(env(), tA, { name: "x", category: "UTILITY", language: "ar", header: "طلبك 📦", body: "هلا" }, meta)).rejects.toMatchObject({ code: "rules" });
