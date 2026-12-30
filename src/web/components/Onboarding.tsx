@@ -3,6 +3,7 @@ import { api } from "../api";
 import { isNative, openOAuth, PLAY_BUILD } from "../platform";
 import { BrandLogo } from "./Brand";
 import { BrandTile } from "./BrandLogos";
+import { readConnectBack } from "../../shared/connectback";
 import { ConnectFailed } from "./ConnectFailed";
 import { Icon } from "./Icon";
 import { CustomStoreCard, SallaLogo, ZidLogo } from "./StoreConnect";
@@ -117,10 +118,7 @@ export function Onboarding({ channels, onLeave, onRecheck }: { channels: StartCh
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
   // How the attempt ended (from the return page), read once.
-  const [{ status, why }] = useState(() => {
-    const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
-    return { status: q.get("status"), why: q.get("why") };
-  });
+  const [{ status, why, account }] = useState(() => readConnectBack(location.hash));
   const [failed, setFailed] = useState(status === "error");
   useEffect(() => {
     if (status) history.replaceState(null, "", `${location.pathname}${location.search}#/connection`);
@@ -345,7 +343,7 @@ export function Onboarding({ channels, onLeave, onRecheck }: { channels: StartCh
     info.title,
     info.sub,
     <div className="mx-auto max-w-md space-y-3">
-      {failed && <div className="text-right"><ConnectFailed why={view === "instagram" ? why : null} username={null} /></div>}
+      {failed && <div className="text-right"><ConnectFailed why={view === "instagram" ? why : null} account={account} username={null} /></div>}
       <ul className="card space-y-3 p-4 text-right">
         {info.points.map(([t, d]) => (
           <li key={t} className="flex gap-3">

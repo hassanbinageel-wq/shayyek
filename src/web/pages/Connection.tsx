@@ -3,6 +3,7 @@ import { BrandTile } from "../components/BrandLogos";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { isNative, openOAuth } from "../platform";
+import { readConnectBack } from "../../shared/connectback";
 import { ConnectFailed } from "../components/ConnectFailed";
 import { StoreConnect } from "../components/StoreConnect";
 import { FacebookConnect } from "../components/FacebookConnect";
@@ -25,10 +26,7 @@ export function ConnectionPage() {
   const [busy, setBusy] = useState<string | null>(null);
   // How the last attempt ended (from the return page). Read once, then taken off the address: refreshing the page or
   // coming back to it later must not show an old failure.
-  const [{ status, why }] = useState(() => {
-    const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
-    return { status: q.get("status"), why: q.get("why") };
-  });
+  const [{ status, why, account }] = useState(() => readConnectBack(location.hash));
   useEffect(() => {
     if (status) history.replaceState(null, "", `${location.pathname}${location.search}#/connection`);
   }, [status]);
@@ -61,7 +59,7 @@ export function ConnectionPage() {
     <div className="space-y-4">
       <PageHeader title="الربط" subtitle="اربط حسابك عشان تشتغل الردود، وبعدها متجرك إذا تبغى تشوف المبيعات." />
       {status === "ok" && <Alert tone="good">عاد المتصفح من Meta. الحالة أدناه مقروءة من الخادم مباشرة.</Alert>}
-      {status === "error" && <ConnectFailed why={why} username={a?.status === "active" ? a.username : null} />}
+      {status === "error" && <ConnectFailed why={why} account={account} username={a?.status === "active" ? a.username : null} />}
       {!data.configured && <Alert tone="warn">لم تُضبط بيانات تطبيق Meta على الخادم (INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).</Alert>}
 
       <Card title={<span className="flex items-center gap-2"><StepNo n={1} />ربط الحسابات <span className="muted text-xs font-normal">(أساسي لتشغيل الأتمتة)</span></span>}>

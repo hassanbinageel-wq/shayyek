@@ -1,3 +1,4 @@
+import { connectBackQuery, type ConnectWhy } from "../shared/connectback";
 import { fromB64, timingSafeEqual, b64url } from "./lib/crypto";
 
 export function esc(s: unknown): string {
@@ -283,9 +284,9 @@ export function deletionStatusPage(code: string): string {
   return layout("حالة الحذف", `<h1>طلب الحذف</h1><p>رمز التأكيد: <code>${esc(code)}</code></p><p>تمت معالجة الطلب وحذف البيانات المرتبطة.</p>`);
 }
 
-/** `why`: a fixed word the connection page explains a failure by (web only; never free text). */
-export function oauthResultPage(ok: boolean, message: string, client: "web" | "app", deepLink: string, why?: "expired" | "canceled" | "owned" | "locked" | "meta"): string {
-  const target = client === "app" ? `${deepLink}?status=${ok ? "ok" : "error"}` : `/#/connection?status=${ok ? "ok" : `error${why ? `&why=${why}` : ""}`}`;
+/** `why`: a fixed word the connection page explains a failure by (never free text); `account`: the Instagram username it was about. */
+export function oauthResultPage(ok: boolean, message: string, client: "web" | "app", deepLink: string, why?: ConnectWhy, account?: string): string {
+  const target = `${client === "app" ? deepLink : "/#/connection"}?${connectBackQuery(ok, why, account)}`;
   return layout(
     ok ? "تم الربط" : "تعذر الربط",
     `<h1>${ok ? "✅ تم ربط الحساب" : "⚠️ تعذر ربط الحساب"}</h1>

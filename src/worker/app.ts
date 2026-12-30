@@ -914,7 +914,7 @@ export function createApp() {
       await audit(c.env.DB, owner.tenant_id, "system", "oauth.failed", undefined, { detail });
       // Refusals by our own rules (account belongs to someone else, or the subscription is locked): show them as they are.
       const own = /^account_(locked|owned_by_other_customer): (.+)$/.exec(r.error ?? "");
-      if (own) return c.html(oauthResultPage(false, own[2], st.client, c.env.APP_DEEP_LINK, own[1] === "locked" ? "locked" : "owned"), 409);
+      if (own) return c.html(oauthResultPage(false, own[2], st.client, c.env.APP_DEEP_LINK, own[1] === "locked" ? "locked" : "owned", r.username), 409);
       const hint = detail.startsWith("code_exchange")
         ? "غالبًا INSTAGRAM_APP_SECRET غير صحيح (يجب أن يكون «Instagram app secret» من صفحة إعداد API باستخدام تسجيل دخول Instagram، وليس المفتاح السري في «الإعدادات › أساسي»)، أو INSTAGRAM_APP_ID غير مطابق."
         : "تحقق من إعدادات التطبيق في Meta ثم أعد المحاولة.";

@@ -83,6 +83,8 @@ export interface ConnectResult {
   ok: boolean;
   error?: string;
   accountId?: number;
+  /** Refused because another customer holds it: the username the person signed in with on Instagram. */
+  username?: string;
 }
 
 /** True when the Instagram account is new, already belongs to this customer, or was disconnected by the customer who had it. */
@@ -120,6 +122,13 @@ async function tellOwnerHeld(env: Env, igUserId: string, username: string | null
   await notify(env, OWNER_TENANT, "system", `🔗 «${who.asker}» حاول يربط ${username ? `@${username}` : "حساب إنستقرام"}\nالحساب مربوط الحين عند «${who.holder}». إذا كان لنفس الشخص: افصله من هناك ثم يعيد الربط.`, undefined, { link: "/owner?tab=customers" });
 }
 
+/** Names the account (the one this person just signed in to, never who holds it), so they see which one they were in. */
+const heldElsewhere = (username?: string | null): ConnectResult => ({
+  ok: false,
+  error: `account_owned_by_other_customer: ${username ? `حساب @${username}` : "هذا الحساب"} مربوط الحين بحساب ثاني في شيّك.`,
+  username: username ?? undefined,
+});
+
 /** Completes Instagram Login: code → short-lived token → long-lived token → profile → encrypted storage → webhook subscription. */
 export async function completeOAuth(env: Env, code: string, tenantId: number): Promise<ConnectResult> {
   const meta = metaClient(env);
@@ -137,7 +146,7 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
   if (!(await accountAvailableTo(env.DB, igUserId, tenantId))) {
     await audit(env.DB, tenantId, "system", "account.connect_refused", igUserId, { reason: "owned_by_other_tenant" });
     await tellOwnerHeld(env, igUserId, me.data.username, tenantId);
-    return { ok: false, error: "account_owned_by_other_customer: هذا الحساب مربوط بعميل آخر في الخدمة — تواصل مع الإدارة" };
+    return heldElsewhere(me.data.username);
   }
 
   // One Instagram account per subscription: switching to a different one needs the owner's approval.
@@ -217,7 +226,7 @@ export async function completeOAuth(env: Env, code: string, tenantId: number): P
     now,
   );
   const acc = await first<AccountRow>(env.DB, "SELECT * FROM instagram_accounts WHERE ig_user_id = ? AND tenant_id = ?", igUserId, tenantId);
-  if (!acc) return { ok: false, error: "account_owned_by_other_customer: هذا الحساب مربوط بعميل آخر في الخدمة — تواصل مع الإدارة" };
+  if (!acc) return heldElsewhere(me.data.username);
   // The subscription is now bound to this account; an approval is used up by the switch.
   await run(
     env.DB,

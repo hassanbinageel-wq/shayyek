@@ -20,6 +20,7 @@ import { AccountAvatar } from "./components/UserAvatar";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "./components/BrandLogos";
 import { LoginPage } from "./pages/Login";
 import { canOpenPage } from "../shared/staff";
+import { connectBackQuery, readConnectBack } from "../shared/connectback";
 import { hasPerm, setMe } from "./lib/me";
 import { askConfirm } from "./components/Confirm";
 import { clearAllDrafts } from "./lib/wizardDraft";
@@ -299,7 +300,8 @@ export function App() {
     initNative({
       onDeepLink: (url) => {
         // OAuth finished in the system browser — re-read the real state from the server.
-        navigate(/[?&]status=error/.test(url) ? "/connection?status=error" : "/connection");
+        const back = readConnectBack(url);
+        navigate(back.status === "error" ? `/connection?${connectBackQuery(false, back.why ?? undefined, back.account)}` : "/connection");
         void checkAuth().then(() => setRefreshKey((k) => k + 1));
       },
       onBack: () => {

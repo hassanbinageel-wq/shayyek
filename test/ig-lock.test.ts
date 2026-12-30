@@ -1,3 +1,4 @@
+import { connectBackQuery, readConnectBack } from "../src/shared/connectback";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB, resetDb, seedAccount, TEST_ENV } from "./helpers";
@@ -109,8 +110,20 @@ describe("one Instagram account per subscription", () => {
     await call(`/api/owner/tenants/${tA}/ig-change`, OWNER, "POST", { allow: true });
     expect((await tenant(tB)).ig_change_allowed).toBe(0);
     expect((await completeOAuth(TEST_ENV, "ig:17841400000000555:b_other", tB)).error).toMatch(/^account_locked/);
-    // and nobody can take another customer's account, approval or not
-    expect((await completeOAuth(TEST_ENV, "ig:17841400000000444:b_shop", tA)).error).toMatch(/^account_owned_by_other_customer/);
+    // and nobody can take another customer's account, approval or not: told which account it was, never who holds it
+    const held = await completeOAuth(TEST_ENV, "ig:17841400000000444:b_shop", tA);
+    expect(held.error).toMatch(/^account_owned_by_other_customer: حساب @b_shop مربوط/);
+    expect(held.error).not.toContain("متجر ب");
+    expect(held.username).toBe("b_shop");
+  });
+
+  it("the way back names the account; a made-up link cannot put its own words on the page", () => {
+    expect(connectBackQuery(false, "owned", "b_shop")).toBe("status=error&why=owned&account=b_shop");
+    expect(connectBackQuery(false, "owned", "x&status=ok")).toBe("status=error&why=owned");
+    expect(connectBackQuery(true, "owned", "b_shop")).toBe("status=ok");
+    expect(readConnectBack("sa.shayyek.app://oauth-done?status=error&why=owned&account=b.shop_1")).toEqual({ status: "error", why: "owned", account: "b.shop_1" });
+    expect(readConnectBack("#/connection?status=error&why=call%20me&account=%D8%A7%D8%AA%D8%B5%D9%84%20050")).toEqual({ status: "error", why: null, account: null });
+    expect(readConnectBack("#/connection")).toEqual({ status: null, why: null, account: null });
   });
 
   it("only the owner can approve; the owner's own workspace is never locked", async () => {
