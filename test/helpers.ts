@@ -271,7 +271,6 @@ export interface CampaignSeed {
   track_clicks?: boolean;
   follow_reminder_minutes?: number;
   link_reminder_minutes?: number;
-  link_ask?: boolean;
   auto_new_media?: boolean;
   auto_new_since?: number;
   auto_new_reels_only?: boolean;
@@ -315,7 +314,7 @@ export async function seedCampaign(c: CampaignSeed = {}) {
   await DB.prepare("UPDATE campaigns SET track_clicks = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_since = ?, auto_new_reels_only = ?, next_media_only = ? WHERE id = ?")
     .bind(c.track_clicks === false ? 0 : 1, c.follow_reminder_minutes ?? 0, c.auto_new_media ? 1 : 0, c.auto_new_since ?? null, c.auto_new_reels_only ? 1 : 0, c.next_media_only ? 1 : 0, id)
     .run();
-  await DB.prepare("UPDATE campaigns SET link_reminder_minutes = ?, link_ask = ? WHERE id = ?").bind(c.link_reminder_minutes ?? 0, c.link_ask ? 1 : 0, id).run();
+  await DB.prepare("UPDATE campaigns SET link_reminder_minutes = ? WHERE id = ?").bind(c.link_reminder_minutes ?? 0, id).run();
   for (const k of c.keywords ?? [{ keyword: "كورس" }]) {
     await DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)")
       .bind(id, k.keyword, k.kind ?? "include", k.match_type ?? "contains")

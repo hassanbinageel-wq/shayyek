@@ -5141,7 +5141,7 @@ export function createApp() {
       max_verify_attempts: d.max_verify_attempts, verify_cooldown_seconds: d.verify_cooldown_seconds, process_old_events: d.process_old_events ? 1 : 0,
       track_clicks: d.track_clicks ? 1 : 0, follow_reminder_minutes: d.follow_reminder_minutes,
       link_reminder_minutes: d.link_reminder_minutes, link_reminder_text: d.link_reminder_text || null,
-      link_ask: d.link_ask ? 1 : 0, link_ask_text: d.link_ask_text || null, link_ask_button: d.link_ask_button || null,
+      link_ask_text: d.link_ask_text || null, link_ask_button: d.link_ask_button || null,
       auto_new_media: d.auto_new_media && d.type === "comment" ? 1 : 0, auto_new_reels_only: d.auto_new_reels_only ? 1 : 0,
       store_coupon: d.store_coupon ? d.store_coupon.toUpperCase() : null,
       stock_action: d.stock_action ?? "notify",
@@ -6655,11 +6655,11 @@ export function createApp() {
       await run(
         c.env.DB,
         `UPDATE campaigns SET track_clicks = ?, utm = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_reels_only = ?, next_media_only = ?, auto_new_since = ?, store_coupon = ?, stock_action = ?, out_of_stock_text = ?,
-           send_menu = ?, menu_root = ?, link_reminder_minutes = ?, link_reminder_text = ?, link_ask = ?, link_ask_text = ?, link_ask_button = ? WHERE id = ? AND tenant_id = ?`,
+           send_menu = ?, menu_root = ?, link_reminder_minutes = ?, link_reminder_text = ?, link_ask_text = ?, link_ask_button = ? WHERE id = ? AND tenant_id = ?`,
         +d.track_clicks, d.utm === false ? 0 : 1, d.follow_reminder_minutes, +(d.auto_new_media && d.type === "comment"), +d.auto_new_reels_only, +d.next_media_only,
         d.next_media_only || d.auto_new_media ? d.auto_new_since ?? now : null, d.store_coupon || null, d.stock_action ?? "notify", d.out_of_stock_text || null,
         +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
-        d.link_reminder_minutes, d.link_reminder_text || null, +d.link_ask, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
+        d.link_reminder_minutes, d.link_reminder_text || null, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
       );
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),

@@ -4,7 +4,7 @@ import { DateTimeField } from "../components/DateTimeField";
 import { api, ApiError } from "../api";
 import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
-import { LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT } from "../../shared/linkreminder";
+import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
@@ -56,7 +56,6 @@ type Form = {
   follow_reminder_minutes: number;
   link_reminder_minutes: number;
   link_reminder_text: string;
-  link_ask: boolean;
   link_ask_text: string;
   link_ask_button: string;
   auto_new_media: boolean;
@@ -109,7 +108,6 @@ const EMPTY: Form = {
   follow_reminder_minutes: 60,
   link_reminder_minutes: 0,
   link_reminder_text: "",
-  link_ask: true,
   link_ask_text: "",
   link_ask_button: "",
   auto_new_media: false,
@@ -144,57 +142,99 @@ const STEPS = [
   "التفعيل",
 ];
 
-/** «ذكّر اللي ما ضغط الرابط»: the examples stay grey in the empty boxes, and are what is sent while a box is empty. */
+/**
+ * «ذكّر اللي ما ضغط الرابط»: one line under the message that opens its own window. The window works on a copy, and
+ * «تم» waits until everything is written (the grey texts are examples only); closing it changes nothing.
+ */
 function LinkReminder({ form, setForm }: { form: Form; setForm: (fn: (f: Form) => Form) => void }) {
+  const [draft, setDraft] = useState<Pick<Form, "link_reminder_minutes" | "link_reminder_text" | "link_ask_text" | "link_ask_button"> | null>(null);
   const on = form.link_reminder_minutes > 0;
-  const set = (v: Partial<Form>) => setForm((f) => ({ ...f, ...v }));
-  const canAsk = form.type === "comment" && !form.require_follow;
+  const unfinished = reminderMissing(form, form.require_follow).length > 0;
+  const now = { ...form, ...(draft ?? {}) };
+  const missing = reminderMissing(now, form.require_follow);
+  const asks = asksBeforeLink(now, form.require_follow);
+  const set = (v: Partial<NonNullable<typeof draft>>) => setDraft((d) => d && { ...d, ...v });
+  const example = (key: "link_reminder_text" | "link_ask_text" | "link_ask_button", text: string) =>
+    now[key].trim() ? null : (
+      <button type="button" className="mt-1 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={(e) => { e.preventDefault(); set({ [key]: text }); }}>
+        استخدم المثال
+      </button>
+    );
   return (
-    <div className={`rounded-2xl border px-4 py-1 ${on ? "border-violet-400" : "border-[var(--border)]"}`}>
-      <Toggle
-        checked={on}
-        // Only click tracking tells who opened the link, so it comes on with it.
-        onChange={(v) => set(v ? { link_reminder_minutes: 180, track_clicks: true } : { link_reminder_minutes: 0 })}
-        label="ذكّر اللي ما ضغط الرابط"
-        description="رسالة وحدة فقط لكل شخص، واللي فتح الرابط ما يوصله شي."
-      />
-      {on && (
-        <div className="space-y-4 pb-3 pt-1">
-          <div>
-            <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">متى يوصل التذكير؟</div>
-            <div className="seg grid w-full grid-cols-3" role="group" aria-label="متى يوصل التذكير؟">
-              {LINK_REMINDER_OPTIONS.map(([m, l]) => (
-                <button key={m} type="button" aria-pressed={form.link_reminder_minutes === m} className={`text-center ${form.link_reminder_minutes === m ? "on" : ""}`} onClick={() => set({ link_reminder_minutes: m })}>{l}</button>
-              ))}
-            </div>
-          </div>
-          <Field label="نص التذكير" hint="الرمادي مثال: اكتب نصك مكانه، وإذا تركته فاضي نرسل المثال. زر الرابط ينضاف لحاله.">
-            <textarea className="input" value={form.link_reminder_text} maxLength={600} onChange={(e) => set({ link_reminder_text: e.target.value })} placeholder={LINK_REMINDER_TEXT} />
-          </Field>
-          {canAsk && (
-            <div className="border-t border-[var(--border)] pt-1">
-              <Toggle
-                checked={form.link_ask}
-                onChange={(v) => set({ link_ask: v })}
-                label="اسأله قبل ما ترسل الرابط"
-                description={form.link_ask ? "أول رسالة سؤال بزر، والرابط يوصله لما يضغط." : "الرابط يوصله على طول، والتذكير ما يوصل إلا للي رد عليك في الخاص من نفسه."}
-              />
-              {form.link_ask && (
-                <div className="mt-2 space-y-4">
-                  <Field label="نص السؤال">
-                    <textarea className="input" value={form.link_ask_text} maxLength={600} onChange={(e) => set({ link_ask_text: e.target.value })} placeholder={LINK_ASK_TEXT} />
-                  </Field>
-                  <Field label="اسم الزر">
-                    <input className="input" value={form.link_ask_button} maxLength={20} onChange={(e) => set({ link_ask_button: e.target.value })} placeholder={LINK_ASK_BUTTON} />
-                  </Field>
+    <>
+      <button
+        type="button"
+        onClick={() => setDraft({ link_reminder_minutes: form.link_reminder_minutes, link_reminder_text: form.link_reminder_text, link_ask_text: form.link_ask_text, link_ask_button: form.link_ask_button })}
+        className="flex w-full items-center gap-3 rounded-2xl border border-violet-300 bg-violet-500/5 p-3 text-start transition hover:bg-violet-500/10 dark:border-violet-700"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300"><Icon name="clock" size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <b className="block">ذكّر اللي ما ضغط الرابط</b>
+          <span className="muted block text-sm">{on ? `رسالة وحدة ${LINK_REMINDER_OPTIONS.find(([m]) => m === form.link_reminder_minutes)?.[1] ?? ""}` : "رسالة وحدة بعد كم ساعة"}</span>
+        </span>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${unfinished ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" : on ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "surface-2 muted"}`}>{unfinished ? "ناقص" : on ? "شغّال" : "مطفي"}</span>
+        <Icon name="chev" size={16} className="shrink-0 rotate-90 text-violet-600 dark:text-violet-300" />
+      </button>
+      <Modal open={!!draft} onClose={() => setDraft(null)} title="تذكير الرابط">
+        {draft && (
+          <div className="space-y-4">
+            <Toggle checked={draft.link_reminder_minutes > 0} onChange={(v) => set({ link_reminder_minutes: v ? 180 : 0 })} label="تشغيل التذكير" description="رسالة وحدة فقط لكل شخص، واللي فتح الرابط ما يوصله شي." />
+            {draft.link_reminder_minutes > 0 && (
+              <>
+                <div>
+                  <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">متى يوصل التذكير؟</div>
+                  <div className="seg grid w-full grid-cols-3" role="group" aria-label="متى يوصل التذكير؟">
+                    {LINK_REMINDER_OPTIONS.map(([m, l]) => (
+                      <button key={m} type="button" aria-pressed={draft.link_reminder_minutes === m} className={`text-center ${draft.link_reminder_minutes === m ? "on" : ""}`} onClick={() => set({ link_reminder_minutes: m })}>{l}</button>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
-          <Alert tone="warn">{canAsk && form.link_ask ? "السؤال والتذكير كل واحد ينحسب رسالة من باقتك." : "كل تذكير ينحسب رسالة من باقتك."} وإنستقرام ما يسمح بالتذكير إلا للي رد أو ضغط زر في الخاص، خلال 24 ساعة.</Alert>
-        </div>
-      )}
-    </div>
+                <div>
+                  <Field label="نص التذكير">
+                    <textarea className="input" value={draft.link_reminder_text} maxLength={600} onChange={(e) => set({ link_reminder_text: e.target.value })} placeholder={LINK_REMINDER_TEXT} />
+                  </Field>
+                  {example("link_reminder_text", LINK_REMINDER_TEXT)}
+                </div>
+                {asks && (
+                  <div className="space-y-4 border-t border-[var(--border)] pt-4">
+                    <div>
+                      <b className="block">السؤال قبل الرابط</b>
+                      <span className="muted block text-sm">أول رسالة سؤال بزر، والرابط يوصله لما يضغط. بدونه إنستقرام ما يسمح نذكّره.</span>
+                    </div>
+                    <div>
+                      <Field label="نص السؤال">
+                        <textarea className="input" value={draft.link_ask_text} maxLength={600} onChange={(e) => set({ link_ask_text: e.target.value })} placeholder={LINK_ASK_TEXT} />
+                      </Field>
+                      {example("link_ask_text", LINK_ASK_TEXT)}
+                    </div>
+                    <div>
+                      <Field label="اسم الزر">
+                        <input className="input" value={draft.link_ask_button} maxLength={20} onChange={(e) => set({ link_ask_button: e.target.value })} placeholder={LINK_ASK_BUTTON} />
+                      </Field>
+                      {example("link_ask_button", LINK_ASK_BUTTON)}
+                    </div>
+                  </div>
+                )}
+                <Alert tone="warn">{asks ? "السؤال والتذكير كل واحد ينحسب رسالة من باقتك." : "كل تذكير ينحسب رسالة من باقتك."} والتذكير يوصل خلال 24 ساعة من آخر رد أو ضغطة زر من الشخص.</Alert>
+              </>
+            )}
+            {missing.length > 0 && <p className="muted text-center text-sm" role="status">باقي: {missing.map((k) => ({ link_reminder_text: "نص التذكير", link_ask_text: "نص السؤال", link_ask_button: "اسم الزر" })[k]).join("، ")}</p>}
+            <button
+              type="button"
+              className="btn btn-primary w-full"
+              disabled={missing.length > 0}
+              onClick={() => {
+                // Only click tracking tells who opened the link, so it comes on with the reminder.
+                setForm((f) => ({ ...f, ...draft, ...(draft.link_reminder_minutes > 0 ? { track_clicks: true } : {}) }));
+                setDraft(null);
+              }}
+            >
+              تم
+            </button>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }
 
@@ -434,8 +474,6 @@ export function CampaignWizard({ id }: { id: number | null }) {
             process_old_events: !!c.process_old_events,
             track_clicks: c.track_clicks === undefined ? true : !!c.track_clicks,
             follow_reminder_minutes: c.follow_reminder_minutes ?? 0,
-            // Off = never set up yet: turning it on starts with the question, as in a new automation.
-            link_ask: c.link_reminder_minutes ? !!c.link_ask : true,
             auto_new_media: !!c.auto_new_media,
             next_media_only: !!c.next_media_only,
             send_menu: !!c.send_menu,
@@ -838,13 +876,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
               label="تتبّع الضغط على الرابط"
               description="يُرسل الرابط كزر «فتح الرابط 🔗» يمر عبر خادمك أولًا فيُحسب الضغط ثم يُحوَّل فورًا للرابط الأصلي. تظهر الأرقام وأسماء من ضغطوا في الإحصائيات."
             />
-            <LinkReminder form={form} setForm={setForm} />
             <Toggle
               checked={form.utm}
               onChange={(v) => set("utm", v)}
               label="وسوم Google Analytics (UTM)"
               description="نضيف لآخر الرابط اسم المصدر (instagram) واسم الأتمتة، فتعرف من Google Analytics أو تقارير متجرك كم زائر وطلب جابت هذي الأتمتة — حتى اللي اشتروا بدون كود الخصم. المتابع يفتح نفس الصفحة بدون أي فرق. (حسب باقتك — إذا ما كانت تشملها ما تنضاف الوسوم)"
             />
+            <LinkReminder form={form} setForm={setForm} />
             <div className="muted text-xs">المتغيرات المتاحة: {Object.entries(TEMPLATE_VARIABLES).map(([k, v]) => `{{${k}}} — ${v}`).join(" · ")}. مثال بديل: {"{{username|يا غالي}}"}</div>
           </div>
         );
@@ -1035,7 +1073,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
     dm.push(contentMsg("بعد تأكيد المتابعة من Meta"));
   } else {
     const reminds = !menuMode && form.link_reminder_minutes > 0 && !!contentBtn;
-    if (reminds && isComment && form.link_ask) {
+    if (reminds && isComment) {
       const button = form.link_ask_button.trim() || LINK_ASK_BUTTON;
       dm.push({ from: "bot", text: strip(renderTemplate(form.link_ask_text.trim() || LINK_ASK_TEXT, vars)), buttons: [button], note: "رد خاص على التعليق" });
       dm.push({ from: "user", text: button });

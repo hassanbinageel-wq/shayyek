@@ -1,3 +1,4 @@
+import { reminderMissing } from "./linkreminder";
 import { z } from "zod";
 import { clampCooldown, clampDeliveries } from "./limits";
 import { MAX_PUBLIC_VARIANTS, MAX_PUBLIC_VARIANT_LENGTH } from "./template";
@@ -76,10 +77,9 @@ export const campaignInputSchema = z
     // v1.2
     track_clicks: z.boolean().default(true),
     follow_reminder_minutes: z.number().int().min(0).max(23 * 60).default(0),
-    /** «ذكّر اللي ما ضغط الرابط» (0 = off), and the question before the link. An older app sends `link_ask` back as 0/1. */
+    /** «ذكّر اللي ما ضغط الرابط» (0 = off), and the question that comes before the link. */
     link_reminder_minutes: z.number().int().min(0).max(23 * 60).default(0),
     link_reminder_text: optText(600),
-    link_ask: z.union([z.boolean(), z.number()]).default(false).transform(Boolean),
     link_ask_text: optText(600),
     link_ask_button: optText(20),
     auto_new_media: z.boolean().default(false),
@@ -112,6 +112,9 @@ export const campaignInputSchema = z
     }
     if (!c.send_menu && !c.final_text.trim() && !c.final_url) {
       ctx.addIssue({ code: "custom", path: ["final_text"], message: "حدد المحتوى النهائي (نص أو رابط)" });
+    }
+    for (const f of reminderMissing(c, c.require_follow)) {
+      ctx.addIssue({ code: "custom", path: [f], message: { link_reminder_text: "اكتب نص تذكير الرابط", link_ask_text: "اكتب نص السؤال اللي قبل الرابط", link_ask_button: "اكتب اسم زر السؤال" }[f] });
     }
     if (c.type !== "comment" && c.public_reply_enabled) {
       ctx.addIssue({ code: "custom", path: ["public_reply_enabled"], message: "الرد العام متاح لأتمتة التعليقات فقط" });

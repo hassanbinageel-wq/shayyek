@@ -35,7 +35,7 @@ const after = async (ms: number) => {
 
 describe("reminder for a link nobody opened", () => {
   it("asks first, sends the link on the tap, then reminds exactly once with the same tracked link", async () => {
-    await seedCampaign({ link_reminder_minutes: 180, link_ask: true, public_reply_enabled: true, public_reply_text: "أرسلنا لك الرابط" });
+    await seedCampaign({ link_reminder_minutes: 180, public_reply_enabled: true, public_reply_text: "أرسلنا لك الرابط" });
     await deliver(commentPayload({ text: "كورس", time: clock.t }), meta, clock);
     const ask = meta.sends()[0];
     expect(ask.kind).toBe("private_reply");
@@ -58,7 +58,7 @@ describe("reminder for a link nobody opened", () => {
   });
 
   it("nobody who opened the link is reminded", async () => {
-    await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    await seedCampaign({ link_reminder_minutes: 60 });
     await upToLink();
     const path = new URL(meta.sends().at(-1)!.msg!.linkButton!.url).pathname;
     await call(path, { headers: { "User-Agent": "Mozilla/5.0 (iPhone) Instagram 300.0" }, redirect: "manual" });
@@ -66,17 +66,20 @@ describe("reminder for a link nobody opened", () => {
     expect(reminders(meta)).toHaveLength(0);
   });
 
-  it("without the question the link goes at once, and someone who never wrote is not messaged", async () => {
-    await seedCampaign({ link_reminder_minutes: 60 });
+  it("someone already writing to the store gets the link at once, and nothing after their 24 hours", async () => {
+    await seedCampaign({ link_reminder_minutes: 720 });
+    await deliver(messagePayload({ text: "مرحبا", time: clock.t }), meta, clock);
+    clock.t += 13 * H;
     await deliver(commentPayload({ text: "كورس", time: clock.t }), meta, clock);
+    expect(meta.sends()).toHaveLength(1);
     expect(meta.sends()[0].msg!.linkButton).toBeTruthy();
-    await after(2 * H);
+    await after(12.1 * H);
     expect(meta.sends()).toHaveLength(1);
     expect(await jobError()).toMatch(/window closed/);
   });
 
   it("stops when turned off, paused, or when the store answered the person itself", async () => {
-    const id = await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    const id = await seedCampaign({ link_reminder_minutes: 60 });
     const cases: Array<[string, RegExp]> = [
       ["UPDATE campaigns SET link_reminder_minutes = 0 WHERE id = ?1", /turned off/],
       ["UPDATE campaigns SET status = 'paused' WHERE id = ?1", /not_active/],
@@ -94,7 +97,7 @@ describe("reminder for a link nobody opened", () => {
   });
 
   it("a failed reminder leaves the delivery as it was", async () => {
-    await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    await seedCampaign({ link_reminder_minutes: 60 });
     await upToLink();
     meta.dm = "fail";
     await after(2 * H);
@@ -104,13 +107,13 @@ describe("reminder for a link nobody opened", () => {
 
   it("a typed answer counts even where only «ابدأ» starts a conversation", async () => {
     await DB.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('any_reply_counts_as_start', 'false', 0)").run();
-    await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    await seedCampaign({ link_reminder_minutes: 60 });
     await upToLink("ايه");
     expect((await flowsOf())[0].state).toBe("content_sent");
   });
 
   it("«لا شكرًا» gets no link", async () => {
-    await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    await seedCampaign({ link_reminder_minutes: 60 });
     await upToLink("لا شكرًا");
     expect(meta.sends()).toHaveLength(1);
     expect((await flowsOf())[0].state).toBe("awaiting_user_interaction");
@@ -122,16 +125,18 @@ describe("saving and numbers", () => {
     await call("/api/auth/setup", json({ setup_token: "test_setup_token_123456", username: "admin", password: "a-very-strong-password" }));
     const token = ((await (await call("/api/auth/login", json({ username: "admin", password: "a-very-strong-password", client: "app" }))).json()) as any).token;
     const auth = { Authorization: `Bearer ${token}` };
-    const body = { name: "x", type: "comment", match_all: true, final_text: "تفضل", final_url: "https://example.com/a", link_reminder_minutes: 180, link_ask: true, link_ask_button: "أبغاه" };
+    const body = { name: "x", type: "comment", match_all: true, final_text: "تفضل", final_url: "https://example.com/a", link_reminder_minutes: 180, link_reminder_text: "لسا عندك", link_ask_text: "نرسله؟", link_ask_button: "أبغاه" };
     const id = ((await (await call("/api/campaigns", json(body, auth))).json()) as any).id;
     const saved = (await (await call(`/api/campaigns/${id}`, { headers: auth })).json()) as any;
-    expect(saved).toMatchObject({ link_reminder_minutes: 180, link_ask: 1, link_ask_button: "أبغاه", link_reminder_text: null });
-    expect(campaignInputSchema.parse({ ...body, link_ask: 1 }).link_ask).toBe(true);
+    expect(saved).toMatchObject({ link_reminder_minutes: 180, link_ask_button: "أبغاه", link_reminder_text: "لسا عندك" });
+    // on comments the question is part of it: all three texts are needed (a story has no question)
+    for (const k of ["link_reminder_text", "link_ask_text", "link_ask_button"]) expect(campaignInputSchema.safeParse({ ...body, [k]: " " }).success, k).toBe(false);
+    expect(campaignInputSchema.safeParse({ ...body, type: "story_reply", link_ask_text: null, link_ask_button: null }).success).toBe(true);
     const off = (await (await call(`/api/campaigns/${id}`, json({ ...body, track_clicks: false }, auth, "PUT"))).json()) as any;
     expect(off.warnings.join()).toContain("تتبّع");
     expect((await DB.prepare("SELECT link_reminder_minutes AS m FROM campaigns WHERE id = ?").bind(id).first<any>()).m).toBe(0);
 
-    const cid = await seedCampaign({ link_reminder_minutes: 60, link_ask: true });
+    const cid = await seedCampaign({ link_reminder_minutes: 60 });
     await DB.prepare("DELETE FROM campaigns WHERE id = ?").bind(id).run();
     await upToLink();
     const path = new URL(meta.sends().at(-1)!.msg!.linkButton!.url).pathname;

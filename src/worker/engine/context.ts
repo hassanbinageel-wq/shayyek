@@ -92,7 +92,6 @@ export interface CampaignRow {
   follow_reminder_minutes: number;
   link_reminder_minutes: number;
   link_reminder_text: string | null;
-  link_ask: number;
   link_ask_text: string | null;
   link_ask_button: string | null;
   auto_new_media: number;
