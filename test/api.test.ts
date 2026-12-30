@@ -326,6 +326,11 @@ describe("CSV export", () => {
 describe("public pages", () => {
   it("serves privacy / data deletion pages", async () => {
     expect((await call("/privacy")).status).toBe(200);
+    // Every company that receives data from us is named, in both languages (the Meta review answers say the same).
+    for (const path of ["/privacy", "/privacy?lang=en"]) {
+      const page = await (await call(path)).text();
+      for (const who of ["Cloudflare", "Resend", "Firebase Cloud Messaging", "Telegram"]) expect(page).toContain(who);
+    }
     expect(await (await call("/data-deletion")).text()).toContain("حذف البيانات");
     void TEST_ENV;
   });

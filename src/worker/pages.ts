@@ -75,7 +75,9 @@ export function privacyPage(baseUrl: string, lang: Lang = "ar"): string {
 <li>Whether a person follows the account (follower / not a follower / unknown), through the official User Profile API, when allowed.</li>
 <li>The delivery status of sent messages (Meta accepted or rejected the request).</li>
 <li>How many times a sent content link was opened (through a redirect link on the tool's server) and the approximate device type (Android / iPhone / other) from the browser data, for statistics — without the IP address.</li>
-<li>Account data of our customers (account owners): username, store or account name, a one-way hash of the password, and their email if they add it. The email is used only to confirm it, to send a password-recovery link and password-change notices — no marketing — and it is sent through the email provider Resend.</li>
+<li>Account data of our customers (account owners): username, store or account name, a one-way hash of the password, and their email if they add it. The email is used to confirm it, to send a password-recovery link and account-security notices (a password change, a sign-in from a new device), and to send a monthly report on their account (its Instagram username and aggregated numbers), which can be turned off from a link in the email — no marketing. It is sent through the email provider Resend.</li>
+<li>The account owner's mobile number: asked for at sign-up to contact them about their account and to choose the payment methods available to them. It is not used for marketing and not shared with anyone.</li>
+<li>If the account owner allows notifications on their phone or browser: the device's notification address and the notification text, which may include the account's Instagram username.</li>
 <li>Support messages and the attachments a customer sends to us from the «Support» page, to answer them.</li>
 <li>Payments: card payments are processed by the licensed payment gateway Moyasar. We never see or store card numbers; we keep only the amount, the plan or message pack, the status and the transaction reference.</li>
 <li>If the account owner connects their store (Salla) with read-only permissions: product data (name, price, cost price, link, image) and only the order data needed for analytics (amount, discount, shipping, tax, status, coupon, payment method, city, products, time, and a one-way hash of the customer ID to tell new from returning customers) — without the buyer's name, phone, email or detailed address.</li>
@@ -84,13 +86,13 @@ export function privacyPage(baseUrl: string, lang: Lang = "ar"): string {
 <li>If the account owner publishes to their Facebook Page: the text, link and images they write or upload for that post. Our copy of the images is deleted once Facebook has them.</li>
 </ul>
 <h2>Service providers</h2>
-<p>Cloudflare (hosting and database), Meta (Instagram, Facebook, Messenger and WhatsApp APIs), Resend (account emails), Moyasar (card payments), Salla (only if the customer connects their store) and Anthropic (only if the customer turns on smart replies: the text of the comment being answered and the business description the customer wrote, to word the public reply). Each receives only what its part of the service needs.</p>
+<p>Cloudflare (hosting and database), Meta (Instagram, Facebook, Messenger and WhatsApp APIs), Resend (account and support emails and the monthly report), Google (Firebase Cloud Messaging: the Android app's notifications), the browser's own notification service (Google, Apple, Mozilla or Microsoft, only if the customer turns on browser notifications), Telegram (only if the customer connects their own bot to receive notifications and reports; these may include the username of a person who followed or received the content), Moyasar (card payments), Salla (only if the customer connects their store) and Anthropic (only if the customer turns on smart replies: the text of the comment being answered and the business description the customer wrote, to word the public reply). Each receives only what its part of the service needs.</p>
 <h2>What we never do</h2>
 <ul><li>We never ask for an Instagram or Facebook password.</li><li>We do not sell or share data with third parties for advertising.</li><li>We do not collect follower lists and do not use scraping.</li></ul>
 <h2>Retention and deletion</h2>
 <p>Logs are deleted automatically after the retention period set in the settings (90 days by default), keeping only the de-duplication IDs for as long as needed. You can request the deletion of your data through the <a href="${del}">data deletion page</a>, and account owners can delete their account and all its data from the settings.</p>
 ${contact(lang)}
-<p class="muted">Last updated: 2026-12-29. If the Arabic and English versions differ, the Arabic version prevails.</p>`,
+<p class="muted">Last updated: 2026-12-30. If the Arabic and English versions differ, the Arabic version prevails.</p>`,
       "",
       lang,
       "/privacy",
@@ -110,8 +112,9 @@ ${contact(lang)}
 <li>نتيجة التحقق من متابعة الحساب (متابع/غير متابع/غير معروف) عبر User Profile API الرسمي عند السماح بذلك.</li>
 <li>حالة الرسائل المرسلة (قبول Meta للطلب أو فشله).</li>
 <li>عدد مرات فتح رابط المحتوى المرسل (عبر رابط تحويل يمر بخادم الأداة) ونوع نظام الجهاز التقريبي (أندرويد/آيفون/غيره) من بيانات المتصفح، لأغراض الإحصائيات — بدون عنوان IP.</li>
-<li>بيانات حساب عملائنا (أصحاب الحسابات): اسم المستخدم، اسم المتجر أو الحساب، كلمة المرور مخزّنة بتشفير أحادي الاتجاه، والإيميل إذا أضافه — يُستخدم الإيميل فقط لتأكيده ولإرسال رابط استرجاع كلمة المرور وإشعار تغييرها، بدون رسائل تسويقية، ويُرسل عبر مزوّد الإرسال Resend.</li>
+<li>بيانات حساب عملائنا (أصحاب الحسابات): اسم المستخدم، اسم المتجر أو الحساب، كلمة المرور مخزّنة بتشفير أحادي الاتجاه، والإيميل إذا أضافه — يُستخدم الإيميل لتأكيده، ولإرسال رابط استرجاع كلمة المرور وتنبيهات أمان الحساب (تغيير كلمة المرور، والدخول من جهاز جديد)، ولإرسال تقرير شهري عن حسابه (اسم حساب إنستقرام وأرقام مجمّعة) يقدر يوقفه من رابط داخل الإيميل، بدون رسائل تسويقية، ويُرسل عبر مزوّد الإرسال Resend.</li>
 <li>رقم جوال صاحب الحساب: نطلب رقم جوالك عند التسجيل للتواصل معك بخصوص حسابك وتحديد طرق الدفع المتاحة لك. لا نستخدمه للتسويق ولا نشاركه مع أي طرف.</li>
+<li>إذا سمح صاحب الحساب بالإشعارات على جواله أو متصفحه: عنوان الإشعارات للجهاز ونص الإشعار، وقد يكون فيه اسم حساب إنستقرام.</li>
 <li>رسائل الدعم والمرفقات التي يرسلها العميل لنا من صفحة «الدعم»، للرد عليها.</li>
 <li>المدفوعات: الدفع بالبطاقة تعالجه بوابة الدفع المرخّصة «ميسّر» (Moyasar). لا نرى رقم البطاقة ولا نخزّنه؛ نحتفظ فقط بالمبلغ والباقة أو حزمة الرسائل وحالة العملية ورقمها المرجعي.</li>
 <li>إذا ربط صاحب الحساب متجره (سلة) بصلاحيات قراءة فقط: بيانات المنتجات (الاسم والسعر وسعر التكلفة والرابط والصورة) وبيانات الطلبات اللازمة للتحليل فقط (المبلغ والخصم والشحن والضريبة، الحالة، كود الخصم، طريقة الدفع، المدينة، المنتجات، الوقت، ورمز مشفّر باتجاه واحد لمعرّف العميل لتمييز العميل الجديد من المتكرر) — بدون اسم المشتري أو جواله أو بريده أو عنوانه التفصيلي.</li>
@@ -120,13 +123,13 @@ ${contact(lang)}
 <li>إذا نشر صاحب الحساب على صفحته في فيسبوك: النص والرابط والصور اللي يكتبها أو يرفعها للمنشور. نسختنا من الصور تُحذف بعد ما يستلمها فيسبوك.</li>
 </ul>
 <h2>مزوّدو الخدمة</h2>
-<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهات إنستقرام وفيسبوك وماسنجر وواتساب)، Resend (إيميلات الحساب)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره)، وAnthropic (فقط إذا شغّل العميل «الردود الذكية»: نص التعليق اللي نرد عليه ووصف النشاط اللي كتبه العميل، عشان تنصاغ صيغة الرد العام). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
+<p>Cloudflare (الاستضافة وقاعدة البيانات)، Meta (واجهات إنستقرام وفيسبوك وماسنجر وواتساب)، Resend (إيميلات الحساب والدعم والتقرير الشهري)، Google (خدمة Firebase Cloud Messaging لإشعارات تطبيق أندرويد)، وخدمة الإشعارات التابعة للمتصفح (Google أو Apple أو Mozilla أو Microsoft، فقط إذا فعّل العميل إشعارات المتصفح)، وتيليجرام Telegram (فقط إذا ربط العميل بوته الخاص لاستلام الإشعارات والتقارير، وقد يكون فيها اسم مستخدم من تابع الحساب أو استلم المحتوى)، ميسّر (الدفع بالبطاقة)، وسلة (فقط إذا ربط العميل متجره)، وAnthropic (فقط إذا شغّل العميل «الردود الذكية»: نص التعليق اللي نرد عليه ووصف النشاط اللي كتبه العميل، عشان تنصاغ صيغة الرد العام). كل جهة تستلم فقط ما يلزم لدورها في الخدمة.</p>
 <h2>ما لا نفعله</h2>
 <ul><li>لا نطلب كلمة مرور إنستقرام أو فيسبوك أبدًا.</li><li>لا نبيع البيانات ولا نشاركها مع أي طرف ثالث لأغراض إعلانية.</li><li>لا نجمع قوائم المتابعين ولا نستخدم scraping.</li></ul>
 <h2>الاحتفاظ والحذف</h2>
 <p>تُحذف السجلات تلقائيًا بعد مدة الاحتفاظ المحددة في الإعدادات (افتراضيًا 90 يومًا)، مع الإبقاء على معرّفات منع التكرار فقط للمدة اللازمة. يمكنك طلب حذف بياناتك عبر <a href="${del}">صفحة حذف البيانات</a>، ويستطيع صاحب الحساب حذف حسابه وكل بياناته من الإعدادات.</p>
 ${contact(lang)}
-<p class="muted">آخر تحديث: 2026-12-29</p>`,
+<p class="muted">آخر تحديث: 2026-12-30</p>`,
     "",
     lang,
     "/privacy",
