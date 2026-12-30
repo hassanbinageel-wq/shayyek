@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { AR_LABELS } from "../../shared/states";
 import { agoText } from "../lib/ago";
 
-export function Card({ children, className = "", title, action, id }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; id?: string }) {
+/** `bare`: only the content, for a card shown inside a window that already has the title. */
+export function Card({ children, className = "", title, action, id, bare }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; id?: string; bare?: boolean }) {
+  if (bare) return <>{children}</>;
   return (
     <section id={id} className={`card ${title || action ? "" : "p-4 sm:p-5"} ${className}`}>
       {(title || action) && (
@@ -14,6 +16,28 @@ export function Card({ children, className = "", title, action, id }: { children
       )}
       {title || action ? <div className="p-4 sm:p-5">{children}</div> : children}
     </section>
+  );
+}
+
+/** Settings: lines of one subject in a card, separated by thin rules. */
+export function SettingGroup({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card min-w-0 p-4 sm:p-5">
+      <h3 className="font-display mb-1 text-base font-extrabold">{title}</h3>
+      <div className="divide-y divide-[var(--border)] [&>*]:py-3 [&>*:last-child]:pb-0">{children}</div>
+    </section>
+  );
+}
+/** One settings line: label + description on the right, the control on the left. */
+export function SettingRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">{label}</div>
+        {hint && <div className="muted break-words text-sm">{hint}</div>}
+      </div>
+      {children && <div className="shrink-0">{children}</div>}
+    </div>
   );
 }
 

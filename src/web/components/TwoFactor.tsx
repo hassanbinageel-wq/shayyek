@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { api } from "../api";
 import { askConfirm, showCopy } from "./Confirm";
-import { Alert, Card, Field, Modal, toast, useAsync } from "./ui";
+import { Alert, Card, Field, Modal, SettingRow, toast, useAsync } from "./ui";
 
 /**
  * Settings card (owner): two-step login with an authenticator app (Google Authenticator, Microsoft
  * Authenticator…). Scan the QR, confirm one code, keep the recovery codes.
  */
-export function TwoFactorCard() {
+export function TwoFactorCard({ rows, onChanged }: { /** As settings lines instead of a card. */ rows?: boolean; onChanged?: () => void } = {}) {
   const { data, reload } = useAsync(() => api<{ available: boolean; enabled: boolean; enabled_at: number | null; recovery_left: number }>("/api/auth/totp"), []);
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
   const [off, setOff] = useState(false);
@@ -24,6 +24,26 @@ export function TwoFactorCard() {
       toast(e.message, "bad");
     }
   };
+  const windows = (
+    <>
+      {setup && <SetupModal setup={setup} onClose={() => setSetup(null)} onDone={() => { setSetup(null); reload(); onChanged?.(); }} />}
+      {off && <DisableModal onClose={() => setOff(false)} onDone={() => { setOff(false); reload(); onChanged?.(); }} />}
+    </>
+  );
+  if (rows)
+    return (
+      <>
+        <SettingRow label="التحقق بخطوتين" hint={data.enabled ? "الدخول يحتاج كلمة المرور + رمز من تطبيق المصادقة" : "رمز من جوالك مع كلمة المرور. تحتاج تطبيق مجاني مثل Google Authenticator"}>
+          {data.enabled ? <button className="btn btn-ghost min-h-10 text-sm !text-red-600 dark:!text-red-400" onClick={() => setOff(true)}>إيقاف</button> : <button className="btn btn-primary min-h-10 text-sm" onClick={start}>تفعيل</button>}
+        </SettingRow>
+        {data.enabled && (
+          <SettingRow label="رموز الاسترداد" hint={data.recovery_left <= 2 ? "قليلة: أوقف التحقق وفعّله من جديد عشان تاخذ رموز جديدة" : "تدخل بواحد منها لو ضاع جوالك"}>
+            <span className={`chip ${data.recovery_left <= 2 ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"}`}>باقي {data.recovery_left} من 8</span>
+          </SettingRow>
+        )}
+        {(setup || off) && <div className="!border-0 !p-0">{windows}</div>}
+      </>
+    );
   return (
     <Card title="🔐 التحقق بخطوتين" className="h-full">
       {data.enabled ? (
@@ -38,8 +58,7 @@ export function TwoFactorCard() {
           <button className="btn btn-primary" onClick={start}>تفعيل التحقق بخطوتين</button>
         </div>
       )}
-      {setup && <SetupModal setup={setup} onClose={() => setSetup(null)} onDone={() => { setSetup(null); reload(); }} />}
-      {off && <DisableModal onClose={() => setOff(false)} onDone={() => { setOff(false); reload(); }} />}
+      {windows}
     </Card>
   );
 }

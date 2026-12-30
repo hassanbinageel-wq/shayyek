@@ -1,15 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Card, Field, toast, useAsync } from "./ui";
 
 /** Settings card: the account email used only for password recovery — add/change it, confirm with the emailed code. */
-export function AccountEmailCard({ title, intro, onVerified }: { title?: string; intro?: string; onVerified?: () => void } = {}) {
+export function AccountEmailCard({ title, intro, onVerified, bare }: { title?: string; intro?: string; onVerified?: () => void; /** Inside a «تغيير» window: starts at the new address. */ bare?: boolean } = {}) {
   const { data, reload } = useAsync(() => api<{ email: string | null; verified: boolean; enabled: boolean }>("/api/account/email"), []);
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const loaded = !!data;
+  useEffect(() => {
+    if (bare && data?.verified) setEditing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
   if (!data) return null;
   const send = async (to: string) => {
     setBusy(true);
@@ -42,7 +47,7 @@ export function AccountEmailCard({ title, intro, onVerified }: { title?: string;
   };
   const pending = !!data.email && !data.verified;
   return (
-    <Card title={title ?? "📧 إيميل استرجاع الحساب"} className="h-full">
+    <Card title={title ?? "📧 إيميل استرجاع الحساب"} className="h-full" bare={bare}>
       <div className="space-y-3 text-sm">
         {!data.enabled && <Alert tone="info">إرسال الإيميلات بيتفعّل قريب — تقدر تحفظ إيميلك بعدها.</Alert>}
         {data.verified && !editing ? (

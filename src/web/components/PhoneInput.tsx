@@ -59,9 +59,9 @@ export function PhoneInput({ initial, onChange, autoFocus }: { initial?: string 
 const save = (phone: string) => api<{ ok: true; phone: string }>("/api/account/phone", { method: "PUT", body: { phone } });
 
 /** Settings: the account holder's mobile number. */
-export function AccountPhoneCard() {
+export function AccountPhoneCard({ bare, onDone }: { bare?: boolean; onDone?: () => void } = {}) {
   const { data, reload } = useAsync(() => api<{ phone: string | null }>("/api/account/phone"), []);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!!bare);
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!data) return null;
@@ -73,6 +73,7 @@ export function AccountPhoneCard() {
       toast("حُفظ رقم الجوال ✅");
       setEditing(false);
       reload();
+      onDone?.();
     } catch (e: any) {
       toast(e.message, "bad");
     } finally {
@@ -80,7 +81,7 @@ export function AccountPhoneCard() {
     }
   };
   return (
-    <Card title="📱 رقم الجوال" className="h-full">
+    <Card title="📱 رقم الجوال" className="h-full" bare={bare}>
       <div className="space-y-3 text-sm">
         {data.phone && !editing ? (
           <>
@@ -95,7 +96,7 @@ export function AccountPhoneCard() {
             <PhoneInput initial={data.phone} onChange={setValue} />
             <div className="flex gap-2">
               <button className="btn btn-primary text-sm" disabled={busy || !value} onClick={submit}>{busy ? "…" : "حفظ"}</button>
-              {data.phone && <button className="btn btn-ghost text-sm" onClick={() => setEditing(false)}>إلغاء</button>}
+              {data.phone && !bare && <button className="btn btn-ghost text-sm" onClick={() => setEditing(false)}>إلغاء</button>}
             </div>
           </>
         )}

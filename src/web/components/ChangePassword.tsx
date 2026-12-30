@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { Alert, Card, Field, toast } from "./ui";
 
 /** Settings ← الأمان: change the password — current one, the new one, then the code emailed to the confirmed address. */
-export function ChangePasswordCard() {
+export function ChangePasswordCard({ bare, onDone }: { bare?: boolean; onDone?: () => void } = {}) {
   const [current, setCurrent] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -38,6 +38,7 @@ export function ChangePasswordCard() {
       setCurrent("");
       setPw("");
       setPw2("");
+      onDone?.();
     } catch (e: any) {
       toast(e.message, "bad");
       if (e.code === "expired") setStep("form");
@@ -47,7 +48,7 @@ export function ChangePasswordCard() {
   };
   const type = show ? "text" : "password";
   return (
-    <Card title="🔑 تغيير كلمة المرور" className="h-full">
+    <Card title="🔑 تغيير كلمة المرور" className="h-full" bare={bare}>
       {step === "form" ? (
         <div className="space-y-3">
           <Field label="كلمة المرور الحالية">
@@ -58,7 +59,7 @@ export function ChangePasswordCard() {
           </Field>
           <Field label="كلمة المرور الجديدة" hint="12 حرفًا على الأقل"><input className="input" dir="ltr" type={type} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
           <Field label="أعد كتابة الجديدة"><input className="input" dir="ltr" type={type} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
-          {needEmail && <Alert tone="warn">أضف إيميلك وأكّده أول من بطاقة «إيميل استرجاع الحساب» — التغيير يحتاج تأكيد عليه.</Alert>}
+          {needEmail && <Alert tone="warn">أضف إيميلك وأكّده أول من «الإيميل» في نفس الصفحة — التغيير يحتاج تأكيد عليه.</Alert>}
           <button className="btn btn-primary" disabled={busy || !current || pw.length < 12 || !pw2} onClick={start}>{busy ? "…" : "متابعة — أرسل رمز التأكيد"}</button>
           <p className="muted text-xs">للأمان: كلمة المرور ما تتغير إلا بعد ما تكتب الرمز اللي يوصل إيميلك المؤكَّد.</p>
         </div>

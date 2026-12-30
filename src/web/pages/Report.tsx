@@ -155,7 +155,7 @@ function WeeklyTelegram() {
           description={`يوصلك الساعة ${String(s.report_hour).padStart(2, "0")}:00 مع رابط التقرير الكامل.`}
         />
       ) : (
-        <p className="muted text-sm">تبغى يوصلك هذا التقرير كل سبت على تيليجرام؟ فعّل إشعارات تيليجرام من <Link to="/settings" className="font-semibold text-[var(--primary)]">الإعدادات</Link>.</p>
+        <p className="muted text-sm">تبغى يوصلك هذا التقرير كل سبت على تيليجرام؟ فعّل إشعارات تيليجرام من <Link to="/settings?tab=notifications" className="font-semibold text-[var(--primary)]">الإعدادات</Link>.</p>
       )}
     </div>
   );

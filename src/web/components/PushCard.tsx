@@ -4,8 +4,8 @@ import { isNative } from "../platform";
 import { disablePush, enablePush, needsHomeScreen, pushAvailable, pushBlocked, pushEnabled } from "../lib/push";
 import { Alert, Card, Spinner, Toggle, toast } from "./ui";
 
-/** Turns phone/desktop notifications on or off for this device only. */
-export function PushCard() {
+/** Phone/desktop notifications of this device only. */
+export function usePush() {
   const [state, setState] = useState<{ available: boolean; on: boolean; blocked: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = async () => setState({ available: await pushAvailable(), on: await pushEnabled(), blocked: pushBlocked() });
@@ -43,8 +43,21 @@ export function PushCard() {
     }
   };
 
+  return { state, busy, toggle, test };
+}
+
+export function PushCard() {
   return (
     <Card title={isNative ? "إشعارات الجوال" : "إشعارات الجهاز"}>
+      <PushSwitch push={usePush()} />
+    </Card>
+  );
+}
+
+/** The switch, or why this device cannot have one. */
+export function PushSwitch({ push: { state, busy, toggle, test } }: { push: ReturnType<typeof usePush> }) {
+  return (
+    <div>
       {!state ? (
         <Spinner />
       ) : needsHomeScreen() ? (
@@ -68,6 +81,6 @@ export function PushCard() {
           )}
         </div>
       )}
-    </Card>
+    </div>
   );
 }
