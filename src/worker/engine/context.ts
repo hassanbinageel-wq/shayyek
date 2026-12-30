@@ -112,6 +112,14 @@ export interface CampaignRow {
   lamma_ends_at: number | null;
   lamma_completed_at: number | null;
   lamma_closed_at: number | null;
+  /** «الأسرع يكسب»: prizes by order of commenting (see engine/race.ts). */
+  race: number;
+  race_tiers: string | null;
+  race_public: number;
+  race_rest: number;
+  race_rest_text: string | null;
+  race_rest_code: string | null;
+  race_count: number;
   store_coupon: string | null;
 }
 
@@ -158,6 +166,8 @@ export interface FlowRow {
   link_url?: string | null;
   link_clicks?: number;
   link_reminded_at?: number | null;
+  race_rank?: number | null;
+  race_prize?: string | null;
 }
 
 export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;

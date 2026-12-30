@@ -1,4 +1,5 @@
 import { lammaStatus } from "../../shared/lamma";
+import { parseTiers, racePlaces, raceStatus, tierOf } from "../../shared/race";
 import { useEffect, useRef, useState } from "react";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { WaCard, WaRuleEditor, type WaRule, type WaRulesData } from "../components/WhatsAppRules";
@@ -7,7 +8,7 @@ import { api } from "../api";
 import { Link, navigate } from "../App";
 import { AR_LABELS } from "../../shared/states";
 import { NewAutomationChooser } from "../components/NewAutomation";
-import { Alert, Badge, Modal, Spinner, fmtAgo, toast, useAsync } from "../components/ui";
+import { Alert, Badge, Modal, Spinner, fmtAgo, fmtTime, toast, useAsync } from "../components/ui";
 import { clearDraft, readDraft, type WizardDraft } from "../lib/wizardDraft";
 import { Icon } from "../components/Icon";
 import { FbCard, FbRepliesLog, type FbRulesData } from "../components/FacebookRules";
@@ -125,7 +126,7 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
           ) : (
             <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/status`, { body: { status: "active" } }), "تم التفعيل")}>▶️ تشغيل</button>
           )}
-          {c.type === "comment" && !c.lamma && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
+          {c.type === "comment" && !c.lamma && !c.race && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
           <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
           <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الأتمتة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الأتمتة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
         </div>
@@ -163,10 +164,65 @@ function LammaCounter({ c, phone }: { c: any; phone: boolean }) {
   );
 }
 
+const RACE_BADGE = { draft: ["draft", "مسودة"], running: ["active", "شغّالة"], paused: ["paused", "متوقفة"], done: ["paused", "خلصت الجوائز"], archived: ["archived", "مؤرشفة"] } as const;
+/** Status and label of a card's badge: «لمّة» and «الأسرع يكسب» have their own words. */
+function badgeOf(c: any): [string, string] {
+  if (c.race) {
+    const s = raceStatus(c);
+    return s === "done" && c.status === "active" ? ["active", RACE_BADGE.done[1]] : [...RACE_BADGE[s]];
+  }
+  if (c.lamma && c.status !== "archived") {
+    const s = lammaStatus(c, Date.now());
+    return [{ running: "active", done: "active", paused: "paused", missed: "paused", draft: "draft" }[s], LAMMA_BADGE[s]];
+  }
+  return [c.status, { active: "نشطة", paused: "متوقفة", draft: "مسودة", archived: "مؤرشفة" }[c.status as string] ?? c.status];
+}
+
+/** The places taken in «الأسرع يكسب», in the place of the card's three numbers. */
+function RaceCounter({ c, phone }: { c: any; phone: boolean }) {
+  const tiers = parseTiers(c.race_tiers);
+  const total = racePlaces(tiers);
+  const n = Math.min(c.race_count ?? 0, total);
+  const now = tierOf(tiers, n + 1);
+  return (
+    <div className={phone ? "mt-2 text-[11px]" : "mt-3 text-[13px]"}>
+      <div className="h-2.5 overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-inset ring-[var(--border)]" role="progressbar" aria-label="الفايزين" aria-valuenow={n} aria-valuemin={0} aria-valuemax={total}>
+        <div className="grad h-full rounded-full" style={{ width: `${total ? (n / total) * 100 : 0}%` }} />
+      </div>
+      <b className="mt-1.5 block">فاز {n} من {total}</b>
+      <span className="muted block truncate">{now ? `الحين: ${now.tier.prize}` : c.race_rest ? "والباقي توصلهم رسالتهم" : "خلصت كلها"}</span>
+    </div>
+  );
+}
+
+/** Who won what, in order, to hand out the gifts. */
+function Winners({ c }: { c: any }) {
+  const { data, loading, error } = useAsync(() => api<{ items: Array<{ rank: number; prize: string; state: string; at: number; username: string | null }> }>(`/api/campaigns/${c.id}/winners`), [c.id]);
+  if (loading && !data) return <Spinner />;
+  if (error) return <Alert tone="bad">{error}</Alert>;
+  if (!data?.items.length) return <p className="muted py-6 text-center text-sm">ما فاز أحد للحين. أول ما يعلّقون تشوف أسماءهم هنا.</p>;
+  return (
+    <ol className="divide-y divide-[var(--border)]">
+      {data.items.map((w) => (
+        <li key={w.rank} className="flex items-center gap-3 py-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-violet-500/10 text-sm font-extrabold text-violet-700 dark:text-violet-300">{w.rank}</span>
+          <div className="min-w-0 flex-1">
+            {w.username ? <a href={`https://www.instagram.com/${w.username}`} target="_blank" rel="noreferrer" className="block truncate font-bold hover:underline"><bdi dir="ltr">@{w.username}</bdi></a> : <b className="muted block">حساب غير معروف</b>}
+            <span className="block break-words text-sm text-[var(--text-2)]">{w.prize}</span>
+            <span className="muted block text-xs">{fmtTime(w.at)}</span>
+          </div>
+          <span className={`shrink-0 text-xs font-bold ${w.state === "content_sent" ? "text-emerald-700 dark:text-emerald-300" : ["failed", "expired", "cancelled"].includes(w.state) ? "text-rose-700 dark:text-rose-300" : "muted"}`}>{w.state === "content_sent" ? "وصلته" : ["failed", "expired", "cancelled"].includes(w.state) ? "ما وصلته" : "توصله الحين"}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 type Draft = WizardDraft<{ keywords?: Array<{ keyword: string; kind: string }> }>;
 
 export function CampaignsPage() {
   // Left before saving (kept on this device): shown here too, so it is not found only by pressing «أتمتة جديدة».
+  const [winnersOf, setWinnersOf] = useState<any>(null);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(null));
   const draftWords = (draft?.form.keywords ?? []).filter((k) => k.kind === "include").map((k) => k.keyword).join("، ");
   const [q, setQ] = useState("");
@@ -242,6 +298,7 @@ export function CampaignsPage() {
 
   return (
     <div className="space-y-4">
+      <Modal open={!!winnersOf} onClose={() => setWinnersOf(null)} title="الفايزين">{winnersOf && <Winners c={winnersOf} />}</Modal>
       {copyFor && <CopyToReelModal c={copyFor} onClose={() => setCopyFor(null)} onDone={() => { setCopyFor(null); reload(); }} />}
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -351,9 +408,9 @@ export function CampaignsPage() {
                   {c.cover_url && <MetaThumb src={c.cover_url} mediaId={c.cover_media_id} alt="" loading="lazy" className={`h-full w-full object-cover transition group-hover:scale-105 ${c.status !== "active" ? "opacity-60 grayscale-[40%]" : ""}`} />}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                   <div className={`absolute ${phone ? "right-2 top-2 origin-top-right scale-90" : "right-3 top-3"}`}>
-                    <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={c.lamma && c.status !== "archived" ? { running: "active", done: "active", paused: "paused", missed: "paused", draft: "draft" }[lammaStatus(c, Date.now())] : c.status} label={c.lamma && c.status !== "archived" ? LAMMA_BADGE[lammaStatus(c, Date.now())] : { active: "نشطة", paused: "متوقفة", draft: "مسودة", archived: "مؤرشفة" }[c.status as string]} /></span>
+                    <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={badgeOf(c)[0]} label={badgeOf(c)[1]} /></span>
                   </div>
-                  <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={c.lamma ? "users" : TYPE_ICON[c.type]} size={phone ? 15 : 18} /></span>
+                  <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={c.race ? "trophy" : c.lamma ? "users" : TYPE_ICON[c.type]} size={phone ? 15 : 18} /></span>
                   <div className="absolute bottom-3 right-3 flex flex-wrap gap-1.5">
                     {c.follow_invite && !compact ? <span className="chip bg-black/40 text-white"><Icon name="userplus" size={12} />دعوة للمتابعة</span> : null}
                     {c.next_media_only && !c.media_count ? <span className="chip bg-black/40 text-white">{c.type === "story_reply" ? "⏳ الستوري القادمة" : "⏳ المنشور القادم"}</span> : null}
@@ -362,16 +419,16 @@ export function CampaignsPage() {
                 </div>
                 <div className={`flex flex-1 flex-col ${phone ? "p-2.5" : compact ? "p-3" : "p-4"}`}>
                   <Link to={`/campaigns/${c.id}`} className={`font-display truncate font-extrabold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-violet-500 ${phone ? "text-[13px]" : "text-[15px]"}`}>{c.name}</Link>
-                  <span className="muted text-[11px] sm:text-xs">{c.lamma ? `لمّة · من ${c.lamma_price_now} إلى ${c.lamma_price} ريال` : AR_LABELS[c.type] ?? c.type}</span>
-                  {c.lamma ? <LammaCounter c={c} phone={phone} /> : <div className={`grid grid-cols-3 ${phone ? "mt-2 gap-1 text-[10px]" : "mt-3 gap-2 text-xs"}`}>
+                  <span className="muted text-[11px] sm:text-xs">{c.lamma ? `لمّة · من ${c.lamma_price_now} إلى ${c.lamma_price} ريال` : c.race ? "الأسرع يكسب" : AR_LABELS[c.type] ?? c.type}</span>
+                  {c.lamma ? <LammaCounter c={c} phone={phone} /> : c.race ? <RaceCounter c={c} phone={phone} /> : <div className={`grid grid-cols-3 ${phone ? "mt-2 gap-1 text-[10px]" : "mt-3 gap-2 text-xs"}`}>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{c.people_count}</b><span className="muted">شخص</span></div>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{c.delivered_count}</b><span className="muted">سُلِّم</span></div>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{rate == null ? "—" : `${rate}%`}</b><span className="muted">{phone ? "التسليم" : "نسبة التسليم"}</span></div>
                   </div>}
                   <div className={`relative z-10 flex gap-1.5 ${phone ? "mt-2" : "mt-3 gap-2"}`}>
-                    <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`إحصائيات ${c.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/campaigns/${c.id}/stats`); }}>
+                    {c.race ? <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`الفايزين في ${c.name}`} onClick={(e) => { e.stopPropagation(); setWinnersOf(c); }}><Icon name="trophy" size={16} />الفايزين</button> : <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`إحصائيات ${c.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/campaigns/${c.id}/stats`); }}>
                       <Icon name="eye" size={16} />{!compact && "الإحصائيات"}
-                    </button>
+                    </button>}
                     <CardMenu c={c} act={act} onCopy={() => setCopyFor(c)} />
                   </div>
                 </div>

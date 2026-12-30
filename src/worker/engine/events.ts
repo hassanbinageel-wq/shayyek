@@ -7,6 +7,7 @@ export const USER_HOURLY_FLOWS = 4;
 import { all, first, getSetting, isUniqueViolation, run } from "../lib/db";
 import { LAMMA_JOINED } from "../../shared/lamma";
 import { joinLamma } from "./lamma";
+import { joinRace, raceFull } from "./race";
 import { randomToken } from "../lib/crypto";
 import type { NormalizedEvent } from "../meta/webhook-parse";
 import {
@@ -247,6 +248,7 @@ async function evaluateCampaign(ctx: EngineContext, c: CampaignRow, ev: Normaliz
   if (!forced) {
     // «لمّة» over: its post is free for the other automations again.
     if (c.lamma && (!c.lamma_ends_at || c.lamma_closed_at || ctx.now() >= c.lamma_ends_at)) return "lamma_ended";
+    if (raceFull(c)) return "race_full";
     if (c.schedule_start && ev.time < c.schedule_start) return "outside_schedule";
     if (c.schedule_end && ev.time > c.schedule_end) return "outside_schedule";
     if (!c.process_old_events && c.activated_at && ev.time < c.activated_at) return "event_before_activation";
@@ -325,8 +327,8 @@ async function triggerCampaign(
       return { status: "ignored", reason: "max_deliveries_reached", campaignId: chosen.id };
     }
   }
-  // «لمّة» needs no wait between comments: a person counts once per round anyway.
-  if (!chosen.lamma) {
+  // «لمّة» and «الأسرع يكسب» need no wait between comments: a person counts once anyway.
+  if (!chosen.lamma && !chosen.race) {
     const recent = await first(
       ctx.db,
       "SELECT id FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND created_at > ? LIMIT 1",
@@ -381,6 +383,10 @@ async function triggerCampaign(
 
   if (chosen.lamma) {
     await joinLamma(ctx, chosen, flow);
+    return { status: "processed", reason: "campaign_matched", campaignId: chosen.id, flowId };
+  }
+  if (chosen.race) {
+    await joinRace(ctx, chosen, flow);
     return { status: "processed", reason: "campaign_matched", campaignId: chosen.id, flowId };
   }
   const gated = followGated(chosen, account);

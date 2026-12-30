@@ -1,4 +1,5 @@
 import { lammaMissing } from "./lamma";
+import { parseTiers, RACE_PRIZE_MAX, raceMissing } from "./race";
 import { reminderMissing } from "./linkreminder";
 import { z } from "zod";
 import { clampCooldown, clampDeliveries } from "./limits";
@@ -114,19 +115,30 @@ export const campaignInputSchema = z
     lamma_fallback: flag,
     lamma_fallback_text: optText(900),
     lamma_fallback_code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "كود الخصم: حروف إنجليزية وأرقام فقط").nullable().optional(),
+    /** «الأسرع يكسب»: prizes by order of commenting. JSON text when an older app sends back what it loaded. */
+    race: flag,
+    race_tiers: z.preprocess(
+      parseTiers,
+      z.array(z.object({ count: z.number().int().min(0).nullable(), prize: z.string().trim().max(RACE_PRIZE_MAX), code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "الكود: حروف إنجليزية وأرقام فقط").nullable().optional() })).max(20),
+    ),
+    race_public: flag,
+    race_rest: flag,
+    race_rest_text: optText(400),
+    race_rest_code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "الكود: حروف إنجليزية وأرقام فقط").nullable().optional(),
   })
   .superRefine((c, ctx) => {
     if (!c.match_all && !c.keywords.some((k) => k.kind === "include") && c.type !== "story_mention") {
       ctx.addIssue({ code: "custom", path: ["keywords"], message: "أضف كلمة تشغيل واحدة على الأقل أو فعّل «جميع التعليقات/الردود»" });
     }
     for (const [path, message] of lammaMissing(c)) ctx.addIssue({ code: "custom", path: [path], message });
-    if (!c.lamma && c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post)) && !(c.next_media_only && c.type !== "story_mention")) {
+    for (const [path, message] of raceMissing(c)) ctx.addIssue({ code: "custom", path: path.split("."), message });
+    if (!c.lamma && !c.race && c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post)) && !(c.next_media_only && c.type !== "story_mention")) {
       ctx.addIssue({ code: "custom", path: ["media_ids"], message: "اختر منشورًا أو ستوري واحدة على الأقل" });
     }
     if (c.send_menu && !c.menu_root) {
       ctx.addIssue({ code: "custom", path: ["menu_root"], message: "ابنِ القائمة التفاعلية (الرسالة الأولى وزر واحد على الأقل)" });
     }
-    if (!c.send_menu && !c.lamma && !c.final_text.trim() && !c.final_url) {
+    if (!c.send_menu && !c.lamma && !c.race && !c.final_text.trim() && !c.final_url) {
       ctx.addIssue({ code: "custom", path: ["final_text"], message: "حدد المحتوى النهائي (نص أو رابط)" });
     }
     for (const f of reminderMissing(c, c.require_follow)) {
@@ -374,4 +386,18 @@ export const lammaCols = (d: CampaignInput) => ({
   lamma: d.lamma ? 1 : 0, lamma_target: d.lamma_target ?? null, lamma_days: d.lamma_days ?? null, lamma_price_now: d.lamma_price_now ?? null, lamma_price: d.lamma_price ?? null,
   lamma_public: d.lamma_public ? 1 : 0, lamma_public_text: d.lamma_public_text || null,
   lamma_fallback: d.lamma_fallback ? 1 : 0, lamma_fallback_text: d.lamma_fallback_text || null, lamma_fallback_code: d.lamma_fallback_code?.toUpperCase() || null,
+});
+
+/** «الأسرع يكسب» is the same: one post (chosen, or the next one), one message each. */
+export function raceOnly(d: CampaignInput): void {
+  const next = d.next_media_only;
+  lammaOnly(d);
+  Object.assign(d, { next_media_only: next, lamma: false, store_coupon: null } satisfies Partial<CampaignInput>);
+}
+
+export const raceCols = (d: CampaignInput) => ({
+  race: d.race ? 1 : 0,
+  race_tiers: d.race ? JSON.stringify(d.race_tiers.map((t) => ({ count: t.count, prize: t.prize, code: t.code?.toUpperCase() || null }))) : null,
+  race_public: d.race && d.race_public ? 1 : 0,
+  race_rest: d.race && d.race_rest ? 1 : 0, race_rest_text: d.race_rest_text || null, race_rest_code: d.race_rest_code?.toUpperCase() || null,
 });

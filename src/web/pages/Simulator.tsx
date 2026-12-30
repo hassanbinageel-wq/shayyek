@@ -213,6 +213,7 @@ export function SimulatorPage() {
               </select>
             </Field>
             {campaigns?.find((c) => c.id === campaignId)?.lamma ? <p className="muted -mt-2 text-sm">«لمّة»: المحاكاة توريك الرسالة كأن العدد اكتمل، وما تنحسب مع اللي انضموا.</p> : null}
+            {campaigns?.find((c) => c.id === campaignId)?.race ? <p className="muted -mt-2 text-sm">«الأسرع يكسب»: المحاكاة توريك رسالة الفايز الأول، وما تاخذ مكان أحد.</p> : null}
             <div>
               <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">نوع الحدث</div>
               <div className="flex flex-wrap gap-2">

@@ -6,7 +6,8 @@ import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
 import { LAMMA_BUTTON, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaMissing, lammaProgress, lammaReplyEvery, withCode } from "../../shared/lamma";
-import { LammaExample } from "../components/LammaExample";
+import { parseTiers, RACE_BUTTON, RACE_MAX_PEOPLE, RACE_MAX_TIERS, RACE_PRIZE_MAX, RACE_PRIZES, RACE_REST_TEXT, RACE_TEXT, RACE_TEXT_MAX, raceAnnounce, raceMessage, raceMissing, racePlaces, type RaceTier } from "../../shared/race";
+import { LammaExample, RaceExample } from "../components/LammaExample";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
@@ -77,6 +78,12 @@ type Form = {
   lamma_fallback: boolean;
   lamma_fallback_text: string;
   lamma_fallback_code: string;
+  race: boolean;
+  race_tiers: RaceTier[];
+  race_public: boolean;
+  race_rest: boolean;
+  race_rest_text: string;
+  race_rest_code: string;
 };
 
 const EMPTY: Form = {
@@ -136,6 +143,12 @@ const EMPTY: Form = {
   lamma_fallback: false,
   lamma_fallback_text: "",
   lamma_fallback_code: "",
+  race: false,
+  race_tiers: [{ count: null, prize: "", code: "" }],
+  race_public: true,
+  race_rest: false,
+  race_rest_text: "",
+  race_rest_code: "",
 };
 
 const REMINDER_OPTIONS: Array<[number, string]> = [
@@ -369,7 +382,10 @@ const MENU_LABELS = ["المنشور", "الكلمة", "القائمة", "الر
 /** «لمّة»: post → the offer (14) → the code and message (15) → activate. */
 const LAMMA_IDS = [2, 14, 15, 12];
 const LAMMA_LABELS = ["المنشور", "العرض", "الكود والرسالة", "المراجعة والتفعيل"];
-type Mode = "quick" | "advanced" | "menu" | "lamma";
+/** «الأسرع يكسب»: post → the prizes (16) → the message (17) → activate. */
+const RACE_IDS = [2, 16, 17, 12];
+const RACE_LABELS = ["المنشور", "الجوائز", "الرسالة", "المراجعة والتفعيل"];
+type Mode = "quick" | "advanced" | "menu" | "lamma" | "race";
 const firstRoot = (): MenuNode => ({
   key: newKey(),
   label: "",
@@ -417,10 +433,102 @@ function NumberBox({ label, value, onChange, placeholder, unit, integer }: { lab
 
 type LammaStep = { form: Form; setForm: React.Dispatch<React.SetStateAction<Form>> };
 
+/** One optional word that makes a comment count; empty = any comment. */
+function JoinWord({ form, setForm, label, placeholder }: LammaStep & { label: string; placeholder: string }) {
+  return (
+    <Field label={label} hint="اتركها فاضية وأي تعليق ينحسب. كل شخص ينحسب مرة وحدة مهما علّق.">
+      <input className="input" value={form.keywords.find((k) => k.kind === "include")?.keyword ?? ""} maxLength={100} placeholder={placeholder} onChange={(e) => {
+        const v = e.target.value;
+        setForm((f) => ({ ...f, match_all: !v.trim(), keywords: [...f.keywords.filter((k) => k.kind === "exclude"), ...(v.trim() ? [{ keyword: v, kind: "include" as const, match_type: "contains" as const }] : [])] }));
+      }} />
+    </Field>
+  );
+}
+
+const codeHint = "إذا الجائزة لها كود، أنشئه في متجرك أول. وحدد هناك عدد مرات استخدامه.";
+
+/** «الأسرع يكسب», the prizes: how many people, and what they win (any text), one box per prize; then the others. */
+function RacePrizes({ form, setForm }: LammaStep) {
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const tiers = form.race_tiers;
+  // Its own id per box, so removing one never leaves its typed number in another.
+  const keys = useRef<number[]>([]);
+  while (keys.current.length < tiers.length) keys.current.push(Date.now() + Math.random());
+  const tier = (i: number, v: Partial<RaceTier>) => setForm((f) => ({ ...f, race_tiers: f.race_tiers.map((t, n) => (n === i ? { ...t, ...v } : t)) }));
+  const places = racePlaces(tiers);
+  return (
+    <div className="space-y-4">
+      <p className="muted text-sm">اكتب الجائزة بكلامك: خصم، هدية، توصيل مجاني، رابط، أو أي شي ثاني.</p>
+      {tiers.map((t, i) => (
+        <div key={keys.current[i]} className="rounded-2xl border border-[var(--border)] p-4">
+          <div className="mb-3 flex min-h-9 items-center justify-between gap-2">
+            <b className="font-display flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-violet-500/10 text-[13px] text-violet-700 dark:text-violet-300">{i + 1}</span>{i === 0 ? "الأسرع" : "اللي بعدهم"}</b>
+            {tiers.length > 1 && <button type="button" className="btn btn-ghost min-h-9 !px-2.5" aria-label={`حذف الجائزة ${i + 1}`} onClick={() => { keys.current.splice(i, 1); set("race_tiers", tiers.filter((_, n) => n !== i)); }}><Icon name="x" size={16} /></button>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[150px_minmax(0,1fr)]">
+            <NumberBox label="كم شخص؟" unit="شخص" integer placeholder={i === 0 ? "10" : "40"} value={t.count} onChange={(v) => tier(i, { count: v })} />
+            <Field label="وش يكسبون؟"><input className="input" maxLength={RACE_PRIZE_MAX} placeholder={RACE_PRIZES[i % RACE_PRIZES.length]} value={t.prize} onChange={(e) => tier(i, { prize: e.target.value })} /></Field>
+          </div>
+          <div className="mt-3"><Field label="كود (اختياري)" hint={i === 0 ? codeHint : undefined}><input className="input" dir="ltr" maxLength={60} placeholder="FAST30" value={t.code ?? ""} onChange={(e) => tier(i, { code: code(e.target.value) })} /></Field></div>
+        </div>
+      ))}
+      {tiers.length < RACE_MAX_TIERS && <button type="button" className="btn btn-ghost w-full" onClick={() => set("race_tiers", [...tiers, { count: null, prize: "", code: "" }])}><Icon name="plus" size={18} />أضف جائزة للي بعدهم</button>}
+      <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
+        <Toggle checked={form.race_rest} onChange={(v) => set("race_rest", v)} label="أرسل شي للباقي بعد ما تخلص الجوائز" description={form.race_rest ? "تستمر لين توقفها أنت." : "مطفي = تتوقف لحالها أول ما تخلص الجوائز."} />
+        {form.race_rest && (
+          <div className="space-y-3 pb-2">
+            <Field label="الرسالة">
+              <textarea className="input min-h-[84px]" maxLength={400} placeholder={RACE_REST_TEXT} value={form.race_rest_text} onChange={(e) => set("race_rest_text", e.target.value)} />
+              {!form.race_rest_text.trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set("race_rest_text", RACE_REST_TEXT)}>استخدم المثال</button>}
+            </Field>
+            <Field label="كود (اختياري)"><input className="input" dir="ltr" maxLength={60} placeholder="THANKS10" value={form.race_rest_code} onChange={(e) => set("race_rest_code", code(e.target.value))} /></Field>
+          </div>
+        )}
+      </div>
+      {places > 0 && <p className="text-sm font-bold">مجموع الفايزين: {places} شخص{places > RACE_MAX_PEOPLE ? ` (الحد ${RACE_MAX_PEOPLE})` : ""}</p>}
+    </div>
+  );
+}
+
+/** «الأسرع يكسب», what goes out: the greeting (place, prize and code are added under it), a link, and the public line. */
+function RaceMessage({ form, setForm, storeItems }: LammaStep & { storeItems: any[] }) {
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  return (
+    <div className="space-y-4">
+      <Field label="رسالة الفوز" hint="نضيف تحتها لحالنا: ترتيبه، وجائزته، والكود.">
+        <textarea className="input min-h-[84px]" maxLength={RACE_TEXT_MAX} placeholder={RACE_TEXT} value={form.final_text} onChange={(e) => set("final_text", e.target.value)} />
+        {!form.final_text.trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set("final_text", RACE_TEXT)}>استخدم المثال</button>}
+      </Field>
+      <StoreLink form={form} setForm={setForm} storeItems={storeItems} label="رابط (اختياري)" hint="يطلع زر «استلم جائزتك» تحت الرسالة." />
+      <JoinWord form={form} setForm={setForm} label="كلمة المشاركة (اختياري)" placeholder="أنا" />
+      <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
+        <Toggle checked={form.race_public} onChange={(v) => set("race_public", v)} label="اكتب في التعليقات لما تخلص جائزة" description="رد عام واحد لكل جائزة، مو تحت كل تعليق." />
+        {form.race_public && <p className="muted pb-2 text-sm">مثال: {raceAnnounce(previewTiers(form), previewTiers(form)[0].count ?? 0)}</p>}
+      </div>
+    </div>
+  );
+}
+/** The prizes for the previews: what is not written yet shows as its grey example. */
+const previewTiers = (f: Form): RaceTier[] => f.race_tiers.map((t, i) => ({ count: t.count || (i === 0 ? 10 : 40), prize: t.prize.trim() || RACE_PRIZES[i % RACE_PRIZES.length], code: t.code }));
+
+function StoreLink({ form, setForm, storeItems, label, hint }: LammaStep & { storeItems: any[]; label: string; hint: string }) {
+  const set = (v: string) => setForm((f) => ({ ...f, final_url: v }));
+  return (
+    <Field label={label} hint={hint}>
+      <input className="input" dir="ltr" value={form.final_url} onChange={(e) => set(e.target.value)} placeholder="https://..." />
+      {storeItems.some((p) => p.url) && (
+        <select className="input mt-2" value="" onChange={(e) => e.target.value && set(e.target.value)} aria-label="اختيار منتج من متجرك">
+          <option value="">أو اختر منتج من متجرك…</option>
+          {storeItems.filter((p) => p.url).map((p) => <option key={p.product_id} value={p.url}>{p.name}</option>)}
+        </select>
+      )}
+    </Field>
+  );
+}
+
 /** «لمّة», the offer: how many people, how long, and the two prices. */
 function LammaOffer({ form, setForm }: LammaStep) {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const word = form.keywords.find((k) => k.kind === "include")?.keyword ?? "";
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
@@ -433,12 +541,7 @@ function LammaOffer({ form, setForm }: LammaStep) {
         <NumberBox label="السعر الحين" unit="ريال" placeholder="150" value={form.lamma_price_now} onChange={(v) => set("lamma_price_now", v)} />
         <NumberBox label="سعر اللمّة" unit="ريال" placeholder="99" value={form.lamma_price} onChange={(v) => set("lamma_price", v)} />
       </div>
-      <Field label="كلمة الانضمام (اختياري)" hint="اتركها فاضية وأي تعليق ينحسب. كل شخص ينحسب مرة وحدة مهما علّق.">
-        <input className="input" value={word} maxLength={100} placeholder="معكم" onChange={(e) => {
-          const v = e.target.value;
-          setForm((f) => ({ ...f, match_all: !v.trim(), keywords: [...f.keywords.filter((k) => k.kind === "exclude"), ...(v.trim() ? [{ keyword: v, kind: "include" as const, match_type: "contains" as const }] : [])] }));
-        }} />
-      </Field>
+      <JoinWord form={form} setForm={setForm} label="كلمة الانضمام (اختياري)" placeholder="معكم" />
     </div>
   );
 }
@@ -457,15 +560,7 @@ function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: a
         <textarea className="input min-h-[84px]" maxLength={800} placeholder={lammaExample(form)} value={form.final_text} onChange={(e) => set("final_text", e.target.value)} />
         {example("final_text", lammaExample(form))}
       </Field>
-      <Field label="رابط المنتج (اختياري)" hint="يطلع زر «اطلب الحين» تحت الرسالة.">
-        <input className="input" dir="ltr" value={form.final_url} onChange={(e) => set("final_url", e.target.value)} placeholder="https://..." />
-        {storeItems.some((p) => p.url) && (
-          <select className="input mt-2" value="" onChange={(e) => e.target.value && set("final_url", e.target.value)} aria-label="اختيار منتج من متجرك">
-            <option value="">أو اختر منتج من متجرك…</option>
-            {storeItems.filter((p) => p.url).map((p) => <option key={p.product_id} value={p.url}>{p.name}</option>)}
-          </select>
-        )}
-      </Field>
+      <StoreLink form={form} setForm={setForm} storeItems={storeItems} label="رابط المنتج (اختياري)" hint="يطلع زر «اطلب الحين» تحت الرسالة." />
       <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
         <Toggle checked={form.lamma_public} onChange={(v) => set("lamma_public", v)} label="اكتب «وصلنا كم» في التعليقات" description={form.lamma_target ? `رد عام تحت تعليق واحد من كل ${lammaReplyEvery(form.lamma_target)}، مو تحت الكل.` : "رد عام تحت بعض التعليقات، مو تحت الكل."} />
         {form.lamma_public && (
@@ -500,10 +595,10 @@ function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: a
 const fingerprint = (f: Form) => {
   const strip = (n: MenuNode): unknown => ({ ...n, key: undefined, children: n.children.map(strip) });
   const menu = f.menu_root ? JSON.stringify(strip(f.menu_root)) : null;
-  return JSON.stringify({ ...f, send_menu: undefined, lamma: undefined, ...(f.lamma ? { final_text: f.final_text || EMPTY.final_text, scope: "all", match_all: !f.match_all || f.keywords.length > 0 } : {}), next_media_reset: undefined, menu_root: menu === JSON.stringify(strip(firstRoot())) ? null : menu });
+  return JSON.stringify({ ...f, send_menu: undefined, lamma: undefined, race: undefined, ...(f.lamma || f.race ? { final_text: f.final_text || EMPTY.final_text, scope: "all", match_all: !f.match_all || f.keywords.length > 0 } : {}), next_media_reset: undefined, menu_root: menu === JSON.stringify(strip(firstRoot())) ? null : menu });
 };
 const draftSteps = (d: WizardDraft<Form>, followStep: boolean) =>
-  d.mode === "quick" ? quickSteps(d.form.type).length : d.mode === "menu" ? MENU_IDS.length : d.mode === "lamma" ? LAMMA_IDS.length : stepIds(d.form.require_follow, followStep).length;
+  d.mode === "quick" ? quickSteps(d.form.type).length : d.mode === "menu" ? MENU_IDS.length : d.mode === "lamma" ? LAMMA_IDS.length : d.mode === "race" ? RACE_IDS.length : stepIds(d.form.require_follow, followStep).length;
 
 export function CampaignWizard({ id }: { id: number | null }) {
   const [form, setForm] = useState<Form>({ ...EMPTY, timezone: currentTz() });
@@ -515,6 +610,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const quick = mode === "quick";
   const menuMode = mode === "menu";
   const lammaMode = mode === "lamma";
+  const raceMode = mode === "race";
   const [loading, setLoading] = useState(!!id);
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<number | null>(id);
@@ -590,15 +686,19 @@ export function CampaignWizard({ id }: { id: number | null }) {
   useEffect(() => {
     if (form.lamma && mode !== "lamma") setModeState("lamma");
   }, [form.lamma]);
+  useEffect(() => {
+    if (form.race && mode !== "race") setModeState("race");
+  }, [form.race]);
   const setMode = (m: Mode) => {
     setModeState(m);
     setStep(0);
-    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, ...((m === "menu" || m === "lamma") && f.type !== "comment" ? { type: "comment" as const, media_ids: [] } : {}),
-      // «لمّة» is about one post, any comment joins unless a word is set, and its message starts empty (with an example).
+    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, ...((m === "menu" || m === "lamma" || m === "race") && f.type !== "comment" ? { type: "comment" as const, media_ids: [] } : {}),
+      // «لمّة» and «الأسرع يكسب» are about one post, any comment joins unless a word is set, and its message starts empty (with an example).
       lamma: m === "lamma",
-      ...(m === "lamma"
+      race: m === "race",
+      ...(m === "lamma" || m === "race"
         ? { scope: "selected" as const, next_media_only: false, auto_new_media: false, media_ids: f.type === "comment" ? f.media_ids.slice(0, 1) : [], match_all: !f.keywords.some((k) => k.kind === "include"), final_text: f.final_text === EMPTY.final_text ? "" : f.final_text }
-        : f.lamma ? { scope: "all" as const, match_all: false, final_text: f.final_text || EMPTY.final_text } : {}),
+        : f.lamma || f.race ? { scope: "all" as const, match_all: false, final_text: f.final_text || EMPTY.final_text } : {}),
     }));
   };
 
@@ -626,6 +726,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
             lamma: !!c.lamma,
             lamma_public: !!c.lamma_public,
             lamma_fallback: !!c.lamma_fallback,
+            race: !!c.race,
+            race_public: !!c.race_public,
+            race_rest: !!c.race_rest,
+            race_tiers: c.race ? parseTiers(c.race_tiers) : EMPTY.race_tiers,
             menu_root: parseMenuRoot(c.menu_root),
             auto_new_reels_only: !!c.auto_new_reels_only,
             auto_new_since: c.auto_new_since ?? null,
@@ -652,11 +756,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const vars = { username: "sara_test", account_username: account?.username ?? "your_account", account_link: `https://www.instagram.com/${account?.username ?? "your_account"}` };
   const isComment = form.type === "comment";
   const quickList = quickSteps(form.type);
-  const ids = quick ? quickList.map(([i]) => i) : menuMode ? MENU_IDS : lammaMode ? LAMMA_IDS : stepIds(form.require_follow, followStep);
-  const labels = quick ? quickList.map(([, l]) => l) : menuMode ? MENU_LABELS : lammaMode ? LAMMA_LABELS : ids.map((i) => STEPS[i]);
+  const ids = quick ? quickList.map(([i]) => i) : menuMode ? MENU_IDS : lammaMode ? LAMMA_IDS : raceMode ? RACE_IDS : stepIds(form.require_follow, followStep);
+  const labels = quick ? quickList.map(([, l]) => l) : menuMode ? MENU_LABELS : lammaMode ? LAMMA_LABELS : raceMode ? RACE_LABELS : ids.map((i) => STEPS[i]);
   // Quick setup does not ask for a name: it is derived from the first keyword (editable later).
   const firstKeyword = form.keywords.find((k) => k.kind === "include")?.keyword;
-  const autoName = lammaMode ? `لمّة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}` : firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
+  const autoName = lammaMode || raceMode ? `${raceMode ? "الأسرع يكسب" : "لمّة"} ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}` : firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
 
   const payload = () => ({
     ...form,
@@ -751,10 +855,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
     );
   };
 
-  const lammaLeft = lammaMode ? lammaMissing({ ...form, lamma: true }) : [];
+  const lammaLeft = lammaMode ? lammaMissing({ ...form, lamma: true }) : raceMode ? raceMissing({ ...form, race: true }) : [];
   const selected = (isComment ? media : stories).find((m) => form.media_ids.includes(m.media_id));
   const scopeKey = form.scope === "all" ? "all" : form.next_media_only ? "next" : "selected";
-  const cardTitle = lammaMode && ids[step] === 2 ? "على أي منشور اللمّة؟" : ids[step] === 1 ? "متى يرد شيّك؟" : ids[step] === 2 && !forPost && form.type !== "story_mention" ? (isComment ? "على أي منشور ترد؟" : "على أي ستوري ترد؟") : labels[step];
+  const cardTitle = lammaMode && ids[step] === 2 ? "على أي منشور اللمّة؟" : raceMode && ids[step] === 2 ? "على أي منشور السباق؟" : raceMode && ids[step] === 16 ? "وش الجوائز؟" : ids[step] === 1 ? "متى يرد شيّك؟" : ids[step] === 2 && !forPost && form.type !== "story_mention" ? (isComment ? "على أي منشور ترد؟" : "على أي ستوري ترد؟") : labels[step];
   const nextName = isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط";
   const scopeText = form.type === "story_mention" ? "كل المنشنات" : forPost ? "المنشور المجدول (يتربط عند النشر)" : scopeKey === "all" ? (isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري") : scopeKey === "next" ? `${nextName}${form.media_ids.length ? " (ارتبطت)" : ""}` : isComment ? `${form.media_ids.length} منشور محدد` : `${form.media_ids.length} ستوري محددة`;
   const stepBody = () => {
@@ -804,9 +908,9 @@ export function CampaignWizard({ id }: { id: number | null }) {
             <div className="space-y-2" role="radiogroup" aria-label={cardTitle}>
               {([
                 ["all", isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري", isComment ? "أي تعليق فيه الكلمة، على أي منشور" : "أي رد فيه الكلمة، على أي ستوري"],
-                ["selected", isComment ? "منشورات محددة" : "ستوري محددة", "تختارها من حسابك"],
+                ["selected", raceMode ? "منشور محدد" : isComment ? "منشورات محددة" : "ستوري محددة", raceMode ? "نشرته قبل، وتختاره من حسابك" : "تختارها من حسابك"],
                 ["next", isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط", isComment ? "يبدأ مع أول منشور تنشره" : "تبدأ مع أول ستوري تنشرها"],
-              ] as const).map(([k, l, hint]) => (
+              ] as const).filter(([k]) => !raceMode || k !== "all").map(([k, l, hint]) => (
                 <label key={k} className={`card flex cursor-pointer items-start gap-3 p-4 ${scopeKey === k ? "ring-2 ring-brand-600" : ""}`}>
                   <input
                     type="radio"
@@ -840,7 +944,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
             {scopeKey === "selected" && !isComment && (
               <Alert tone="warn">اختيار ستوري محددة يعمل فقط إذا تضمّن الحدث معرّف الستوري. إن لم يتضمّنه ستُتجاهل الردود (سبب: story_not_identifiable). الأوضح استخدام «جميع ردود الستوري».</Alert>
             )}
-            {scopeKey === "selected" && isComment && (
+            {scopeKey === "selected" && raceMode && (
+              <>
+                <p className="muted text-sm">التعليقات اللي انكتبت قبل التفعيل ما تنحسب. إذا ما نشرته للحين، اختر «المنشور القادم فقط» عشان ما يفوتك أول المعلّقين.</p>
+                <MediaPicker kind="media" media={media} selected={form.media_ids} onChange={(ids) => set("media_ids", ids.slice(-1))} onRefreshed={setMedia} />
+              </>
+            )}
+            {scopeKey === "selected" && isComment && !raceMode && (
               <Card className="surface-2">
                 <Toggle
                   checked={form.auto_new_media}
@@ -859,7 +969,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 )}
               </Card>
             )}
-            {scopeKey === "selected" && (
+            {scopeKey === "selected" && !raceMode && (
               <>
                 <MediaPicker
                   key={form.type}
@@ -1127,6 +1237,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
         return <LammaOffer form={form} setForm={setForm} />;
       case 15:
         return <LammaMessage form={form} setForm={setForm} storeItems={storeItems} />;
+      case 16:
+        return <RacePrizes form={form} setForm={setForm} />;
+      case 17:
+        return <RaceMessage form={form} setForm={setForm} storeItems={storeItems} />;
       case 13:
         return (
           <div className="space-y-3">
@@ -1138,7 +1252,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       case 12:
         return (
           <div className="space-y-3">
-            {(quick || menuMode || lammaMode) && (
+            {(quick || menuMode || lammaMode || raceMode) && (
               <Field label="اسم الأتمتة (اختياري)" hint="اسم داخلي تشوفه أنت فقط.">
                 <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="أتمتة ..." />
               </Field>
@@ -1171,6 +1285,20 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 )}
               </>
             )}
+            {raceMode && (
+              <>
+                <div className="surface-2 space-y-1 rounded-xl p-3 text-sm">
+                  <div><span className="muted">المنشور: </span>{scopeKey === "next" ? scopeText : (selected?.caption && (selected.caption.length > 60 ? `${selected.caption.slice(0, 60)}…` : selected.caption)) || (form.media_ids.length ? "منشور محدد" : "—")}</div>
+                  {form.race_tiers.map((t, i) => <div key={i}><span className="muted">{i === 0 ? "أول" : "بعدهم"} {t.count ?? "—"}: </span>{t.prize || "—"}{t.code ? <> · <span dir="ltr">{t.code}</span></> : null}</div>)}
+                  <div><span className="muted">الباقي: </span>{form.race_rest ? form.race_rest_text || "—" : "ما ينرسل لهم شي"}</div>
+                </div>
+                {lammaLeft.length > 0 ? (
+                  <Alert tone="warn"><b>باقي قبل التفعيل:</b><ul className="list-inside list-disc">{lammaLeft.map(([k, m]) => <li key={k}>{m}</li>)}</ul></Alert>
+                ) : (
+                  <Alert tone="info">الترتيب يبدأ من لحظة التفعيل. وتشوف أسماء الفايزين من زر «الفايزين» في صفحة الأتمتة{form.race_tiers.some((t) => t.code) ? "، وتأكد إن الأكواد شغّالة في متجرك." : "."}</Alert>
+                )}
+              </>
+            )}
             {!account || account.status !== "active" ? <Alert tone="warn">لا يوجد حساب متصل ونشط — يمكنك الحفظ كمسودة، لكن التفعيل لن يعالج أحداثًا حقيقية قبل الربط.</Alert> : null}
             {forPost ? (
               <>
@@ -1190,7 +1318,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               </>
             ) : (
             <>
-            {!lammaMode && <p>بعد التفعيل تُعالج الأحداث الجديدة فقط (الأحدث من لحظة التفعيل) ما لم تختر غير ذلك.</p>}
+            {!lammaMode && !raceMode && <p>بعد التفعيل تُعالج الأحداث الجديدة فقط (الأحدث من لحظة التفعيل) ما لم تختر غير ذلك.</p>}
             <div className="flex flex-wrap gap-2">
               <button
                 className="btn btn-primary"
@@ -1217,11 +1345,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
   // ---- live phone preview (nothing is sent) ----
   const link = form.final_url || "";
   const strip = (t: string) => (link ? t.split(link).join("") : t);
-  const contentText = lammaMode ? withCode(renderTemplate(form.final_text || lammaExample(form), vars), form.store_coupon || "LAMMA99") + (link ? `\n${link}` : "") : renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
+  const contentText = raceMode ? renderTemplate(raceMessage({ final_text: form.final_text || RACE_TEXT, race_tiers: previewTiers(form) }, Math.min(3, previewTiers(form)[0].count ?? 3)), vars) + (link ? `\n${link}` : "") : lammaMode ? withCode(renderTemplate(form.final_text || lammaExample(form), vars), form.store_coupon || "LAMMA99") + (link ? `\n${link}` : "") : renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
   const sampleText = testText || "أبغى الكورس";
   // The content link is delivered as a tappable button (Instagram does not open bare links in a first message).
   const contentBtn = contentLinkButton(contentText, form.final_url || null);
   if (contentBtn && lammaMode) contentBtn.title = LAMMA_BUTTON;
+  if (contentBtn && raceMode) contentBtn.title = RACE_BUTTON;
   const invite = !form.require_follow && form.follow_invite ? form.follow_invite_text.trim() || "ونسعد بمتابعتك لحسابنا 💜" : "";
   const root = form.menu_root;
   const contentMsg = (note?: string): ChatMsg => menuMode && root ? ({
@@ -1256,14 +1385,21 @@ export function CampaignWizard({ id }: { id: number | null }) {
       dm.push({ from: "bot", text: strip(renderTemplate(form.link_ask_text.trim() || LINK_ASK_TEXT, vars)), buttons: [button], note: "رد خاص على التعليق" });
       dm.push({ from: "user", text: button });
       dm.push(contentMsg());
-    } else dm.push(contentMsg(lammaMode ? "يوصل للكل لما يكتمل العدد" : isComment ? "رد خاص على التعليق" : undefined));
+    } else dm.push(contentMsg(lammaMode ? "يوصل للكل لما يكتمل العدد" : raceMode ? "يوصل للفايز على طول" : isComment ? "رد خاص على التعليق" : undefined));
     if (reminds) {
       const when = LINK_REMINDER_OPTIONS.find(([m]) => m === form.link_reminder_minutes)?.[1] ?? "لاحقًا";
       dm.push({ from: "bot", text: strip(renderTemplate(form.link_reminder_text.trim() || LINK_REMINDER_TEXT, vars)), buttons: [LINK_BUTTON_TITLE], note: `تذكير ${when}، إذا ما فتح الرابط` });
     }
   }
   const goal = form.lamma_target || 50;
-  const comments: CommentMsg[] = lammaMode
+  const firstPrize = previewTiers(form)[0]?.count ?? 0;
+  const comments: CommentMsg[] = raceMode
+    ? [
+        { username: "noura_t", text: "أنا الأولى 😍" },
+        { username: "fahad.x", text: "تم" },
+        ...(form.race_public ? [{ username: account?.username ?? "your_account", isOwner: true, text: raceAnnounce(previewTiers(form), firstPrize) }] : []),
+      ]
+    : lammaMode
     ? [
         { username: "noura_t", text: "أنا معكم 🙋‍♀️" },
         { username: "fahad.x", text: "معكم" },
@@ -1326,12 +1462,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
       </header>
 
       {!id && (
-        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:grid lg:max-w-[860px] lg:grid-cols-4 lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0" role="group" aria-label="طريقة الإعداد">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:max-w-[1080px] lg:grid-cols-3 lg:gap-3 xl:grid-cols-5 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0" role="group" aria-label="طريقة الإعداد">
           {([
             ["quick", "سريع", "zap", `${quickList.length} خطوات وتشتغل`],
             ["advanced", "متقدم", "sliders", "كل الخيارات"],
             ["menu", "قائمة تفاعلية", "buttons", "أزرار داخل الخاص"],
-            ...(forPost ? [] : [["lamma", "لمّة", "users", "يتجمعون وينزل السعر"] as const]),
+            ...(forPost ? [] : [["lamma", "لمّة", "users", "يتجمعون وينزل السعر"] as const, ["race", "الأسرع يكسب", "trophy", "جائزة لأول المعلّقين"] as const]),
           ] as const).map(([m, l, icon, hint]) => {
             const on = mode === m;
             return (
@@ -1340,7 +1476,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => !on && setMode(m)}
-                className={`flex min-h-[52px] min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start ring-inset transition lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-4 lg:py-3 lg:text-start ${on ? "bg-[var(--surface)] ring-2 ring-violet-600 lg:bg-violet-500/10 dark:ring-violet-400" : "lg:bg-[var(--surface)] lg:ring-1 lg:ring-[var(--border)] lg:hover:ring-violet-300"}`}
+                className={`last:odd:col-span-2 lg:last:odd:col-span-1 flex min-h-[52px] min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start ring-inset transition lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-4 lg:py-3 lg:text-start ${on ? "bg-[var(--surface)] ring-2 ring-violet-600 lg:bg-violet-500/10 dark:ring-violet-400" : "lg:bg-[var(--surface)] lg:ring-1 lg:ring-[var(--border)] lg:hover:ring-violet-300"}`}
               >
                 <Icon name={icon} size={18} className={`shrink-0 max-[350px]:hidden ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
                 <span className="min-w-0">
@@ -1353,9 +1489,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
         </div>
       )}
 
-      {!id && lammaMode && (
+      {!id && (lammaMode || raceMode) && (
         <div className="!mt-3 space-y-2.5">
-          <p className="text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>
+          {raceMode
+            ? <p className="text-sm text-[var(--text-2)]"><b>أول ناس يعلّقون يفوزون.</b> حدد كم شخص ووش جائزتهم، وشيّك يعرف ترتيب كل واحد ويرسل له جائزته في الخاص.</p>
+            : <p className="text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>}
           <button type="button" className="btn btn-ghost w-full !text-violet-700 sm:w-auto dark:!text-violet-300" onClick={() => setExampleOpen(true)}><Icon name="eye" size={18} />شوف مثال: اللي يشوفه الزبون</button>
         </div>
       )}
@@ -1439,7 +1577,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
           </div>
         )}
       </Modal>
-      <Modal open={exampleOpen} onClose={() => setExampleOpen(false)} title="اللي يشوفه الزبون"><LammaExample /></Modal>
+      <Modal open={exampleOpen} onClose={() => setExampleOpen(false)} title="اللي يشوفه الزبون">{raceMode ? <RaceExample /> : <LammaExample />}</Modal>
       <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title="معاينة الرسالة">{previewOpen && preview}</Modal>
     </div>
   );

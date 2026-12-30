@@ -19,6 +19,7 @@ export const REASONS: Record<string, string> = {
   user_cooldown: "ضمن فترة الانتظار للمستخدم",
   declined: "قال «لا» لما سألناه عن الرابط",
   lamma_ended: "انتهت اللمّة",
+  race_full: "خلصت جوائز «الأسرع يكسب»",
   user_hourly_limit: "تجاوز حد الساعة للمستخدم",
   flow_already_open: "يوجد مسار مفتوح لنفس المستخدم",
   plain_message_no_trigger: "رسالة عادية بدون مسار",

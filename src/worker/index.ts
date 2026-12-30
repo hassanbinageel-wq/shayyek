@@ -18,6 +18,7 @@ import { runWelcomeMessages } from "./services/welcome";
 import { cleanupSupportFiles } from "./services/support";
 import { refreshDisposableDomains } from "./lib/disposable";
 import { runLammas } from "./engine/lamma";
+import { closeRaces } from "./engine/race";
 import { runMonthlyReports } from "./services/monthlyreport";
 
 const app = createApp();
@@ -145,6 +146,7 @@ export default {
     await runInsights(env, new Date(controller.scheduledTime).getUTCMinutes(), () => used++).catch((e) => console.error("insights", sanitize(String(e))));
     // «لمّة»: the ones whose time is over, and the next messages of the completed ones.
     await runLammas(ectx).catch((e) => console.error("lamma", sanitize(String(e))));
+    await closeRaces(ectx).catch((e) => console.error("race", sanitize(String(e))));
     await runQueue(ectx, {
       maxJobs: 25,
       includeDemo: false,

@@ -56,7 +56,7 @@ import {
   dmMenuSchema,
   featuredSchema,
   featureOrderSchema,
-  campaignInputSchema, lammaCols, lammaOnly,
+  campaignInputSchema, lammaCols, lammaOnly, raceCols, raceOnly,
   drawInputSchema,
   loginSchema,
   settingsSchema,
@@ -125,6 +125,7 @@ import { allPacks, applyTopup, startTopup, topupHistory, topupSettings, topupSta
 import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, listOffers, markViewed, offerDiscount, offersFor, offerStats } from "./services/offers";
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
 import { LAMMA_COUNT_SQL, startLamma } from "./engine/lamma";
+import { raceFull } from "./engine/race";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
@@ -4380,6 +4381,24 @@ export function createApp() {
   });
 
   // Per-post performance of one campaign: comments, people reached, follow conversions, deliveries.
+  // «الأسرع يكسب»: who won what, in order (gifts are handed out by hand, so this is part of every plan).
+  api.get("/campaigns/:id/winners", async (c) => {
+    const id = idParam(c);
+    const row = id && (await first(c.env.DB, "SELECT id FROM campaigns WHERE id = ? AND tenant_id = ? AND race = 1 AND deleted_at IS NULL", id, T(c)));
+    if (!row) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
+    // Someone whose message failed and who commented again has two rows with one place: the last one counts.
+    const items = await all(
+      c.env.DB,
+      `SELECT f.race_rank AS rank, f.race_prize AS prize, f.state, f.created_at AS at, p.username
+         FROM conversation_flows f JOIN participants p ON p.id = f.participant_id
+        WHERE f.campaign_id = ? AND f.is_demo = 0 AND f.race_prize IS NOT NULL
+          AND f.id = (SELECT MAX(x.id) FROM conversation_flows x WHERE x.campaign_id = f.campaign_id AND x.is_demo = 0 AND x.race_rank = f.race_rank)
+        ORDER BY f.race_rank LIMIT 1000`,
+      id,
+    );
+    return c.json({ items });
+  });
+
   api.get("/campaigns/:id/stats", async (c) => {
     const blocked = await planBlock(c, "campaign_stats");
     if (blocked) return blocked;
@@ -5102,6 +5121,14 @@ export function createApp() {
         warnings.push("الرد العام غير متاح في باقتك — حُفظت اللمّة بدون «وصلنا كم».");
       }
     }
+    // «الأسرع يكسب»: the same, by order of commenting.
+    if (d.race) {
+      raceOnly(d);
+      if (d.race_public && !ent.limits.public_reply) {
+        d.race_public = false;
+        warnings.push("الرد العام غير متاح في باقتك — حُفظت الأتمتة بدون إعلان «خلصت الجائزة».");
+      }
+    }
     // «ذكّر اللي ما ضغط الرابط»: only click tracking tells who opened the link.
     if (d.link_reminder_minutes > 0 && (!d.track_clicks || d.send_menu)) {
       d.link_reminder_minutes = 0;
@@ -5160,6 +5187,7 @@ export function createApp() {
       send_menu: d.send_menu ? 1 : 0,
       menu_root: d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
       ...lammaCols(d),
+      ...raceCols(d),
       // "New posts from now on": the starting point is kept once set (or taken from the request), else it is now.
       next_media_only: nextOnly ? 1 : 0,
       auto_new_since: nextOnly ? nextSince : d.auto_new_media && d.type === "comment"
@@ -5241,6 +5269,8 @@ export function createApp() {
     const { id: _id, status: _s, activated_at: _a, created_at: _c, updated_at: _u, deleted_at: _d, name, ...rest } = src;
     // A copy of a «لمّة» is a new one: its own post, count and time.
     if (rest.lamma && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "lamma", "اختر منشور واحد للمّة");
+    if (rest.race && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "race", "اختر منشور واحد لـ«الأسرع يكسب»");
+    rest.race_count = 0;
     for (const k of ["lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at"]) rest[k] = null;
     if (p.data.media_ids) {
       rest.scope = "selected";
@@ -5286,6 +5316,8 @@ export function createApp() {
     if (p.data.status === "active" && row.status !== "active") {
       const blocked = await activationBlock(c, row.type, id!);
       if (blocked) return blocked;
+      const race = await first<Parameters<typeof raceFull>[0]>(c.env.DB, "SELECT * FROM campaigns WHERE id = ? AND race = 1", id);
+      if (race && raceFull(race)) return apiError(c, 400, "race_full", "خلصت جوائزها. زد عدد الفايزين من التعديل، أو انسخها وابدأ من جديد.");
     }
     const now = Date.now();
     // activated_at is reset on every (re)activation so events that arrived while paused are not replayed.
@@ -6655,11 +6687,12 @@ export function createApp() {
         require_follow: bool(raw.require_follow), follow_invite: bool(raw.follow_invite), public_reply_enabled: bool(raw.public_reply_enabled), process_old_events: bool(raw.process_old_events),
         // Saved in the database as 0/1 (or JSON text): without this the whole campaign fails the check and is skipped.
         track_clicks: raw.track_clicks === undefined || bool(raw.track_clicks), utm: raw.utm === undefined || bool(raw.utm), auto_new_media: bool(raw.auto_new_media),
-        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), lamma: bool(raw.lamma), lamma_public: bool(raw.lamma_public), lamma_fallback: bool(raw.lamma_fallback), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
+        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), lamma: bool(raw.lamma), lamma_public: bool(raw.lamma_public), lamma_fallback: bool(raw.lamma_fallback), race: bool(raw.race), race_public: bool(raw.race_public), race_rest: bool(raw.race_rest), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
       });
       if (!parsed.success) continue;
       const d = parsed.data;
       if (d.lamma) lammaOnly(d);
+      if (d.race) raceOnly(d);
       const r = await first<{ id: number }>(
         c.env.DB,
         `INSERT INTO campaigns (tenant_id, name, type, status, priority, scope, match_all, unify_alef, include_replies, require_follow, follow_invite, follow_invite_text, opening_text, follow_request_text,
@@ -6680,7 +6713,7 @@ export function createApp() {
         +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
         d.link_reminder_minutes, d.link_reminder_text || null, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
       );
-      const lc = lammaCols(d);
+      const lc = { ...lammaCols(d), ...raceCols(d) };
       await run(c.env.DB, `UPDATE campaigns SET ${Object.keys(lc).map((k) => `${k} = ?`).join(", ")} WHERE id = ? AND tenant_id = ?`, ...Object.values(lc), r!.id, T(c));
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),

@@ -173,7 +173,7 @@ async function runBatches(db: D1Database, stmts: D1PreparedStatement[]) {
 }
 
 /** Fields of a campaign that an edit changes (status / activation / deletion are separate operations). */
-const CAMPAIGN_KEEP = new Set(["id", "status", "activated_at", "created_at", "deleted_at", "lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at"]);
+const CAMPAIGN_KEEP = new Set(["id", "status", "activated_at", "created_at", "deleted_at", "lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at", "race_count"]);
 
 async function restoreCampaignContent(db: D1Database, snap: CampaignSnapshot, now: number) {
   const id = Number(snap.row.id);
