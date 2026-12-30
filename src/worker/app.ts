@@ -173,11 +173,8 @@ const idParam = (c: C) => {
  */
 /** The account given to Meta's reviewers: sees the features that wait on Meta's approval, before other customers. */
 const isReviewAccount = async (db: D1Database, tenantId: number) => (await getSetting<boolean>(db, tenantId, "facebook_extras_access", false)) === true;
-/** Whether replies after the 24 hours (Meta's Human Agent tag) are on: for the service, or for the review account. */
-async function humanAgentOn(db: D1Database, tenantId: number = OWNER_TENANT): Promise<boolean> {
-  if ((await getSetting<boolean>(db, OWNER_TENANT, "human_agent", false)) === true) return true;
-  return tenantId !== OWNER_TENANT && (await isReviewAccount(db, tenantId));
-}
+/** Whether replies after the 24 hours (Meta's Human Agent tag) are on: only by the owner's switch, the same for every account. */
+const humanAgentOn = async (db: D1Database) => (await getSetting<boolean>(db, OWNER_TENANT, "human_agent", false)) === true;
 
 async function checkSecondFactor(
   env: Env,
@@ -6088,7 +6085,7 @@ export function createApp() {
       .sort((x, y) => y.last_message_at - x.last_message_at)
       .slice(0, 150);
     const now = Date.now();
-    const agent = await humanAgentOn(c.env.DB, T(c));
+    const agent = await humanAgentOn(c.env.DB);
     return c.json(
       rows.map((r) => {
         const age = r.last_user_message_at ? now - r.last_user_message_at : Infinity;
@@ -6107,7 +6104,7 @@ export function createApp() {
     await run(c.env.DB, "UPDATE fb_participants SET inbox_read_at = ? WHERE id = ?", now, id);
     const expires = p.last_user_message_at ? p.last_user_message_at + MESSENGER_WINDOW_MS : null;
     const windowOpen = !!expires && expires > now;
-    const agentExpires = p.last_user_message_at && (await humanAgentOn(c.env.DB, T(c))) ? p.last_user_message_at + HUMAN_AGENT_WINDOW_MS : null;
+    const agentExpires = p.last_user_message_at && (await humanAgentOn(c.env.DB)) ? p.last_user_message_at + HUMAN_AGENT_WINDOW_MS : null;
     return c.json({ platform: "facebook", participant: { ...p, last_follow_status: null }, messages: messages.reverse(), flows: [], window_open: windowOpen, window_expires_at: expires, agent_open: !windowOpen && !!agentExpires && agentExpires > now, agent_expires_at: agentExpires });
   });
   api.put("/fb-inbox/:id/label", async (c) => {
@@ -6128,7 +6125,7 @@ export function createApp() {
     const now = Date.now();
     const age = p.last_user_message_at ? now - p.last_user_message_at : Infinity;
     // The same as Instagram: 24h–7 days only a person's reply, tagged HUMAN_AGENT.
-    const humanAgent = age >= MESSENGER_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS && (await humanAgentOn(c.env.DB, T(c)));
+    const humanAgent = age >= MESSENGER_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS && (await humanAgentOn(c.env.DB));
     if (age >= MESSENGER_WINDOW_MS && !humanAgent) return apiError(c, 409, "window_closed", "مرّت 24 ساعة على آخر رسالة من الشخص — ماسنجر لا يسمح بالرد حتى يراسلك مرة أخرى");
     const page = await first<{ page_id: string }>(c.env.DB, "SELECT page_id FROM facebook_pages WHERE page_id = ? AND tenant_id = ? AND status = 'active'", p.page_id, T(c));
     const token = page ? await pageToken(c.env, p.page_id) : null;
@@ -6229,7 +6226,7 @@ export function createApp() {
     await markRead(c.env.DB, id!, now);
     const expires = p.last_user_message_at ? p.last_user_message_at + MESSAGING_WINDOW_MS : null;
     // After the 24 hours a person may still answer (Meta's Human Agent tag, 7 days) once the owner has turned it on.
-    const agentExpires = p.last_user_message_at && (await humanAgentOn(c.env.DB, T(c))) ? p.last_user_message_at + HUMAN_AGENT_WINDOW_MS : null;
+    const agentExpires = p.last_user_message_at && (await humanAgentOn(c.env.DB)) ? p.last_user_message_at + HUMAN_AGENT_WINDOW_MS : null;
     const windowOpen = !!expires && expires > now;
     return c.json({ participant: p, messages: messages.reverse(), flows, window_open: windowOpen, window_expires_at: expires, agent_open: !windowOpen && !!agentExpires && agentExpires > now, agent_expires_at: agentExpires });
   });
@@ -6522,7 +6519,7 @@ export function createApp() {
     const now = Date.now();
     const age = p.last_user_message_at ? now - p.last_user_message_at : Infinity;
     // 0–24h: a normal reply. 24h–7 days: only a person's reply, tagged HUMAN_AGENT (when turned on). Later: closed.
-    const humanAgent = age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS && (await humanAgentOn(c.env.DB, T(c)));
+    const humanAgent = age >= MESSAGING_WINDOW_MS && age < HUMAN_AGENT_WINDOW_MS && (await humanAgentOn(c.env.DB));
     if (age >= MESSAGING_WINDOW_MS && !humanAgent) {
       return apiError(c, 409, "window_closed", "مرّت 24 ساعة على آخر رسالة من الشخص — إنستقرام لا يسمح بالرد حتى يراسلك مرة أخرى");
     }

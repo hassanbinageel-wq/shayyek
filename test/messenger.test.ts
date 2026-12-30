@@ -124,7 +124,7 @@ describe("Messenger automatic replies and inbox", () => {
     expect(j(await call(`/api/fb-inbox/${p!.id}/send`, A, "POST", { text: "هلا" }))).toMatchObject({ error: { code: "window_closed" } });
   });
 
-  it("the Meta review account answers by hand up to 7 days with the HUMAN_AGENT tag, gets WhatsApp, and nobody else does", async () => {
+  it("the Meta review account gets WhatsApp but not replies after 24 hours; those open only by the owner's switch, up to 7 days with the HUMAN_AGENT tag", async () => {
     await call("/api/owner/settings", OWNER, "PUT", { facebook_customers: true });
     await connectPage(tA, "PA");
     await connectPage(tB, "PB");
@@ -139,13 +139,18 @@ describe("Messenger automatic replies and inbox", () => {
     await age(30);
     expect(await send(A, pa)).toBe(409);
     expect((await call(`/api/owner/tenants/${tA}/facebook-extras`, OWNER, "POST", { allowed: true })).status).toBe(200);
+    expect(j(await call(`/api/fb-inbox/${pa}`, A))).toMatchObject({ window_open: false, agent_open: false });
+    expect(j(await call("/api/inbox", A))[0]).toMatchObject({ platform: "facebook", window_open: false, agent_open: false });
+    expect(await send(A, pa)).toBe(409);
+    expect(await send(B, pb)).toBe(409);
+    expect(sent).toHaveLength(0);
+    expect((await call("/api/owner/settings", OWNER, "PUT", { human_agent: true })).status).toBe(200);
     expect(j(await call(`/api/fb-inbox/${pa}`, A))).toMatchObject({ window_open: false, agent_open: true });
     expect(j(await call("/api/inbox", A))[0]).toMatchObject({ platform: "facebook", window_open: false, agent_open: true });
     expect(await send(A, pa)).toBe(200);
     expect(sent.at(-1)!.body).toMatchObject({ messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT", message: { text: "معليش على التأخير" } });
     expect(j(await call("/api/whatsapp", A))).toMatchObject({ open: true, manual: true });
-    // the other customer: closed
-    expect(await send(B, pb)).toBe(409);
+    // WhatsApp early: the review account only
     expect(j(await call("/api/whatsapp", B))).toMatchObject({ open: false, manual: false });
     expect((await call("/api/whatsapp/manual", B, "POST", {})).status).toBe(403);
     // inside 24 hours: a normal reply; after 7 days: closed
