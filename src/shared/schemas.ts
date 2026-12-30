@@ -76,6 +76,12 @@ export const campaignInputSchema = z
     // v1.2
     track_clicks: z.boolean().default(true),
     follow_reminder_minutes: z.number().int().min(0).max(23 * 60).default(0),
+    /** «ذكّر اللي ما ضغط الرابط» (0 = off), and the question before the link. An older app sends `link_ask` back as 0/1. */
+    link_reminder_minutes: z.number().int().min(0).max(23 * 60).default(0),
+    link_reminder_text: optText(600),
+    link_ask: z.union([z.boolean(), z.number()]).default(false).transform(Boolean),
+    link_ask_text: optText(600),
+    link_ask_button: optText(20),
     auto_new_media: z.boolean().default(false),
     auto_new_reels_only: z.boolean().default(false),
     auto_new_since: z.number().int().nullable().optional(),
@@ -114,7 +120,7 @@ export const campaignInputSchema = z
       ctx.addIssue({ code: "custom", path: ["schedule_end"], message: "نهاية الجدول يجب أن تكون بعد البداية" });
     }
     if (c.final_url) {
-      for (const f of ["opening_text", "follow_request_text", "follow_reminder_text", "verify_error_text", "public_reply_text", "public_reply_fallback_text"] as const) {
+      for (const f of ["opening_text", "follow_request_text", "follow_reminder_text", "verify_error_text", "link_reminder_text", "link_ask_text", "public_reply_text", "public_reply_fallback_text"] as const) {
         if (c[f] && c[f]!.includes(c.final_url)) {
           ctx.addIssue({ code: "custom", path: [f], message: "لا تضع رابط المحتوى النهائي في هذه الرسالة" });
         }

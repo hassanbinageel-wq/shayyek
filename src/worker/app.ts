@@ -4389,7 +4389,7 @@ export function createApp() {
     const db = c.env.DB;
     // One row per flow with the facts we aggregate on (first follow result, did we reach them, did they convert).
     const perFlow = `
-      SELECT f.id, f.participant_id, COALESCE(f.source_media_id, '') AS media_id, f.state, f.public_reply_status, f.created_at, f.link_clicks,
+      SELECT f.id, f.participant_id, COALESCE(f.source_media_id, '') AS media_id, f.state, f.public_reply_status, f.created_at, f.link_clicks, f.link_first_click_at, f.link_reminded_at,
              (SELECT fc.result FROM follow_checks fc WHERE fc.flow_id = f.id AND fc.result IN ('following','not_following') ORDER BY fc.id LIMIT 1) AS first_follow,
              EXISTS (SELECT 1 FROM follow_checks fc WHERE fc.flow_id = f.id AND fc.result <> 'needs_interaction') AS checked,
              EXISTS (SELECT 1 FROM follow_checks fc WHERE fc.flow_id = f.id AND fc.result = 'not_following') AS saw_not_following,
@@ -4412,6 +4412,8 @@ export function createApp() {
       SUM(public_reply_status = 'accepted') AS public_replies,
       COUNT(DISTINCT CASE WHEN link_clicks > 0 THEN participant_id END) AS clicked,
       COALESCE(SUM(link_clicks), 0) AS clicks_total,
+      COUNT(DISTINCT CASE WHEN link_reminded_at IS NOT NULL THEN participant_id END) AS reminded,
+      COUNT(DISTINCT CASE WHEN link_first_click_at >= link_reminded_at THEN participant_id END) AS reminded_clicked,
       MAX(created_at) AS last_at`;
     const [rows, totals, comments] = await Promise.all([
       all<any>(db, `SELECT media_id, ${agg} FROM (${perFlow}) GROUP BY media_id`, id, since),
@@ -4431,7 +4433,7 @@ export function createApp() {
       ? await all<any>(db, `SELECT media_id, caption, permalink, thumbnail_url, media_product_type, posted_at FROM media_cache WHERE account_id IN ${TENANT_ACCOUNTS} AND media_id IN (${[...mediaIds].map(() => "?").join(",")})`, T(c), ...mediaIds)
       : [];
     const byId = new Map(meta.map((m) => [m.media_id, m]));
-    const empty = { triggers: 0, people: 0, reached: 0, interacted: 0, already_following: 0, new_followers: 0, not_followed: 0, delivered: 0, clicked: 0, clicks_total: 0, waiting: 0, dropped: 0, public_replies: 0, last_at: null };
+    const empty = { triggers: 0, people: 0, reached: 0, interacted: 0, already_following: 0, new_followers: 0, not_followed: 0, delivered: 0, clicked: 0, clicks_total: 0, reminded: 0, reminded_clicked: 0, waiting: 0, dropped: 0, public_replies: 0, last_at: null };
     const commentsBy = new Map(comments.map((r) => [r.media_id, r]));
     const media = [...new Set<string>([...mediaIds, ...rows.map((r) => r.media_id)])].map((mid) => ({
       ...empty,
@@ -5090,6 +5092,11 @@ export function createApp() {
       warnings.push("الرد العام غير متاح في باقتك — حُفظت الأتمتة بدونه.");
     }
     if (d.track_clicks && !ent.limits.link_tracking) d.track_clicks = false;
+    // «ذكّر اللي ما ضغط الرابط»: only click tracking tells who opened the link.
+    if (d.link_reminder_minutes > 0 && (!d.track_clicks || d.send_menu)) {
+      d.link_reminder_minutes = 0;
+      if (!d.send_menu) warnings.push(ent.limits.link_tracking ? "تذكير الرابط يحتاج «تتبّع الضغط على الرابط» — حُفظت الأتمتة بدونه." : "تذكير الرابط غير متاح في باقتك — حُفظت الأتمتة بدونه.");
+    }
     // «قائمة تفاعلية»: needs the menu in the plan and a complete tree with at least one button.
     if (d.send_menu) {
       if (!ent.owner && !ent.limits.dm_menu) return apiError(c, 403, "plan", "القائمة التفاعلية غير متاحة في باقتك — تحتاج باقة فيها «الردود السريعة».");
@@ -5133,6 +5140,8 @@ export function createApp() {
       per_user_cooldown_hours: d.per_user_cooldown_hours, max_deliveries_per_user: d.max_deliveries_per_user,
       max_verify_attempts: d.max_verify_attempts, verify_cooldown_seconds: d.verify_cooldown_seconds, process_old_events: d.process_old_events ? 1 : 0,
       track_clicks: d.track_clicks ? 1 : 0, follow_reminder_minutes: d.follow_reminder_minutes,
+      link_reminder_minutes: d.link_reminder_minutes, link_reminder_text: d.link_reminder_text || null,
+      link_ask: d.link_ask ? 1 : 0, link_ask_text: d.link_ask_text || null, link_ask_button: d.link_ask_button || null,
       auto_new_media: d.auto_new_media && d.type === "comment" ? 1 : 0, auto_new_reels_only: d.auto_new_reels_only ? 1 : 0,
       store_coupon: d.store_coupon ? d.store_coupon.toUpperCase() : null,
       stock_action: d.stock_action ?? "notify",
@@ -6646,10 +6655,11 @@ export function createApp() {
       await run(
         c.env.DB,
         `UPDATE campaigns SET track_clicks = ?, utm = ?, follow_reminder_minutes = ?, auto_new_media = ?, auto_new_reels_only = ?, next_media_only = ?, auto_new_since = ?, store_coupon = ?, stock_action = ?, out_of_stock_text = ?,
-           send_menu = ?, menu_root = ? WHERE id = ? AND tenant_id = ?`,
+           send_menu = ?, menu_root = ?, link_reminder_minutes = ?, link_reminder_text = ?, link_ask = ?, link_ask_text = ?, link_ask_button = ? WHERE id = ? AND tenant_id = ?`,
         +d.track_clicks, d.utm === false ? 0 : 1, d.follow_reminder_minutes, +(d.auto_new_media && d.type === "comment"), +d.auto_new_reels_only, +d.next_media_only,
         d.next_media_only || d.auto_new_media ? d.auto_new_since ?? now : null, d.store_coupon || null, d.stock_action ?? "notify", d.out_of_stock_text || null,
-        +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null, r!.id, T(c),
+        +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
+        d.link_reminder_minutes, d.link_reminder_text || null, +d.link_ask, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
       );
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),

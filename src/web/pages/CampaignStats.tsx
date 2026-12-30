@@ -401,6 +401,25 @@ export function CampaignStatsPage({ id }: { id: number }) {
             </div>
           )}
 
+          {(t.reminded > 0 || campaign?.link_reminder_minutes > 0) && (
+            <Card title="نتيجة تذكير الرابط">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {([
+                  ["وصلهم الرابط", t.delivered, ""],
+                  ["فتحوه من أول مرة", Math.max(0, t.clicked - t.reminded_clicked), "text-emerald-600 dark:text-emerald-400"],
+                  ["وصلهم التذكير", t.reminded, ""],
+                  ["فتحوه بعد التذكير", t.reminded_clicked, "text-fuchsia-600 dark:text-fuchsia-400"],
+                ] as Array<[string, number, string]>).map(([label, n, tone]) => (
+                  <div key={label} className="surface-2 rounded-2xl p-3 text-center">
+                    <b className={`block text-2xl font-extrabold tabular-nums ${tone}`}>{n}</b>
+                    <span className="muted text-xs">{label}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="muted mt-3 text-sm">اللي فتح الرابط ما يوصله تذكير. والباقي: لسا ما جا وقت تذكيرهم، أو ما ردوا في الخاص خلال 24 ساعة فما يسمح إنستقرام نراسلهم.</p>
+            </Card>
+          )}
+
           <h2 className="pt-2 text-lg font-bold">{isComment ? "حسب كل منشور / ريل" : "حسب المصدر"}</h2>
           {!data.media.length ? (
             <Empty title="لا توجد بيانات بعد">ستظهر الأرقام هنا بعد أول تفاعل حقيقي مع الأتمتة.</Empty>

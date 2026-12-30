@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { DateTimeField } from "../components/DateTimeField";
 import { api, ApiError } from "../api";
 import { navigate } from "../App";
-import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
+import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
+import { LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT } from "../../shared/linkreminder";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
@@ -53,6 +54,11 @@ type Form = {
   utm: boolean;
   out_of_stock_text: string;
   follow_reminder_minutes: number;
+  link_reminder_minutes: number;
+  link_reminder_text: string;
+  link_ask: boolean;
+  link_ask_text: string;
+  link_ask_button: string;
   auto_new_media: boolean;
   auto_new_reels_only: boolean;
   auto_new_since: number | null;
@@ -101,6 +107,11 @@ const EMPTY: Form = {
   process_old_events: false,
   track_clicks: true,
   follow_reminder_minutes: 60,
+  link_reminder_minutes: 0,
+  link_reminder_text: "",
+  link_ask: true,
+  link_ask_text: "",
+  link_ask_button: "",
   auto_new_media: false,
   auto_new_reels_only: false,
   auto_new_since: null,
@@ -132,6 +143,60 @@ const STEPS = [
   "المعاينة والمحاكاة",
   "التفعيل",
 ];
+
+/** «ذكّر اللي ما ضغط الرابط»: the examples stay grey in the empty boxes, and are what is sent while a box is empty. */
+function LinkReminder({ form, setForm }: { form: Form; setForm: (fn: (f: Form) => Form) => void }) {
+  const on = form.link_reminder_minutes > 0;
+  const set = (v: Partial<Form>) => setForm((f) => ({ ...f, ...v }));
+  const canAsk = form.type === "comment" && !form.require_follow;
+  return (
+    <div className={`rounded-2xl border px-4 py-1 ${on ? "border-violet-400" : "border-[var(--border)]"}`}>
+      <Toggle
+        checked={on}
+        // Only click tracking tells who opened the link, so it comes on with it.
+        onChange={(v) => set(v ? { link_reminder_minutes: 180, track_clicks: true } : { link_reminder_minutes: 0 })}
+        label="ذكّر اللي ما ضغط الرابط"
+        description="رسالة وحدة فقط لكل شخص، واللي فتح الرابط ما يوصله شي."
+      />
+      {on && (
+        <div className="space-y-4 pb-3 pt-1">
+          <div>
+            <div className="font-display mb-1.5 text-[13px] font-bold text-[var(--text-2)]">متى يوصل التذكير؟</div>
+            <div className="seg grid w-full grid-cols-3" role="group" aria-label="متى يوصل التذكير؟">
+              {LINK_REMINDER_OPTIONS.map(([m, l]) => (
+                <button key={m} type="button" aria-pressed={form.link_reminder_minutes === m} className={`text-center ${form.link_reminder_minutes === m ? "on" : ""}`} onClick={() => set({ link_reminder_minutes: m })}>{l}</button>
+              ))}
+            </div>
+          </div>
+          <Field label="نص التذكير" hint="الرمادي مثال: اكتب نصك مكانه، وإذا تركته فاضي نرسل المثال. زر الرابط ينضاف لحاله.">
+            <textarea className="input" value={form.link_reminder_text} maxLength={600} onChange={(e) => set({ link_reminder_text: e.target.value })} placeholder={LINK_REMINDER_TEXT} />
+          </Field>
+          {canAsk && (
+            <div className="border-t border-[var(--border)] pt-1">
+              <Toggle
+                checked={form.link_ask}
+                onChange={(v) => set({ link_ask: v })}
+                label="اسأله قبل ما ترسل الرابط"
+                description={form.link_ask ? "أول رسالة سؤال بزر، والرابط يوصله لما يضغط." : "الرابط يوصله على طول، والتذكير ما يوصل إلا للي رد عليك في الخاص من نفسه."}
+              />
+              {form.link_ask && (
+                <div className="mt-2 space-y-4">
+                  <Field label="نص السؤال">
+                    <textarea className="input" value={form.link_ask_text} maxLength={600} onChange={(e) => set({ link_ask_text: e.target.value })} placeholder={LINK_ASK_TEXT} />
+                  </Field>
+                  <Field label="اسم الزر">
+                    <input className="input" value={form.link_ask_button} maxLength={20} onChange={(e) => set({ link_ask_button: e.target.value })} placeholder={LINK_ASK_BUTTON} />
+                  </Field>
+                </div>
+              )}
+            </div>
+          )}
+          <Alert tone="warn">{canAsk && form.link_ask ? "السؤال والتذكير كل واحد ينحسب رسالة من باقتك." : "كل تذكير ينحسب رسالة من باقتك."} وإنستقرام ما يسمح بالتذكير إلا للي رد أو ضغط زر في الخاص، خلال 24 ساعة.</Alert>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type MediaFilter = "all" | "reels" | "posts";
 
@@ -369,6 +434,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
             process_old_events: !!c.process_old_events,
             track_clicks: c.track_clicks === undefined ? true : !!c.track_clicks,
             follow_reminder_minutes: c.follow_reminder_minutes ?? 0,
+            // Off = never set up yet: turning it on starts with the question, as in a new automation.
+            link_ask: c.link_reminder_minutes ? !!c.link_ask : true,
             auto_new_media: !!c.auto_new_media,
             next_media_only: !!c.next_media_only,
             send_menu: !!c.send_menu,
@@ -767,10 +834,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
             )}
             <Toggle
               checked={form.track_clicks}
-              onChange={(v) => set("track_clicks", v)}
+              onChange={(v) => setForm((f) => ({ ...f, track_clicks: v, ...(v ? {} : { link_reminder_minutes: 0 }) }))}
               label="تتبّع الضغط على الرابط"
               description="يُرسل الرابط كزر «فتح الرابط 🔗» يمر عبر خادمك أولًا فيُحسب الضغط ثم يُحوَّل فورًا للرابط الأصلي. تظهر الأرقام وأسماء من ضغطوا في الإحصائيات."
             />
+            <LinkReminder form={form} setForm={setForm} />
             <Toggle
               checked={form.utm}
               onChange={(v) => set("utm", v)}
@@ -966,7 +1034,17 @@ export function CampaignWizard({ id }: { id: number | null }) {
     dm.push({ from: "user", text: "تحقّق من المتابعة" });
     dm.push(contentMsg("بعد تأكيد المتابعة من Meta"));
   } else {
-    dm.push(contentMsg(isComment ? "رد خاص على التعليق" : undefined));
+    const reminds = !menuMode && form.link_reminder_minutes > 0 && !!contentBtn;
+    if (reminds && isComment && form.link_ask) {
+      const button = form.link_ask_button.trim() || LINK_ASK_BUTTON;
+      dm.push({ from: "bot", text: strip(renderTemplate(form.link_ask_text.trim() || LINK_ASK_TEXT, vars)), buttons: [button], note: "رد خاص على التعليق" });
+      dm.push({ from: "user", text: button });
+      dm.push(contentMsg());
+    } else dm.push(contentMsg(isComment ? "رد خاص على التعليق" : undefined));
+    if (reminds) {
+      const when = LINK_REMINDER_OPTIONS.find(([m]) => m === form.link_reminder_minutes)?.[1] ?? "لاحقًا";
+      dm.push({ from: "bot", text: strip(renderTemplate(form.link_reminder_text.trim() || LINK_REMINDER_TEXT, vars)), buttons: [LINK_BUTTON_TITLE], note: `تذكير ${when}، إذا ما فتح الرابط` });
+    }
   }
   const comments: CommentMsg[] = isComment
     ? [

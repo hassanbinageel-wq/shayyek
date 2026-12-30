@@ -19,7 +19,9 @@ import {
   type FlowRow,
   type ParticipantRow,
 } from "./context";
-import { PROBE_CHECK, enqueue, VERIFY_CHECK } from "./jobs";
+import { LINK_ASK, PROBE_CHECK, enqueue, VERIFY_CHECK } from "./jobs";
+import { asksBeforeLink, hasLink } from "../../shared/linkreminder";
+import { activeWheel } from "../services/wheel";
 import { recordMessage } from "../services/inbox";
 import { getEntitlement, monthlyMessages } from "../services/plans";
 import { cacheMediaStmt } from "../services/media";
@@ -370,7 +372,13 @@ async function triggerCampaign(
   const flow = (await loadFlow(ctx.db, flowId))!;
   const common = { accountId: account.id, flowId, campaignId: chosen.id, isDemo: row.is_demo === 1 };
 
-  if (!followGated(chosen, account)) {
+  const gated = followGated(chosen, account);
+  const outOfStock = !!chosen.stock_out_at && chosen.stock_action === "waitlist";
+  if (asksBeforeLink(chosen, gated) && !windowOpen(participant, now) && !outOfStock && (hasLink(chosen) || (await activeWheel(ctx.db, chosen.id, now)))) {
+    // «نرسل لك الرابط؟»: the tap opens the 24h window the reminder needs. Someone already in it gets the link at once.
+    await transitionFlow(ctx, flow, "awaiting_user_interaction", {}, "link_ask");
+    await enqueue(ctx.db, { ...common, kind: "send_message", purpose: LINK_ASK, dedupKey: `opening:${flowId}` }, now);
+  } else if (!gated) {
     await transitionFlow(ctx, flow, "delivering");
     await enqueue(ctx.db, { ...common, kind: "send_message", purpose: "content", dedupKey: `deliver:${flowId}` }, now);
   } else if (ev.kind !== "comment" || (participant.consent_at && windowOpen(participant, now))) {
@@ -435,7 +443,10 @@ async function routeControl(ctx: EngineContext, row: EventRow, ev: NormalizedEve
     return { status: "ignored", reason: "flow_busy", flowId: flows[0].id };
   }
   const anyReply = await getSetting(ctx.db, account.tenant_id, "any_reply_counts_as_start", true);
-  if (awaitingStart && anyReply) return handleStart(ctx, row, awaitingStart);
+  // «نرسل لك الرابط؟»: any answer is a yes whatever that setting says, except «لا» / «لا شكرًا» (the button still works).
+  const asked = awaitingStart?.state_reason === "link_ask";
+  if (asked && /^\s*لا(\s+(شكر\S*|مشكور\S*))?[\s.!،🙏]*$/u.test(text)) return { status: "ignored", reason: "declined", flowId: awaitingStart!.id };
+  if (awaitingStart && (anyReply || asked)) return handleStart(ctx, row, awaitingStart);
   // A person waiting on the follow gate who writes anything (e.g. "تابعتك الحين") gets a FRESH check.
   // Cooldown + attempt limits still apply, and content is only sent if Meta returns following=true.
   if (awaitingFollow && anyReply) return handleVerify(ctx, row, awaitingFollow);

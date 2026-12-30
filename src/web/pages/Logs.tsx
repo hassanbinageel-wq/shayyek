@@ -17,6 +17,7 @@ export const REASONS: Record<string, string> = {
   no_matching_campaign: "لم تطابق أي أتمتة",
   max_deliveries_reached: "بلغ حد التسليم للمستخدم",
   user_cooldown: "ضمن فترة الانتظار للمستخدم",
+  declined: "قال «لا» لما سألناه عن الرابط",
   user_hourly_limit: "تجاوز حد الساعة للمستخدم",
   flow_already_open: "يوجد مسار مفتوح لنفس المستخدم",
   plain_message_no_trigger: "رسالة عادية بدون مسار",

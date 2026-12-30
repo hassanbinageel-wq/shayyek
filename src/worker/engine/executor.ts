@@ -1,9 +1,10 @@
-import { renderTemplate, claimsDelivery, contentLinkButton, pickVariant, publicReplyVariants, SAFE_PUBLIC_REPLIES, withUtm } from "../../shared/template";
+import { renderTemplate, claimsDelivery, contentLinkButton, LINK_BUTTON_TITLE, pickVariant, publicReplyVariants, SAFE_PUBLIC_REPLIES, withUtm } from "../../shared/template";
 import { TERMINAL_FLOW_STATES } from "../../shared/states";
 import { first, getSetting, run } from "../lib/db";
 import { randomToken } from "../lib/crypto";
 import { recordMessage } from "../services/inbox";
-import { countMessage, getEntitlement } from "../services/plans";
+import { countMessage, getEntitlement, monthlyMessages } from "../services/plans";
+import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_TEXT } from "../../shared/linkreminder";
 import type { MetaError, OutgoingMessage, QuickReply } from "../meta/types";
 import {
   loadAccount,
@@ -29,6 +30,8 @@ import {
   AUTO_RECHECK,
   AUTO_RECHECK_DELAY_MS,
   AUTO_REMINDER,
+  LINK_ASK,
+  LINK_REMINDER,
   MAX_REMINDER_MINUTES,
   claimNextJob,
   enqueue,
@@ -161,6 +164,13 @@ export function buildMessage(
     case "reminder":
       text = verifyFallback(renderTemplate(c.follow_reminder_text || DEFAULTS.reminder, vars));
       quickReplies = verifyQR;
+      break;
+    case LINK_ASK:
+      text = renderTemplate(c.link_ask_text?.trim() || LINK_ASK_TEXT, vars);
+      quickReplies = [{ ...startQR[0], title: c.link_ask_button?.trim() || LINK_ASK_BUTTON }];
+      break;
+    case LINK_REMINDER:
+      text = renderTemplate(c.link_reminder_text?.trim() || LINK_REMINDER_TEXT, vars);
       break;
     case "verify_error":
       text = verifyFallback(renderTemplate(c.verify_error_text || DEFAULTS.verify_error, vars));
@@ -447,7 +457,68 @@ async function trackMenuLink(ctx: EngineContext, flowId: number, trackClicks: nu
   if (row?.link_token) msg.menu = { ...msg.menu, link: { ...msg.menu.link, url: `${ctx.publicBaseUrl.replace(/\/+$/, "")}/l/${row.link_token}?k=${encodeURIComponent(nodeKey)}` } };
 }
 
+/** The tracked address of a flow's link. */
+const trackedUrl = (ctx: EngineContext, token: string) => `${ctx.publicBaseUrl!.replace(/\/+$/, "")}/l/${token}`;
+
+/**
+ * «ذكّر اللي ما ضغط الرابط»: everything is checked again when its time comes. The conversation has already ended, so
+ * whatever happens here never changes its state.
+ */
+async function execLinkReminder(ctx: EngineContext, job: JobRow, owner: string): Promise<ExecResult> {
+  const cancel = async (why: string): Promise<ExecResult> => {
+    await finishJob(ctx.db, job, owner, "cancelled", ctx.now(), { error: why });
+    return { outcome: "cancelled" };
+  };
+  const l = await loadAll(ctx, job);
+  if (!l) return cancel("flow_missing");
+  const g = await guard(ctx, l);
+  if (g) return cancel(g);
+  const { flow, campaign: c, participant, account } = l;
+  if (!(c.link_reminder_minutes > 0)) return cancel("reminder turned off");
+  if (flow.state !== "content_sent" || !flow.link_token || !ctx.publicBaseUrl) return cancel("no tracked link");
+  if (c.stock_out_at && c.stock_action === "waitlist") return cancel("out of stock");
+  let now = ctx.now();
+  // A wheel link only works while its wheel is on.
+  if (flow.link_url?.startsWith(ctx.publicBaseUrl) && !(await activeWheel(ctx.db, c.id, now))) return cancel("wheel off");
+  // Once per person, and never to someone who opened the link (also from an earlier comment on the same automation).
+  const seen = await first(ctx.db, "SELECT 1 AS x FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND (link_clicks > 0 OR link_reminded_at IS NOT NULL) LIMIT 1", c.id, participant.id);
+  if (seen) return cancel("link opened or already reminded");
+  // The store is talking to them itself: an automatic line would cut into it.
+  const human = await first(ctx.db, "SELECT 1 AS x FROM messages WHERE participant_id = ? AND direction = 'out' AND source IN ('manual', 'app') AND created_at > ? LIMIT 1", participant.id, flow.content_delivered_at ?? 0);
+  if (human) return cancel("a person is replying");
+  if (!windowOpen(participant, now)) return cancel("messaging window closed (24h since last user message)");
+  const ent = await getEntitlement(ctx.db, account.tenant_id, now);
+  if (!flow.is_demo && ent.limits.monthly_messages !== null && (await monthlyMessages(ctx.db, account.tenant_id, now)) >= ent.limits.monthly_messages) return cancel("monthly_limit_reached");
+  const token = await ctx.getAccessToken(account);
+  if (!token) {
+    await finishJob(ctx.db, job, owner, "failed", now, { error: "no access token" });
+    return { outcome: "failed" };
+  }
+  if (!(await markExternalStart(ctx.db, job, owner, now))) return { outcome: "lease_lost" };
+  const { text } = buildMessage(LINK_REMINDER, l, "dm");
+  const url = trackedUrl(ctx, flow.link_token);
+  const started = now;
+  const r = await ctx.meta(flow.is_demo === 1).sendMessage(token, account.ig_user_id, participant.igsid, { text: `${text}\n${url}`, linkButton: { title: LINK_BUTTON_TITLE, url, text } });
+  now = ctx.now();
+  if (r.ok) {
+    await run(ctx.db, "UPDATE conversation_flows SET link_reminded_at = ? WHERE id = ?", now, flow.id);
+    await recordAttempt(ctx.db, job, started, now, "accepted", { httpStatus: r.httpStatus });
+    if (!flow.is_demo) await countMessage(ctx.db, account.tenant_id, now);
+    await finishJob(ctx.db, job, owner, "accepted", now, { result: { message_id: r.data.message_id, channel: "dm" } });
+    await recordMessage(ctx.db, { accountId: account.id, participantId: participant.id, direction: "out", source: "bot", kind: LINK_REMINDER, text: `${text}\n[${LINK_BUTTON_TITLE}]`, mid: r.data.message_id ?? null, isDemo: flow.is_demo === 1, at: now });
+    return { outcome: "accepted" };
+  }
+  const e = r.error;
+  await recordAttempt(ctx.db, job, started, now, e.kind, { httpStatus: e.httpStatus, errorCode: e.code !== undefined ? String(e.code) : e.kind, errorMessage: e.message, retryAfterMs: e.retryAfterMs });
+  if (e.kind === "rate_limited" || e.kind === "retryable") return { outcome: await scheduleRetry(ctx.db, job, owner, now, e.message, e.retryAfterMs, { rateLimited: e.kind === "rate_limited" }), error: e };
+  if (e.kind === "auth") await ctx.onAuthError?.(account, e.message);
+  const status = e.kind === "uncertain" ? "uncertain" : "failed";
+  await finishJob(ctx.db, job, owner, status, now, { error: `${e.kind}: ${e.message}` });
+  return { outcome: status, error: e };
+}
+
 async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): Promise<ExecResult> {
+  if (job.purpose === LINK_REMINDER) return execLinkReminder(ctx, job, owner);
   const l = await loadAll(ctx, job);
   if (!l) return cancelFlowAndJob(ctx, job, owner, null, "flow_missing");
   if (TERMINAL_FLOW_STATES.includes(l.flow.state) && !(job.purpose === "verify_unavailable" && l.flow.state === "verification_unavailable")) {
@@ -576,6 +647,11 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
     });
     if (isContent) {
       await transitionFlow(ctx, l.flow, "content_sent", { content_status: "accepted", content_delivered_at: now }, "content_accepted_by_meta");
+      // The simulator sends nothing later, so it plans no reminder.
+      const wait = Math.min(l.campaign.link_reminder_minutes ?? 0, MAX_REMINDER_MINUTES);
+      if (wait > 0 && !l.flow.is_demo && ctx.publicBaseUrl && msg.linkButton?.url.startsWith(trackedUrl(ctx, ""))) {
+        await enqueue(ctx.db, { kind: "send_message", purpose: LINK_REMINDER, accountId: l.account.id, flowId: l.flow.id, campaignId: l.campaign.id, runAt: now + wait * 60_000, dedupKey: `linkremind:${l.flow.id}` }, now);
+      }
       if (ctx.notify && !l.flow.is_demo) {
         await ctx.notify(l.account.tenant_id, "delivery", `✅ استلم ${l.participant.username ? "@" + l.participant.username : "شخص"} محتوى أتمتة «${l.campaign.name}»`);
       }
@@ -643,8 +719,9 @@ async function execPublicReply(ctx: EngineContext, job: JobRow, owner: string): 
     const pool = publicReplyVariants(l.campaign.public_reply_fallback_text);
     text = pool.length ? renderTemplate(pickVariant(pool, l.flow.id), vars) : "";
   } else {
-    // A follow-gated campaign must not publicly claim delivery before the content was actually sent.
-    const mustNotClaim = followGated(l.campaign, l.account) && l.flow.state !== "content_sent";
+    // A follow-gated campaign (or one that asks before the link) must not publicly claim delivery before the content was actually sent.
+    const gated = followGated(l.campaign, l.account);
+    const mustNotClaim = (gated || asksBeforeLink(l.campaign, gated)) && l.flow.state !== "content_sent";
     let pool = publicReplyVariants(l.campaign.public_reply_text);
     if (mustNotClaim) pool = pool.filter((v) => !claimsDelivery(v));
     if (!pool.length) pool = SAFE_PUBLIC_REPLIES;

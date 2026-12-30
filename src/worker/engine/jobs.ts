@@ -9,6 +9,9 @@ export const AUTO_RECHECK_DELAY_MS = 15_000;
 /** Campaign option: re-check and remind once, N minutes after a "not following" result (inside the 24h window). */
 export const AUTO_REMINDER = "auto_reminder";
 export const MAX_REMINDER_MINUTES = 23 * 60;
+/** send_message purposes: the question before the link, and the one reminder to a person who has not opened it. */
+export const LINK_ASK = "link_ask";
+export const LINK_REMINDER = "link_reminder";
 /**
  * First check for a commenter, before any message: Instagram answers only if the person already gave consent
  * (messaged the account before). Following → the content goes straight into the single private reply;

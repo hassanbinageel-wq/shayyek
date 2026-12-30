@@ -90,6 +90,11 @@ export interface CampaignRow {
   deleted_at: number | null;
   track_clicks: number;
   follow_reminder_minutes: number;
+  link_reminder_minutes: number;
+  link_reminder_text: string | null;
+  link_ask: number;
+  link_ask_text: string | null;
+  link_ask_button: string | null;
   auto_new_media: number;
   auto_new_since: number | null;
   auto_new_reels_only: number;
@@ -139,6 +144,7 @@ export interface FlowRow {
   link_token?: string | null;
   link_url?: string | null;
   link_clicks?: number;
+  link_reminded_at?: number | null;
 }
 
 export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
