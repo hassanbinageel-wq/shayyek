@@ -6,7 +6,7 @@ import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
 import { LAMMA_BUTTON, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaMissing, lammaProgress, lammaReplyEvery, withCode } from "../../shared/lamma";
-import { parseTiers, RACE_BUTTON, RACE_MAX_PEOPLE, RACE_MAX_TIERS, RACE_PRIZE_MAX, RACE_PRIZES, RACE_REST_TEXT, RACE_TEXT, RACE_TEXT_MAX, raceAnnounce, raceMessage, raceMissing, racePlaces, type RaceTier } from "../../shared/race";
+import { parseTiers, RACE_BUTTON, RACE_MAX_PEOPLE, RACE_MAX_TIERS, RACE_PRIZE_MAX, RACE_PRIZES, RACE_REST_TEXT, RACE_TEXT, RACE_TEXT_MAX, raceAnnounce, raceMessage, raceMissing, racePlaces, splitCodes, tierOf, type RaceTier } from "../../shared/race";
 import { LammaExample, RaceExample } from "../components/LammaExample";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
@@ -144,7 +144,7 @@ const EMPTY: Form = {
   lamma_fallback_text: "",
   lamma_fallback_code: "",
   race: false,
-  race_tiers: [{ count: null, prize: "", code: "" }],
+  race_tiers: [{ count: null, prize: "", codes: [] }],
   race_public: true,
   race_rest: false,
   race_rest_text: "",
@@ -445,7 +445,27 @@ function JoinWord({ form, setForm, label, placeholder }: LammaStep & { label: st
   );
 }
 
-const codeHint = "إذا الجائزة لها كود، أنشئه في متجرك أول. وحدد هناك عدد مرات استخدامه.";
+/** The codes of one prize: a box with one code per line, each for one person, by order. */
+function RaceCodes({ tier, first, onChange }: { tier: RaceTier; first: boolean; onChange: (codes: string[]) => void }) {
+  const [text, setText] = useState((tier.codes ?? []).join("\n"));
+  const have = tier.codes?.length ?? 0;
+  const need = tier.count ?? 0;
+  const nums = ["الأول", "الثاني", "الثالث"];
+  return (
+    <Field label="أكواد الجائزة (اختياري)">
+      <p className="muted mb-2 text-[13px] leading-relaxed">أنشئ الأكواد من متجرك أول، واكتب كل كود في سطر. <b className="text-[var(--text-2)]">كل كود يوصل لشخص واحد بس، وبالترتيب</b>، وما يتكرر{first ? ": أول كود لأول فايز، والثاني للي بعده." : ": أول كود لأول واحد من هالمجموعة، والثاني للي بعده."}</p>
+      <textarea className="input min-h-[104px] font-mono" dir="ltr" spellCheck={false} autoCapitalize="characters" placeholder={first ? "FAST-A1\nFAST-B2\nFAST-C3" : "GIFT-A1\nGIFT-B2\nGIFT-C3"} value={text} onChange={(e) => { setText(e.target.value); onChange(splitCodes(e.target.value)); }} />
+      {have > 0 && (
+        <div className="mt-1.5 text-[13px]" aria-live="polite">
+          <b className={need && have >= need ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
+            {!need ? `${have} كود. اكتب كم شخص فوق` : have < need ? `${have} من ${need} كود، باقي ${need - have}` : have > need ? `${need} من ${need} كود ✓ والزيادة (${have - need}) ما تنرسل` : `${have} من ${need} كود ✓`}
+          </b>
+          <span className="muted block">{(tier.codes ?? []).slice(0, Math.min(3, need || 3)).map((c, i) => <span key={i} className="me-3 inline-block">{nums[i]}: <bdi dir="ltr">{c}</bdi></span>)}{Math.min(have, need || have) > 3 ? "…" : ""}</span>
+        </div>
+      )}
+    </Field>
+  );
+}
 
 /** «الأسرع يكسب», the prizes: how many people, and what they win (any text), one box per prize; then the others. */
 function RacePrizes({ form, setForm }: LammaStep) {
@@ -469,10 +489,10 @@ function RacePrizes({ form, setForm }: LammaStep) {
             <NumberBox label="كم شخص؟" unit="شخص" integer placeholder={i === 0 ? "10" : "40"} value={t.count} onChange={(v) => tier(i, { count: v })} />
             <Field label="وش يكسبون؟"><input className="input" maxLength={RACE_PRIZE_MAX} placeholder={RACE_PRIZES[i % RACE_PRIZES.length]} value={t.prize} onChange={(e) => tier(i, { prize: e.target.value })} /></Field>
           </div>
-          <div className="mt-3"><Field label="كود (اختياري)" hint={i === 0 ? codeHint : undefined}><input className="input" dir="ltr" maxLength={60} placeholder="FAST30" value={t.code ?? ""} onChange={(e) => tier(i, { code: code(e.target.value) })} /></Field></div>
+          <div className="mt-3"><RaceCodes tier={t} first={i === 0} onChange={(codes) => tier(i, { codes })} /></div>
         </div>
       ))}
-      {tiers.length < RACE_MAX_TIERS && <button type="button" className="btn btn-ghost w-full" onClick={() => set("race_tiers", [...tiers, { count: null, prize: "", code: "" }])}><Icon name="plus" size={18} />أضف جائزة للي بعدهم</button>}
+      {tiers.length < RACE_MAX_TIERS && <button type="button" className="btn btn-ghost w-full" onClick={() => set("race_tiers", [...tiers, { count: null, prize: "", codes: [] }])}><Icon name="plus" size={18} />أضف جائزة للي بعدهم</button>}
       <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
         <Toggle checked={form.race_rest} onChange={(v) => set("race_rest", v)} label="أرسل شي للباقي بعد ما تخلص الجوائز" description={form.race_rest ? "تستمر لين توقفها أنت." : "مطفي = تتوقف لحالها أول ما تخلص الجوائز."} />
         {form.race_rest && (
@@ -481,7 +501,7 @@ function RacePrizes({ form, setForm }: LammaStep) {
               <textarea className="input min-h-[84px]" maxLength={400} placeholder={RACE_REST_TEXT} value={form.race_rest_text} onChange={(e) => set("race_rest_text", e.target.value)} />
               {!form.race_rest_text.trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set("race_rest_text", RACE_REST_TEXT)}>استخدم المثال</button>}
             </Field>
-            <Field label="كود (اختياري)"><input className="input" dir="ltr" maxLength={60} placeholder="THANKS10" value={form.race_rest_code} onChange={(e) => set("race_rest_code", code(e.target.value))} /></Field>
+            <Field label="كود للباقي (اختياري)" hint="هذا كود واحد يوصل للكل، لأن عددهم مو محدد."><input className="input" dir="ltr" maxLength={60} placeholder="THANKS10" value={form.race_rest_code} onChange={(e) => set("race_rest_code", code(e.target.value))} /></Field>
           </div>
         )}
       </div>
@@ -509,7 +529,7 @@ function RaceMessage({ form, setForm, storeItems }: LammaStep & { storeItems: an
   );
 }
 /** The prizes for the previews: what is not written yet shows as its grey example. */
-const previewTiers = (f: Form): RaceTier[] => f.race_tiers.map((t, i) => ({ count: t.count || (i === 0 ? 10 : 40), prize: t.prize.trim() || RACE_PRIZES[i % RACE_PRIZES.length], code: t.code }));
+const previewTiers = (f: Form): RaceTier[] => f.race_tiers.map((t, i) => ({ count: t.count || (i === 0 ? 10 : 40), prize: t.prize.trim() || RACE_PRIZES[i % RACE_PRIZES.length], codes: t.codes }));
 
 function StoreLink({ form, setForm, storeItems, label, hint }: LammaStep & { storeItems: any[]; label: string; hint: string }) {
   const set = (v: string) => setForm((f) => ({ ...f, final_url: v }));
@@ -1289,13 +1309,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
               <>
                 <div className="surface-2 space-y-1 rounded-xl p-3 text-sm">
                   <div><span className="muted">المنشور: </span>{scopeKey === "next" ? scopeText : (selected?.caption && (selected.caption.length > 60 ? `${selected.caption.slice(0, 60)}…` : selected.caption)) || (form.media_ids.length ? "منشور محدد" : "—")}</div>
-                  {form.race_tiers.map((t, i) => <div key={i}><span className="muted">{i === 0 ? "أول" : "بعدهم"} {t.count ?? "—"}: </span>{t.prize || "—"}{t.code ? <> · <span dir="ltr">{t.code}</span></> : null}</div>)}
+                  {form.race_tiers.map((t, i) => <div key={i}><span className="muted">{i === 0 ? "أول" : "بعدهم"} {t.count ?? "—"}: </span>{t.prize || "—"}{t.codes?.length ? ` · ${Math.min(t.codes.length, t.count ?? 0)} كود، لكل شخص كود` : ""}</div>)}
                   <div><span className="muted">الباقي: </span>{form.race_rest ? form.race_rest_text || "—" : "ما ينرسل لهم شي"}</div>
                 </div>
                 {lammaLeft.length > 0 ? (
                   <Alert tone="warn"><b>باقي قبل التفعيل:</b><ul className="list-inside list-disc">{lammaLeft.map(([k, m]) => <li key={k}>{m}</li>)}</ul></Alert>
                 ) : (
-                  <Alert tone="info">الترتيب يبدأ من لحظة التفعيل. وتشوف أسماء الفايزين من زر «الفايزين» في صفحة الأتمتة{form.race_tiers.some((t) => t.code) ? "، وتأكد إن الأكواد شغّالة في متجرك." : "."}</Alert>
+                  <Alert tone="info">الترتيب يبدأ من لحظة التفعيل. وتشوف أسماء الفايزين من زر «الفايزين» في صفحة الأتمتة{form.race_tiers.some((t) => t.codes?.length) ? "، وتأكد إن الأكواد شغّالة في متجرك." : "."}</Alert>
                 )}
               </>
             )}
@@ -1345,7 +1365,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
   // ---- live phone preview (nothing is sent) ----
   const link = form.final_url || "";
   const strip = (t: string) => (link ? t.split(link).join("") : t);
-  const contentText = raceMode ? renderTemplate(raceMessage({ final_text: form.final_text || RACE_TEXT, race_tiers: previewTiers(form) }, Math.min(3, previewTiers(form)[0].count ?? 3)), vars) + (link ? `\n${link}` : "") : lammaMode ? withCode(renderTemplate(form.final_text || lammaExample(form), vars), form.store_coupon || "LAMMA99") + (link ? `\n${link}` : "") : renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
+  const racePreview = Math.min(3, previewTiers(form)[0]?.count ?? 3);
+  const contentText = raceMode ? renderTemplate(raceMessage({ final_text: form.final_text || RACE_TEXT, race_tiers: previewTiers(form) }, racePreview, tierOf(previewTiers(form), racePreview)?.code), vars) + (link ? `\n${link}` : "") : lammaMode ? withCode(renderTemplate(form.final_text || lammaExample(form), vars), form.store_coupon || "LAMMA99") + (link ? `\n${link}` : "") : renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
   const sampleText = testText || "أبغى الكورس";
   // The content link is delivered as a tappable button (Instagram does not open bare links in a first message).
   const contentBtn = contentLinkButton(contentText, form.final_url || null);
@@ -1480,7 +1501,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               >
                 <Icon name={icon} size={18} className={`shrink-0 max-[350px]:hidden ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
                 <span className="min-w-0">
-                  <b className={`font-display block whitespace-nowrap text-[13px] lg:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}{m === "lamma" && <span className="me-0 ms-1.5 inline-block rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">متجر</span>}</b>
+                  <b className={`font-display block whitespace-nowrap text-[13px] lg:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}{(m === "lamma" || m === "race") && <span className="me-0 ms-1.5 inline-block rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">متجر</span>}</b>
                   <span className="muted block text-[11px] leading-snug lg:text-xs">{hint}</span>
                 </span>
               </button>
@@ -1492,7 +1513,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       {!id && (lammaMode || raceMode) && (
         <div className="!mt-3 space-y-2.5">
           {raceMode
-            ? <p className="text-sm text-[var(--text-2)]"><b>أول ناس يعلّقون يفوزون.</b> حدد كم شخص ووش جائزتهم، وشيّك يعرف ترتيب كل واحد ويرسل له جائزته في الخاص.</p>
+            ? <p className="text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> أول ناس يعلّقون يفوزون: حدد كم شخص ووش جائزتهم، وشيّك يعرف ترتيب كل واحد ويرسل له جائزته وكوده في الخاص.</p>
             : <p className="text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>}
           <button type="button" className="btn btn-ghost w-full !text-violet-700 sm:w-auto dark:!text-violet-300" onClick={() => setExampleOpen(true)}><Icon name="eye" size={18} />شوف مثال: اللي يشوفه الزبون</button>
         </div>

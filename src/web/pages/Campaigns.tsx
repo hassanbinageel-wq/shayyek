@@ -127,7 +127,7 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
             <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/status`, { body: { status: "active" } }), "تم التفعيل")}>▶️ تشغيل</button>
           )}
           {c.type === "comment" && !c.lamma && !c.race && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
-          <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
+          <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), c.race && parseTiers(c.race_tiers).some((t) => t.codes?.length) ? "تم النسخ كمسودة. اكتب لها أكواد جديدة" : "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
           <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الأتمتة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الأتمتة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
         </div>
       )}
@@ -197,7 +197,7 @@ function RaceCounter({ c, phone }: { c: any; phone: boolean }) {
 
 /** Who won what, in order, to hand out the gifts. */
 function Winners({ c }: { c: any }) {
-  const { data, loading, error } = useAsync(() => api<{ items: Array<{ rank: number; prize: string; state: string; at: number; username: string | null }> }>(`/api/campaigns/${c.id}/winners`), [c.id]);
+  const { data, loading, error } = useAsync(() => api<{ items: Array<{ rank: number; prize: string; code: string | null; state: string; at: number; username: string | null }> }>(`/api/campaigns/${c.id}/winners`), [c.id]);
   if (loading && !data) return <Spinner />;
   if (error) return <Alert tone="bad">{error}</Alert>;
   if (!data?.items.length) return <p className="muted py-6 text-center text-sm">ما فاز أحد للحين. أول ما يعلّقون تشوف أسماءهم هنا.</p>;
@@ -208,7 +208,7 @@ function Winners({ c }: { c: any }) {
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-violet-500/10 text-sm font-extrabold text-violet-700 dark:text-violet-300">{w.rank}</span>
           <div className="min-w-0 flex-1">
             {w.username ? <a href={`https://www.instagram.com/${w.username}`} target="_blank" rel="noreferrer" className="block truncate font-bold hover:underline"><bdi dir="ltr">@{w.username}</bdi></a> : <b className="muted block">حساب غير معروف</b>}
-            <span className="block break-words text-sm text-[var(--text-2)]">{w.prize}</span>
+            <span className="block break-words text-sm text-[var(--text-2)]">{w.prize}{w.code && <> · <bdi dir="ltr" className="font-bold">{w.code}</bdi></>}</span>
             <span className="muted block text-xs">{fmtTime(w.at)}</span>
           </div>
           <span className={`shrink-0 text-xs font-bold ${w.state === "content_sent" ? "text-emerald-700 dark:text-emerald-300" : ["failed", "expired", "cancelled"].includes(w.state) ? "text-rose-700 dark:text-rose-300" : "muted"}`}>{w.state === "content_sent" ? "وصلته" : ["failed", "expired", "cancelled"].includes(w.state) ? "ما وصلته" : "توصله الحين"}</span>

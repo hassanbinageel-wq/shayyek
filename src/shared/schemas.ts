@@ -1,5 +1,5 @@
 import { lammaMissing } from "./lamma";
-import { parseTiers, RACE_PRIZE_MAX, raceMissing } from "./race";
+import { parseTiers, RACE_MAX_PEOPLE, RACE_PRIZE_MAX, raceMissing } from "./race";
 import { reminderMissing } from "./linkreminder";
 import { z } from "zod";
 import { clampCooldown, clampDeliveries } from "./limits";
@@ -119,7 +119,7 @@ export const campaignInputSchema = z
     race: flag,
     race_tiers: z.preprocess(
       parseTiers,
-      z.array(z.object({ count: z.number().int().min(0).nullable(), prize: z.string().trim().max(RACE_PRIZE_MAX), code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "الكود: حروف إنجليزية وأرقام فقط").nullable().optional() })).max(20),
+      z.array(z.object({ count: z.number().int().min(0).nullable(), prize: z.string().trim().max(RACE_PRIZE_MAX), codes: z.array(z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9_-]+$/, "الكود: حروف إنجليزية وأرقام فقط")).max(RACE_MAX_PEOPLE).default([]) })).max(20),
     ),
     race_public: flag,
     race_rest: flag,
@@ -397,7 +397,7 @@ export function raceOnly(d: CampaignInput): void {
 
 export const raceCols = (d: CampaignInput) => ({
   race: d.race ? 1 : 0,
-  race_tiers: d.race ? JSON.stringify(d.race_tiers.map((t) => ({ count: t.count, prize: t.prize, code: t.code?.toUpperCase() || null }))) : null,
+  race_tiers: d.race ? JSON.stringify(d.race_tiers.map((t) => ({ count: t.count, prize: t.prize, codes: t.codes.map((x) => x.toUpperCase()) }))) : null,
   race_public: d.race && d.race_public ? 1 : 0,
   race_rest: d.race && d.race_rest ? 1 : 0, race_rest_text: d.race_rest_text || null, race_rest_code: d.race_rest_code?.toUpperCase() || null,
 });

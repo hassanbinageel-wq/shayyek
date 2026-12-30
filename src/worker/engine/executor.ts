@@ -143,7 +143,7 @@ export function buildMessage(
       if (c.lamma) body = withCode(missed ? c.lamma_fallback_text ?? "" : body, missed ? c.lamma_fallback_code : c.store_coupon);
       // «الأسرع يكسب»: the person's place and its prize.
       const rank = l.flow.race_rank ?? 1;
-      if (c.race) body = raceMessage(c, rank);
+      if (c.race) body = raceMessage(c, rank, l.flow.race_code);
       // The link typed straight into the text gets the same tags.
       if (c.final_url) body = body.split(c.final_url).join("{{content_url}}");
       // UTM tags (unless turned off) so the store's own analytics credit the campaign.

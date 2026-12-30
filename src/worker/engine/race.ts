@@ -13,9 +13,12 @@ export async function joinRace(ctx: EngineContext, c: CampaignRow, flow: FlowRow
   const demo = flow.is_demo === 1; // the simulator shows the first place and takes none
   let rank: number | undefined = demo ? 1 : undefined;
   let fresh = false;
+  let code: string | null = null;
   if (!demo) {
-    // Their message failed before: they keep the place they had.
-    rank = (await first<{ r: number }>(ctx.db, "SELECT race_rank AS r FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND is_demo = 0 AND race_rank IS NOT NULL ORDER BY id LIMIT 1", c.id, flow.participant_id))?.r;
+    // Their message failed before: they keep the place and the code they had.
+    const had = await first<{ r: number; code: string | null }>(ctx.db, "SELECT race_rank AS r, race_code AS code FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND is_demo = 0 AND race_rank IS NOT NULL ORDER BY id LIMIT 1", c.id, flow.participant_id);
+    rank = had?.r;
+    code = had?.code ?? null;
     if (!rank) {
       // One statement: two comments arriving together can not take the same place, nor one more than there are.
       rank = (await first<{ r: number }>(ctx.db, "UPDATE campaigns SET race_count = race_count + 1 WHERE id = ? AND (race_rest = 1 OR race_count < ?) RETURNING race_count AS r", c.id, places))?.r;
@@ -24,7 +27,14 @@ export async function joinRace(ctx: EngineContext, c: CampaignRow, flow: FlowRow
   }
   if (!rank) return void (await transitionFlow(ctx, flow, "cancelled", {}, "race_full"));
   const won = tierOf(tiers, rank);
-  if (!(await transitionFlow(ctx, flow, "delivering", { race_rank: rank, race_prize: won?.tier.prize ?? null }))) return;
+  if (demo) code = won?.code ?? null;
+  else if (fresh && won?.code) {
+    // The place gives the code, so two people never get one. If the list was changed back (undo) to one with a code
+    // already sent, the next code nobody has.
+    const sent = new Set((await all<{ code: string }>(ctx.db, "SELECT DISTINCT race_code AS code FROM conversation_flows WHERE campaign_id = ? AND is_demo = 0 AND race_code IS NOT NULL", c.id)).map((x) => x.code));
+    code = sent.has(won.code) ? won.tier.codes?.find((x) => !sent.has(x)) ?? null : won.code;
+  }
+  if (!(await transitionFlow(ctx, flow, "delivering", { race_rank: rank, race_prize: won?.tier.prize ?? null, race_code: code }))) return;
   const common = { accountId: flow.account_id, flowId: flow.id, campaignId: c.id, isDemo: demo };
   await enqueue(ctx.db, { ...common, kind: "send_message", purpose: "content", dedupKey: `deliver:${flow.id}` }, ctx.now());
   if (!fresh) return;

@@ -47,7 +47,7 @@ export function LammaExample() {
   );
 }
 
-const TIERS = [{ count: 10, prize: "خصم 30%", code: "FAST30" }, { count: 40, prize: "توصيل مجاني" }];
+const TIERS = [{ count: 10, prize: "خصم 30%" }, { count: 40, prize: "توصيل مجاني" }];
 export function RaceExample() {
   return (
     <ExamplePhone
@@ -59,7 +59,7 @@ export function RaceExample() {
         <Comment name="متجر التجربة" reply>{raceAnnounce(TIERS, 10)}</Comment>
       </>}
       note="وكل فايز توصله جائزته في الخاص على طول"
-      dm={raceMessage({ final_text: RACE_TEXT, race_tiers: TIERS }, 3)}
+      dm={raceMessage({ final_text: RACE_TEXT, race_tiers: TIERS }, 3, "FAST-7K2")}
       button={RACE_BUTTON}
     />
   );

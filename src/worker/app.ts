@@ -126,6 +126,7 @@ import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, li
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
 import { LAMMA_COUNT_SQL, startLamma } from "./engine/lamma";
 import { raceFull } from "./engine/race";
+import { codesOfPlaces, parseTiers, racePlaces } from "../shared/race";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
@@ -4389,7 +4390,7 @@ export function createApp() {
     // Someone whose message failed and who commented again has two rows with one place: the last one counts.
     const items = await all(
       c.env.DB,
-      `SELECT f.race_rank AS rank, f.race_prize AS prize, f.state, f.created_at AS at, p.username
+      `SELECT f.race_rank AS rank, f.race_prize AS prize, f.race_code AS code, f.state, f.created_at AS at, p.username
          FROM conversation_flows f JOIN participants p ON p.id = f.participant_id
         WHERE f.campaign_id = ? AND f.is_demo = 0 AND f.race_prize IS NOT NULL
           AND f.id = (SELECT MAX(x.id) FROM conversation_flows x WHERE x.campaign_id = f.campaign_id AND x.is_demo = 0 AND x.race_rank = f.race_rank)
@@ -5128,6 +5129,14 @@ export function createApp() {
         d.race_public = false;
         warnings.push("الرد العام غير متاح في باقتك — حُفظت الأتمتة بدون إعلان «خلصت الجائزة».");
       }
+      // Edited while it runs: a code someone already got must not wait for another place.
+      const old = id !== null ? await first<{ race_count: number; race_tiers: string | null }>(c.env.DB, "SELECT race_count, race_tiers FROM campaigns WHERE id = ? AND tenant_id = ? AND race = 1 AND race_count > 0", id, T(c)) : null;
+      if (old) {
+        const sent = new Set(codesOfPlaces(parseTiers(old.race_tiers), 1, old.race_count));
+        for (const r of await all<{ code: string }>(c.env.DB, "SELECT DISTINCT race_code AS code FROM conversation_flows WHERE campaign_id = ? AND is_demo = 0 AND race_code IS NOT NULL", id)) sent.add(r.code);
+        const again = codesOfPlaces(d.race_tiers, old.race_count + 1, racePlaces(d.race_tiers)).find((x) => sent.has(x));
+        if (again) return apiError(c, 400, "race_code", `الكود ${again} انرسل لشخص قبل. حط بداله كود جديد`);
+      }
     }
     // «ذكّر اللي ما ضغط الرابط»: only click tracking tells who opened the link.
     if (d.link_reminder_minutes > 0 && (!d.track_clicks || d.send_menu)) {
@@ -5271,6 +5280,12 @@ export function createApp() {
     if (rest.lamma && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "lamma", "اختر منشور واحد للمّة");
     if (rest.race && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "race", "اختر منشور واحد لـ«الأسرع يكسب»");
     rest.race_count = 0;
+    if (rest.race) {
+      // Each code is for one person: the copy waits for new ones.
+      const tiers = parseTiers(rest.race_tiers);
+      if (p.data.activate && tiers.some((t) => t.codes?.length)) return apiError(c, 400, "race", "انسخها كمسودة، واكتب أكواد جديدة قبل التفعيل");
+      rest.race_tiers = JSON.stringify(tiers.map((t) => ({ ...t, codes: [] })));
+    }
     for (const k of ["lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at"]) rest[k] = null;
     if (p.data.media_ids) {
       rest.scope = "selected";

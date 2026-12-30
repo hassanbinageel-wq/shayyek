@@ -168,6 +168,7 @@ export interface FlowRow {
   link_reminded_at?: number | null;
   race_rank?: number | null;
   race_prize?: string | null;
+  race_code?: string | null;
 }
 
 export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
