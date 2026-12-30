@@ -89,7 +89,7 @@ export function WhatsAppConnect({ isOwner, initial }: { isOwner: boolean; initia
             <BrandTile brand="whatsapp" size={40} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{a.verified_name ?? "رقم واتساب"}</div>
-              <div className="muted truncate text-[11px]"><span dir="ltr">{a.display_phone ?? ""}</span> · {ok ? "استقبال الرسائل مفعّل ✓" : "الاستقبال غير مفعّل — أعد الربط"} · آخر حدث {fmtTime(a.last_webhook_at)}</div>
+              <div className="muted truncate text-[11px]"><span dir="ltr">{a.display_phone ?? ""}</span> · {ok ? "استقبال الرسائل مفعّل ✓" : a.webhook_status === "token_expired" ? "انتهى التفويض والإرسال متوقف — أعد الربط" : "الاستقبال غير مفعّل — أعد الربط"} · آخر حدث {fmtTime(a.last_webhook_at)}</div>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

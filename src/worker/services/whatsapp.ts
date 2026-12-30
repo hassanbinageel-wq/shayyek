@@ -367,7 +367,10 @@ export async function storeWhatsappEvents(db: D1Database, body: any, now = Date.
  * Sends to a person. With their phone number known (wa_id), to that number first — Meta's test numbers deliver only to
  * the numbers on their list, matched by number — then by their business-scoped user id (BSUID). The error is Meta's own.
  */
-export async function sendWhatsapp(env: Env, phoneNumberId: string, userId: string, message: Record<string, unknown>, token: string, f: Fetch, waId?: string | null): Promise<{ ok: true; mid: string | null } | { ok: false; error: string }> {
+/** Shown to the customer when Meta says the number's authorization ended (code 190). */
+export const WA_EXPIRED = "انتهى تفويض واتساب — أعد الربط من صفحة «الربط» ثم أرسل من جديد";
+
+export async function sendWhatsapp(env: Env, phoneNumberId: string, userId: string, message: Record<string, unknown>, token: string, f: Fetch, waId?: string | null): Promise<{ ok: true; mid: string | null } | { ok: false; error: string; expired?: boolean }> {
   const targets: Array<Record<string, string>> = [];
   if (userId.startsWith("wa:")) targets.push({ to: userId.slice(3) });
   else {
@@ -386,6 +389,11 @@ export async function sendWhatsapp(env: Env, phoneNumberId: string, userId: stri
       if (r.ok && !j?.error) return { ok: true, mid: j.messages?.[0]?.id ? String(j.messages[0].id) : null };
       const e = j?.error ?? {};
       error = String(e.error_data?.details || e.error_user_msg || e.message || `HTTP ${r.status}`).slice(0, 200) + (e.code ? ` (${e.code})` : "");
+      if (Number(e.code) === 190) {
+        // The connection page says so («يحتاج إعادة ربط») instead of «متصل»; connecting again clears it.
+        await run(env.DB, "UPDATE whatsapp_accounts SET webhook_status = 'token_expired', updated_at = ? WHERE phone_number_id = ? AND status = 'active'", Date.now(), phoneNumberId).catch(() => undefined);
+        return { ok: false, error, expired: true };
+      }
     } catch (err) {
       error = String(err).slice(0, 200);
     }

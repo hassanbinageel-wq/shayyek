@@ -2,7 +2,7 @@ import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
 import { drawsHolder, fbDrawPost, fbDrawsHolder, fetchFbBatch, IG_DRAWS_HOLDER, isDrawsHolder } from "./services/fbdraws";
 import { deleteFbPost, editFbPost, fbExtrasOpen, fbPostById, FB_POST_IMAGES_MAX, listFbPosts, pageHasScope, pageInsights, postImages, sendFbPost, validateFbPost } from "./services/fbposts";
-import { completeSignup, createTemplate as createWaTemplate, deleteTemplate as deleteWaTemplate, disconnectWhatsapp, listTemplates as listWaTemplates, manualConnect as waManualConnect, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
+import { completeSignup, createTemplate as createWaTemplate, deleteTemplate as deleteWaTemplate, disconnectWhatsapp, listTemplates as listWaTemplates, manualConnect as waManualConnect, handleWaMessages, recordWaMessage, ruleButtons as waRuleButtons, ruleKeywords as waRuleKeywords, sendWhatsapp, WA_EXPIRED, simulateWa, storeWhatsappEvents, tenantWhatsapp, waConfigId, WaConnectError, waMessagesOf, waToken, whatsappOpenFor, WA_RULES_MAX, WA_WINDOW_MS, type WaRule } from "./services/whatsapp";
 import { waSignupCsp, waSignupPage } from "./pages-wa";
 import { choosePage, disconnectPage, forgetFacebookUser, FbConnectError, facebookAuthorizeUrl, facebookConfigured, facebookRedirectUri, pageToken, pendingPages, startPagePick, storeFacebookEvents, tenantPage } from "./services/facebook";
 import { Hono, type Context } from "hono";
@@ -68,7 +68,7 @@ import {
 import { claimsDelivery, claimsFollowRequired, publicReplyVariants } from "../shared/template";
 import { validE164 } from "../shared/phone";
 import { cacheMediaStmt, refreshMediaThumb } from "./services/media";
-import { INBOX_LABELS, markRead, recordMessage, refreshAvatars, type InboxLabel } from "./services/inbox";
+import { INBOX_LABELS, deleteConversation, markRead, recordMessage, refreshAvatars, type InboxLabel } from "./services/inbox";
 import { EMAIL_ATTACH_BYTES, EMAIL_LINK_TTL_MS, handleInboundEmail, parseAddress, sendSupportReply, verifySvix } from "./services/inbound-email";
 import { deviceCount, fcmConfigured, pushToTenant, removeSubscription, saveSubscription, vapidPublicKey } from "./services/push";
 import { buildDailyReport, deleteOwnerMessage, detectChat, getNotifySettings, hasBotToken, isTelegramToken, notify, receiptUpdate, remindOwnerMessage, saveBotToken, sendOwnerMessage, sendTelegram } from "./services/notify";
@@ -3865,6 +3865,7 @@ export function createApp() {
     const template: Record<string, unknown> = { name: p.data.name, language: { code: p.data.language } };
     if (p.data.params.length) template.components = [{ type: "body", parameters: p.data.params.map((t) => ({ type: "text", text: t })) }];
     const r = await sendWhatsapp(c.env, a.phone_number_id, `wa:${p.data.to.replace(/^\+/, "")}`, { type: "template", template }, token, (i, init) => fetch(i, init));
+    if (!r.ok && r.expired) return apiError(c, 409, "wa_expired", WA_EXPIRED);
     if (!r.ok) return apiError(c, 422, "meta", `رفضت Meta الإرسال: ${sanitize(r.error).slice(0, 160)}`);
     await countMessage(c.env.DB, T(c));
     await audit(c.env.DB, T(c), c.get("session").username, "whatsapp.template_sent", p.data.name);
@@ -6173,6 +6174,7 @@ export function createApp() {
     const token = acc ? await waToken(c.env, p.phone_number_id) : null;
     if (!token) return apiError(c, 409, "no_token", "رقم واتساب غير مربوط — أعد الربط من صفحة «الربط»");
     const r = await sendWhatsapp(c.env, p.phone_number_id, p.user_id, { type: "text", text: { body: body.data.text, preview_url: /https?:\/\//.test(body.data.text) } }, token, (i, init) => fetch(i, init), p.wa_id);
+    if (!r.ok && r.expired) return apiError(c, 409, "wa_expired", WA_EXPIRED);
     if (!r.ok) return apiError(c, 422, "meta_error", `رفضت Meta الإرسال: ${sanitize(r.error).slice(0, 200)}`);
     const s = c.get("session");
     await recordWaMessage(c.env.DB, { participantId: p.id, direction: "out", source: "manual", text: body.data.text, mid: r.mid, at: now, sentBy: s.role === "staff" ? (s.display_name ?? s.username) : null });
@@ -6240,6 +6242,21 @@ export function createApp() {
     await run(c.env.DB, "UPDATE participants SET inbox_label = ?, inbox_label_source = ? WHERE id = ?", body.data.label, body.data.label ? "manual" : null, id);
     return c.json({ ok: true });
   });
+  // Delete a conversation from Shayyek (not from Instagram / Messenger / WhatsApp). The account holder only.
+  for (const [route, platform, owned] of [
+    ["inbox", "instagram", `SELECT 1 FROM participants WHERE id = ? AND is_demo = 0 AND account_id IN ${TENANT_ACCOUNTS}`],
+    ["fb-inbox", "facebook", "SELECT 1 FROM fb_participants WHERE id = ? AND tenant_id = ?"],
+    ["wa-inbox", "whatsapp", "SELECT 1 FROM wa_participants WHERE id = ? AND tenant_id = ?"],
+  ] as const) {
+    api.delete(`/${route}/:id`, async (c) => {
+      if (c.get("session").role === "staff") return apiError(c, 403, "holder_only", "حذف المحادثات لصاحب الحساب فقط");
+      const id = idParam(c);
+      if (!id || !(await first(c.env.DB, owned, id, T(c)))) return apiError(c, 404, "not_found", "المحادثة غير موجودة");
+      await deleteConversation(c.env.DB, platform, id);
+      await audit(c.env.DB, T(c), c.get("session").username, "inbox.deleted", `${platform}:${id}`);
+      return c.json({ ok: true });
+    });
+  }
   // Counts per label, for the inbox filter.
   api.get("/inbox-labels", async (c) => {
     const none = Promise.resolve([] as Array<{ label: string | null; n: number }>);

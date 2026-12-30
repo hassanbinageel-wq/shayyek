@@ -50,6 +50,21 @@ export async function recordMessage(db: D1Database, m: NewMessage): Promise<void
   }
 }
 
+const CHAT_TABLES = { instagram: ["participants", "messages"], facebook: ["fb_participants", "fb_messages"], whatsapp: ["wa_participants", "wa_messages"] } as const;
+
+/**
+ * Delete a conversation from the inbox: its messages go and it leaves the list. The person's row stays (reply window,
+ * «welcomed once», automation history), so nothing is sent twice; a new message from them opens a fresh conversation.
+ * The caller has checked that the conversation is the tenant's.
+ */
+export async function deleteConversation(db: D1Database, platform: keyof typeof CHAT_TABLES, id: number, now = Date.now()): Promise<void> {
+  const [people, messages] = CHAT_TABLES[platform];
+  await db.batch([
+    db.prepare(`DELETE FROM ${messages} WHERE participant_id = ?`).bind(id),
+    db.prepare(`UPDATE ${people} SET last_message_at = NULL, inbox_read_at = ?, inbox_label = NULL, inbox_label_source = NULL WHERE id = ?`).bind(now, id),
+  ]);
+}
+
 export type InboxLabel = "inquiry" | "order" | "complaint" | "other";
 export const INBOX_LABELS: InboxLabel[] = ["inquiry", "order", "complaint", "other"];
 

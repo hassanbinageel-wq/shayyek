@@ -2,11 +2,11 @@ import { DmMenuEditor, MenuHelp } from "../components/DmMenuEditor";
 import { BrandTile, FacebookLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { askText } from "../components/Confirm";
+import { askConfirm, askText } from "../components/Confirm";
 import { Alert, Badge, EmptyState, Modal, PageHeader, Spinner, fmtAgo, fmtTime, toast } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
 import { Icon } from "../components/Icon";
-import { hasPerm } from "../lib/me";
+import { hasPerm, isStaff } from "../lib/me";
 
 /** The built-in labels' default names; the merchant can rename them (shown everywhere in the inbox). */
 const DEFAULT_NAMES: Record<string, string> = { inquiry: "استفسار", order: "طلب", complaint: "شكوى", other: "أخرى" };
@@ -46,7 +46,7 @@ function PlatformDot({ platform }: { platform?: string }) {
 const keyOf = (c: { id: number; platform?: string }) => `${c.platform === "facebook" ? "fb" : c.platform === "whatsapp" ? "wa" : "ig"}:${c.id}`;
 const pathOf = (key: string) => (key.startsWith("fb:") ? `/api/fb-inbox/${key.slice(3)}` : key.startsWith("wa:") ? `/api/wa-inbox/${key.slice(3)}` : `/api/inbox/${key.slice(3)}`);
 
-function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () => void; onBack: () => void; custom: string[] }) {
+function Thread({ id: key, onSent, onDeleted, onBack, custom }: { id: string; onSent: () => void; onDeleted: () => void; onBack: () => void; custom: string[] }) {
   const wa = key.startsWith("wa:");
   // Messenger and WhatsApp conversations share the simple layout (a name, no Instagram profile link).
   const fb = key.startsWith("fb:") || wa;
@@ -92,6 +92,20 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
     }
   };
 
+  const remove = async () => {
+    const where = wa ? "واتساب" : fb ? "ماسنجر" : "إنستقرام";
+    if (!(await askConfirm({ title: "حذف المحادثة؟", message: `تنحذف رسائلها من شيّك نهائيًا، وتبقى في ${where}. إذا راسلك الشخص مرة ثانية تبدأ محادثة جديدة.`, confirmLabel: "احذفها", danger: true }))) return;
+    setBusy(true);
+    try {
+      await api(path, { method: "DELETE" });
+      toast("انحذفت المحادثة");
+      onDeleted();
+    } catch (e: any) {
+      toast(e.message, "bad");
+      setBusy(false);
+    }
+  };
+
   if (!data) return <Spinner />;
   const p = data.participant;
   const agent = !data.window_open && !!data.agent_open;
@@ -119,6 +133,9 @@ function Thread({ id: key, onSent, onBack, custom }: { id: string; onSent: () =>
           <a href={`https://www.instagram.com/${p.username}`} target="_blank" rel="noreferrer" className="btn btn-ghost h-10 shrink-0 px-2.5 text-xs" aria-label="فتح المحادثة في إنستقرام">
             <Icon name="instagram" size={17} /><span className="hidden sm:inline">إنستقرام</span>
           </a>
+        )}
+        {!isStaff() && (
+          <button type="button" className="btn btn-ghost h-10 w-10 shrink-0 p-0 text-red-600" disabled={busy} title="حذف المحادثة" aria-label="حذف المحادثة" onClick={remove}>🗑️</button>
         )}
       </div>
       <div className="flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none]">
@@ -413,7 +430,7 @@ function Chats({ tabs }: { tabs: React.ReactNode }) {
           {open === null ? (
             <p className="muted py-10 text-center text-sm">اختر محادثة من القائمة.</p>
           ) : (
-            <Thread key={open} id={open} onSent={() => load(true)} onBack={() => setOpen(null)} custom={custom} />
+            <Thread key={open} id={open} onSent={() => load(true)} onDeleted={() => { setOpen(null); load(true); }} onBack={() => setOpen(null)} custom={custom} />
           )}
         </div>
       </div>

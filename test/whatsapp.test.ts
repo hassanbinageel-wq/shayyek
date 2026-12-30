@@ -130,6 +130,29 @@ describe("WhatsApp automatic replies", () => {
     expect(j(await call("/api/whatsapp", B)).account.phone_number_id).toBe("PB");
   });
 
+  it("deletes a conversation for its own customer only; the welcome is not repeated and a new message reopens it", async () => {
+    for (const [t, pn] of [[tA, "PA"], [tB, "PB"]] as const) {
+      await connect(t, pn);
+      await call(`/api/owner/tenants/${t}/whatsapp`, OWNER, "POST", { allowed: true });
+    }
+    await call("/api/whatsapp/rules", A, "POST", { name: "ترحيب", kind: "welcome", reply_text: "أهلًا" });
+    const env = { ...TEST_ENV, DB } as any;
+    await handleWaMessage(env, msg("PA", "مرحبا"), graph);
+    await handleWaMessage(env, msg("PB", "مرحبا"), graph);
+    const id = j(await call("/api/inbox?platform=whatsapp", A))[0].id;
+    expect((await call(`/api/wa-inbox/${id}`, B, "DELETE")).status).toBe(404);
+    expect((await call(`/api/wa-inbox/${id}`, {}, "DELETE")).status).toBe(401);
+    expect(j(await call("/api/inbox", A))).toHaveLength(1);
+    expect((await call(`/api/wa-inbox/${id}`, A, "DELETE")).status).toBe(200);
+    expect(j(await call("/api/inbox", A))).toHaveLength(0);
+    expect(j(await call("/api/inbox-unread", A)).unread).toBe(0);
+    expect(j(await call("/api/inbox", B))).toHaveLength(1); // the other customer's stays
+    const before = sent.length;
+    await handleWaMessage(env, msg("PA", "رجعت"), graph);
+    expect(sent.length).toBe(before); // welcomed once only
+    expect(j(await call(`/api/wa-inbox/${id}`, A)).messages.map((m: any) => m.text)).toEqual(["رجعت"]);
+  });
+
   it("refuses a manual reply after the 24-hour window", async () => {
     await connect(tA, "PA");
     await call(`/api/owner/tenants/${tA}/whatsapp`, OWNER, "POST", { allowed: true });
@@ -191,6 +214,16 @@ describe("Embedded Signup", () => {
 });
 
 describe("Sending to a person", () => {
+  it("Meta's code 190: says the authorization ended and marks the number for reconnecting", async () => {
+    await connect(tA, "PX");
+    const { sendWhatsapp } = await import("../src/worker/services/whatsapp");
+    let calls = 0;
+    const f = (async () => (calls++, new Response(JSON.stringify({ error: { message: "Authentication Error", code: 190 } }), { status: 401 }))) as unknown as typeof fetch;
+    expect(await sendWhatsapp({ ...TEST_ENV, DB } as any, "PX", "SA.1", { type: "text", text: { body: "x" } }, "T", f, "967700000000")).toMatchObject({ ok: false, expired: true });
+    expect(calls).toBe(1);
+    expect((await DB.prepare("SELECT webhook_status, status FROM whatsapp_accounts WHERE phone_number_id = 'PX'").first<any>())).toEqual({ webhook_status: "token_expired", status: "active" });
+  });
+
   it("tries the phone number, then the BSUID, and keeps Meta's reason when both fail", async () => {
     const tried: any[] = [];
     const meta = (ok: (b: any) => boolean) => (async (_i: RequestInfo | URL, init?: RequestInit) => {

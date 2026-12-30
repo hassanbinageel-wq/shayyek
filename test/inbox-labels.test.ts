@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, resetDb, seedAccount } from "./helpers";
-import { recordMessage, suggestLabel } from "../src/worker/services/inbox";
+import { deleteConversation, recordMessage, suggestLabel } from "../src/worker/services/inbox";
 
 beforeEach(async () => {
   await resetDb();
@@ -15,6 +15,23 @@ describe("inbox labels", () => {
     expect(suggestLabel("طلبي متأخر وما وصل للحين")).toBe("complaint");
     expect(suggestLabel("أهلاً")).toBeNull(); // a greeting is not a question
     expect(suggestLabel("")).toBeNull();
+  });
+
+  it("deleting a conversation removes its messages only, and a new message brings it back", async () => {
+    const acc = await DB.prepare("SELECT id FROM instagram_accounts").first<any>();
+    const now = Date.now();
+    const ids: number[] = [];
+    for (const u of ["d1", "d2"]) {
+      const p = await DB.prepare("INSERT INTO participants (account_id, igsid, last_user_message_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(acc.id, u, now, now, now).first<any>();
+      ids.push(p.id);
+      await recordMessage(DB, { accountId: acc.id, participantId: p.id, direction: "in", source: "user", text: "كم السعر؟", at: now });
+    }
+    await deleteConversation(DB, "instagram", ids[0]);
+    const count = async (id: number) => (await DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE participant_id = ?").bind(id).first<any>()).n;
+    expect([await count(ids[0]), await count(ids[1])]).toEqual([0, 1]);
+    expect(await DB.prepare("SELECT last_message_at, inbox_label, last_user_message_at FROM participants WHERE id = ?").bind(ids[0]).first<any>()).toEqual({ last_message_at: null, inbox_label: null, last_user_message_at: now });
+    await recordMessage(DB, { accountId: acc.id, participantId: ids[0], direction: "in", source: "user", text: "أهلًا", at: now + 5 });
+    expect((await DB.prepare("SELECT last_message_at FROM participants WHERE id = ?").bind(ids[0]).first<any>()).last_message_at).toBe(now + 5);
   });
 
   it("labels a conversation from incoming messages, and never overrides the merchant's own label", async () => {
