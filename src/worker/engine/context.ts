@@ -50,6 +50,7 @@ export function followGated(c: { require_follow: number }, a: { is_demo: number;
 
 export interface CampaignRow {
   id: number;
+  tenant_id: number;
   name: string;
   type: "comment" | "story_reply" | "story_mention";
   status: string;
@@ -99,6 +100,19 @@ export interface CampaignRow {
   auto_new_reels_only: number;
   /** «المنشور القادم فقط»: attaches to the first item published after `auto_new_since`, then stays on it. */
   next_media_only: number;
+  /** «لمّة»: the code goes to everyone once enough people joined (see engine/lamma.ts). */
+  lamma: number;
+  lamma_target: number | null;
+  lamma_public: number;
+  lamma_public_text: string | null;
+  lamma_fallback: number;
+  lamma_fallback_text: string | null;
+  lamma_fallback_code: string | null;
+  lamma_started_at: number | null;
+  lamma_ends_at: number | null;
+  lamma_completed_at: number | null;
+  lamma_closed_at: number | null;
+  store_coupon: string | null;
 }
 
 export interface ParticipantRow {

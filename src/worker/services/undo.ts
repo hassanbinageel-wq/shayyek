@@ -1,3 +1,5 @@
+import { LAMMA_JOINED } from "../../shared/lamma";
+import { startLamma } from "../engine/lamma";
 import { all, first, run, setSetting, settingKey } from "../lib/db";
 import { cancelJobsWhere } from "../engine/jobs";
 import { deleteDraws } from "./draws";
@@ -73,6 +75,18 @@ function sameTarget(a: string, b: string) {
 
 export async function stopCampaignWork(db: D1Database, campaignId: number, now: number, reason: string): Promise<number> {
   const cancelled = await cancelJobsWhere(db, "campaign_id = ? AND is_demo = 0", now, campaignId);
+  // «لمّة» only paused: the people who joined keep their place (also those whose message was still waiting).
+  const kept = reason === "campaign_paused" && !!(await first(db, "SELECT 1 AS x FROM campaigns WHERE id = ? AND lamma = 1", campaignId));
+  if (kept) {
+    await run(
+      db,
+      `UPDATE conversation_flows SET state = 'trigger_received', state_reason = ?, updated_at = ?
+       WHERE campaign_id = ? AND is_demo = 0 AND state IN ('delivering','ready_to_deliver')
+         AND id NOT IN (SELECT flow_id FROM action_jobs WHERE campaign_id = ? AND status = 'processing' AND flow_id IS NOT NULL)`,
+      LAMMA_JOINED, now, campaignId, campaignId,
+    );
+    return cancelled;
+  }
   await run(
     db,
     `UPDATE conversation_flows SET state = 'cancelled', state_reason = ?, updated_at = ?
@@ -159,7 +173,7 @@ async function runBatches(db: D1Database, stmts: D1PreparedStatement[]) {
 }
 
 /** Fields of a campaign that an edit changes (status / activation / deletion are separate operations). */
-const CAMPAIGN_KEEP = new Set(["id", "status", "activated_at", "created_at", "deleted_at"]);
+const CAMPAIGN_KEEP = new Set(["id", "status", "activated_at", "created_at", "deleted_at", "lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at"]);
 
 async function restoreCampaignContent(db: D1Database, snap: CampaignSnapshot, now: number) {
   const id = Number(snap.row.id);
@@ -182,7 +196,8 @@ async function setCampaignStatus(db: D1Database, id: number, status: string, now
     "UPDATE campaigns SET status = ?, activated_at = CASE WHEN ? = 'active' AND status != 'active' THEN ? ELSE activated_at END, updated_at = ? WHERE id = ?",
     status, status, now, now, id,
   );
-  if (status !== "active") await stopCampaignWork(db, id, now, "campaign_undo");
+  if (status !== "active") await stopCampaignWork(db, id, now, status === "paused" ? "campaign_paused" : "campaign_undo");
+  else await startLamma(db, id, now);
 }
 
 async function softDeleteCampaign(db: D1Database, id: number, now: number) {

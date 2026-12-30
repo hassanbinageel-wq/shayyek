@@ -1,3 +1,4 @@
+import { lammaStatus } from "../../shared/lamma";
 import { useEffect, useRef, useState } from "react";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { WaCard, WaRuleEditor, type WaRule, type WaRulesData } from "../components/WhatsAppRules";
@@ -124,11 +125,40 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
           ) : (
             <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/status`, { body: { status: "active" } }), "تم التفعيل")}>▶️ تشغيل</button>
           )}
-          {c.type === "comment" && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
+          {c.type === "comment" && !c.lamma && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
           <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
           <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الأتمتة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الأتمتة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** «باقي يومين», for a running «لمّة». */
+function timeLeft(ms: number): string {
+  const h = Math.ceil(ms / 3_600_000);
+  if (h <= 1) return "باقي أقل من ساعة";
+  if (h < 24) return h === 2 ? "باقي ساعتين" : `باقي ${h} ${h <= 10 ? "ساعات" : "ساعة"}`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "باقي يوم" : d === 2 ? "باقي يومين" : `باقي ${d} أيام`;
+}
+const LAMMA_BADGE = { draft: "مسودة", running: "شغّالة", paused: "متوقفة", done: "اكتملت", missed: "انتهت" } as const;
+
+/** The counter of a «لمّة», in the place of the card's three numbers. */
+function LammaCounter({ c, phone }: { c: any; phone: boolean }) {
+  const s = lammaStatus(c, Date.now());
+  const n = c.lamma_count ?? 0;
+  const note = s === "done" ? "يوصلهم الكود" : s === "missed" ? "ما اكتمل العدد" : s === "draft" ? "" : `باقي ${Math.max(0, c.lamma_target - n)}`;
+  return (
+    <div className={phone ? "mt-2 text-[11px]" : "mt-3 text-[13px]"}>
+      <div className="h-2.5 overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-inset ring-[var(--border)]" role="progressbar" aria-label="اللي انضموا" aria-valuenow={n} aria-valuemin={0} aria-valuemax={c.lamma_target}>
+        <div className="grad h-full rounded-full" style={{ width: `${Math.min(100, (n / c.lamma_target) * 100)}%` }} />
+      </div>
+      <div className="mt-1.5 flex flex-wrap justify-between gap-x-2">
+        <b>{n} من {c.lamma_target} شخص</b>
+        <span className="muted">{note}</span>
+      </div>
+      {s === "running" && <span className="muted block">{timeLeft(c.lamma_ends_at - Date.now())}</span>}
     </div>
   );
 }
@@ -321,9 +351,9 @@ export function CampaignsPage() {
                   {c.cover_url && <MetaThumb src={c.cover_url} mediaId={c.cover_media_id} alt="" loading="lazy" className={`h-full w-full object-cover transition group-hover:scale-105 ${c.status !== "active" ? "opacity-60 grayscale-[40%]" : ""}`} />}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                   <div className={`absolute ${phone ? "right-2 top-2 origin-top-right scale-90" : "right-3 top-3"}`}>
-                    <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={c.status} label={{ active: "نشطة", paused: "متوقفة", draft: "مسودة", archived: "مؤرشفة" }[c.status as string]} /></span>
+                    <span className="rounded-full bg-white/95 px-0.5 py-0.5 dark:bg-black/60"><Badge value={c.lamma && c.status !== "archived" ? { running: "active", done: "active", paused: "paused", missed: "paused", draft: "draft" }[lammaStatus(c, Date.now())] : c.status} label={c.lamma && c.status !== "archived" ? LAMMA_BADGE[lammaStatus(c, Date.now())] : { active: "نشطة", paused: "متوقفة", draft: "مسودة", archived: "مؤرشفة" }[c.status as string]} /></span>
                   </div>
-                  <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={TYPE_ICON[c.type]} size={phone ? 15 : 18} /></span>
+                  <span className={`absolute flex items-center justify-center rounded-xl bg-white/20 text-white backdrop-blur ${phone ? "left-2 top-2 h-7 w-7" : "left-3 top-3 h-9 w-9"}`}><Icon name={c.lamma ? "users" : TYPE_ICON[c.type]} size={phone ? 15 : 18} /></span>
                   <div className="absolute bottom-3 right-3 flex flex-wrap gap-1.5">
                     {c.follow_invite && !compact ? <span className="chip bg-black/40 text-white"><Icon name="userplus" size={12} />دعوة للمتابعة</span> : null}
                     {c.next_media_only && !c.media_count ? <span className="chip bg-black/40 text-white">{c.type === "story_reply" ? "⏳ الستوري القادمة" : "⏳ المنشور القادم"}</span> : null}
@@ -332,12 +362,12 @@ export function CampaignsPage() {
                 </div>
                 <div className={`flex flex-1 flex-col ${phone ? "p-2.5" : compact ? "p-3" : "p-4"}`}>
                   <Link to={`/campaigns/${c.id}`} className={`font-display truncate font-extrabold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-violet-500 ${phone ? "text-[13px]" : "text-[15px]"}`}>{c.name}</Link>
-                  <span className="muted text-[11px] sm:text-xs">{AR_LABELS[c.type] ?? c.type}</span>
-                  <div className={`grid grid-cols-3 ${phone ? "mt-2 gap-1 text-[10px]" : "mt-3 gap-2 text-xs"}`}>
+                  <span className="muted text-[11px] sm:text-xs">{c.lamma ? `لمّة · من ${c.lamma_price_now} إلى ${c.lamma_price} ريال` : AR_LABELS[c.type] ?? c.type}</span>
+                  {c.lamma ? <LammaCounter c={c} phone={phone} /> : <div className={`grid grid-cols-3 ${phone ? "mt-2 gap-1 text-[10px]" : "mt-3 gap-2 text-xs"}`}>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{c.people_count}</b><span className="muted">شخص</span></div>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{c.delivered_count}</b><span className="muted">سُلِّم</span></div>
                     <div><b className={`font-display block ${phone ? "text-sm" : "text-base"}`}>{rate == null ? "—" : `${rate}%`}</b><span className="muted">{phone ? "التسليم" : "نسبة التسليم"}</span></div>
-                  </div>
+                  </div>}
                   <div className={`relative z-10 flex gap-1.5 ${phone ? "mt-2" : "mt-3 gap-2"}`}>
                     <button className="btn btn-ghost min-h-9 flex-1 text-xs" aria-label={`إحصائيات ${c.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/campaigns/${c.id}/stats`); }}>
                       <Icon name="eye" size={16} />{!compact && "الإحصائيات"}

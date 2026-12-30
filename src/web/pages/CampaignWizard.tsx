@@ -5,6 +5,7 @@ import { api, ApiError } from "../api";
 import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
+import { LAMMA_BUTTON, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaMissing, lammaProgress, lammaReplyEvery, withCode } from "../../shared/lamma";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
@@ -65,6 +66,16 @@ type Form = {
   next_media_reset?: boolean;
   send_menu: boolean;
   menu_root: MenuNode | null;
+  lamma: boolean;
+  lamma_target: number | null;
+  lamma_days: number | null;
+  lamma_price_now: number | null;
+  lamma_price: number | null;
+  lamma_public: boolean;
+  lamma_public_text: string;
+  lamma_fallback: boolean;
+  lamma_fallback_text: string;
+  lamma_fallback_code: string;
 };
 
 const EMPTY: Form = {
@@ -114,6 +125,16 @@ const EMPTY: Form = {
   auto_new_reels_only: false,
   auto_new_since: null,
   next_media_only: false,
+  lamma: false,
+  lamma_target: null,
+  lamma_days: 3,
+  lamma_price_now: null,
+  lamma_price: null,
+  lamma_public: true,
+  lamma_public_text: "",
+  lamma_fallback: false,
+  lamma_fallback_text: "",
+  lamma_fallback_code: "",
 };
 
 const REMINDER_OPTIONS: Array<[number, string]> = [
@@ -344,7 +365,10 @@ const quickSteps = (type: Form["type"]): Array<[number, string]> => [
 /** «قائمة تفاعلية»: post → keyword → the campaign's own menu tree → public reply → activate. Step 13 = the tree. */
 const MENU_IDS = [2, 3, 13, 9, 12];
 const MENU_LABELS = ["المنشور", "الكلمة", "القائمة", "الرد العام", "المراجعة والتفعيل"];
-type Mode = "quick" | "advanced" | "menu";
+/** «لمّة»: post → the offer (14) → the code and message (15) → activate. */
+const LAMMA_IDS = [2, 14, 15, 12];
+const LAMMA_LABELS = ["المنشور", "العرض", "الكود والرسالة", "المراجعة والتفعيل"];
+type Mode = "quick" | "advanced" | "menu" | "lamma";
 const firstRoot = (): MenuNode => ({
   key: newKey(),
   label: "",
@@ -361,14 +385,124 @@ const firstRoot = (): MenuNode => ({
 const stepIds = (gated: boolean, followStep = true) =>
   STEPS.map((_, i) => i).filter((i) => i !== 11 && (followStep || i !== 5) && (gated || (i !== 6 && i !== 7)));
 
+const daysText = (n: number | null) => (n === 1 ? "يوم" : n === 2 ? "يومين" : n ? `${n} أيام` : "—");
+/** The grey example of the final message, with the prices already written. */
+const lammaExample = (f: Form) => `اكتملت اللمّة 🎉 السعر صار ${f.lamma_price ?? 99} بدل ${f.lamma_price_now ?? 150}`;
+const code = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase();
+
+function NumberBox({ label, value, onChange, placeholder, unit, integer }: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder: string; unit: string; integer?: boolean }) {
+  // Its own text while typing, so «99.» is not cut to «99».
+  const [text, setText] = useState(value == null ? "" : String(value));
+  return (
+    <Field label={label}>
+      <div className="relative">
+        <input
+          className="input !pl-14"
+          inputMode={integer ? "numeric" : "decimal"}
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => {
+            const t = e.target.value.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)).replace("٫", ".").replace(integer ? /\D/g : /[^\d.]/g, "").slice(0, 8);
+            setText(t);
+            const n = Number(t);
+            onChange(t && Number.isFinite(n) ? n : null);
+          }}
+        />
+        <span className="muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm">{unit}</span>
+      </div>
+    </Field>
+  );
+}
+
+type LammaStep = { form: Form; setForm: React.Dispatch<React.SetStateAction<Form>> };
+
+/** «لمّة», the offer: how many people, how long, and the two prices. */
+function LammaOffer({ form, setForm }: LammaStep) {
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const word = form.keywords.find((k) => k.kind === "include")?.keyword ?? "";
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <NumberBox label="كم شخص؟" unit="شخص" integer placeholder="50" value={form.lamma_target} onChange={(v) => set("lamma_target", v)} />
+        <Field label="كم تستمر؟">
+          <select className="input" value={form.lamma_days ?? 3} onChange={(e) => set("lamma_days", Number(e.target.value))}>
+            {Array.from({ length: LAMMA_MAX_DAYS }, (_, i) => <option key={i} value={i + 1}>{daysText(i + 1)}</option>)}
+          </select>
+        </Field>
+        <NumberBox label="السعر الحين" unit="ريال" placeholder="150" value={form.lamma_price_now} onChange={(v) => set("lamma_price_now", v)} />
+        <NumberBox label="سعر اللمّة" unit="ريال" placeholder="99" value={form.lamma_price} onChange={(v) => set("lamma_price", v)} />
+      </div>
+      <Field label="كلمة الانضمام (اختياري)" hint="اتركها فاضية وأي تعليق ينحسب. كل شخص ينحسب مرة وحدة مهما علّق.">
+        <input className="input" value={word} maxLength={100} placeholder="معكم" onChange={(e) => {
+          const v = e.target.value;
+          setForm((f) => ({ ...f, match_all: !v.trim(), keywords: [...f.keywords.filter((k) => k.kind === "exclude"), ...(v.trim() ? [{ keyword: v, kind: "include" as const, match_type: "contains" as const }] : [])] }));
+        }} />
+      </Field>
+    </div>
+  );
+}
+
+/** «لمّة», what goes out: the code and message at the end, «وصلنا كم» on the way, and what if it is not reached. */
+function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: any[] }) {
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const example = (k: "final_text" | "lamma_fallback_text" | "lamma_public_text", t: string) =>
+    !form[k].trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set(k, t)}>استخدم المثال</button>;
+  return (
+    <div className="space-y-4">
+      <Field label="كود الخصم من متجرك" hint="أنشئه في متجرك أول بسعر اللمّة، واكتبه هنا.">
+        <input className="input" dir="ltr" maxLength={60} placeholder="LAMMA99" value={form.store_coupon} onChange={(e) => set("store_coupon", code(e.target.value))} />
+      </Field>
+      <Field label="الرسالة لما تكتمل" hint="نضيف الكود تحتها إذا ما كتبته فيها.">
+        <textarea className="input min-h-[84px]" maxLength={800} placeholder={lammaExample(form)} value={form.final_text} onChange={(e) => set("final_text", e.target.value)} />
+        {example("final_text", lammaExample(form))}
+      </Field>
+      <Field label="رابط المنتج (اختياري)" hint="يطلع زر «اطلب الحين» تحت الرسالة.">
+        <input className="input" dir="ltr" value={form.final_url} onChange={(e) => set("final_url", e.target.value)} placeholder="https://..." />
+        {storeItems.some((p) => p.url) && (
+          <select className="input mt-2" value="" onChange={(e) => e.target.value && set("final_url", e.target.value)} aria-label="اختيار منتج من متجرك">
+            <option value="">أو اختر منتج من متجرك…</option>
+            {storeItems.filter((p) => p.url).map((p) => <option key={p.product_id} value={p.url}>{p.name}</option>)}
+          </select>
+        )}
+      </Field>
+      <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
+        <Toggle checked={form.lamma_public} onChange={(v) => set("lamma_public", v)} label="اكتب «وصلنا كم» في التعليقات" description={form.lamma_target ? `رد عام تحت تعليق واحد من كل ${lammaReplyEvery(form.lamma_target)}، مو تحت الكل.` : "رد عام تحت بعض التعليقات، مو تحت الكل."} />
+        {form.lamma_public && (
+          <div className="pb-2">
+            <div className="flex items-center gap-2">
+              <span className="muted shrink-0 text-sm">وصلنا 31 من {form.lamma_target || 50}،</span>
+              <input className="input min-w-0 flex-1" maxLength={200} placeholder={LAMMA_PUBLIC_TEXT} aria-label="بقية الرد العام" value={form.lamma_public_text} onChange={(e) => set("lamma_public_text", e.target.value)} />
+            </div>
+            <p className="muted mt-1.5 text-xs">خلها جملة عادية: إنستقرام يقلل وصول المنشورات اللي تلح على الناس يعلقون أو ينادون أصحابهم.</p>
+          </div>
+        )}
+      </div>
+      <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
+        <Toggle checked={form.lamma_fallback} onChange={(v) => set("lamma_fallback", v)} label="لو ما اكتمل العدد، أرسل خصم أصغر" description="مطفي = ما ينرسل لهم شي لما ينتهي الوقت." />
+        {form.lamma_fallback && (
+          <div className="space-y-3 pb-2">
+            <Field label="كود الخصم الأصغر">
+              <input className="input" dir="ltr" maxLength={60} placeholder="THANKS10" value={form.lamma_fallback_code} onChange={(e) => set("lamma_fallback_code", code(e.target.value))} />
+            </Field>
+            <Field label="الرسالة">
+              <textarea className="input min-h-[84px]" maxLength={800} placeholder={LAMMA_FALLBACK_TEXT} value={form.lamma_fallback_text} onChange={(e) => set("lamma_fallback_text", e.target.value)} />
+              {example("lamma_fallback_text", LAMMA_FALLBACK_TEXT)}
+            </Field>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The form as text, to tell what was changed. Left out: what is asked once per save, and a menu nobody wrote in yet. */
 const fingerprint = (f: Form) => {
   const strip = (n: MenuNode): unknown => ({ ...n, key: undefined, children: n.children.map(strip) });
   const menu = f.menu_root ? JSON.stringify(strip(f.menu_root)) : null;
-  return JSON.stringify({ ...f, send_menu: undefined, next_media_reset: undefined, menu_root: menu === JSON.stringify(strip(firstRoot())) ? null : menu });
+  return JSON.stringify({ ...f, send_menu: undefined, lamma: undefined, ...(f.lamma ? { final_text: f.final_text || EMPTY.final_text, scope: "all", match_all: !f.match_all || f.keywords.length > 0 } : {}), next_media_reset: undefined, menu_root: menu === JSON.stringify(strip(firstRoot())) ? null : menu });
 };
 const draftSteps = (d: WizardDraft<Form>, followStep: boolean) =>
-  d.mode === "quick" ? quickSteps(d.form.type).length : d.mode === "menu" ? MENU_IDS.length : stepIds(d.form.require_follow, followStep).length;
+  d.mode === "quick" ? quickSteps(d.form.type).length : d.mode === "menu" ? MENU_IDS.length : d.mode === "lamma" ? LAMMA_IDS.length : stepIds(d.form.require_follow, followStep).length;
 
 export function CampaignWizard({ id }: { id: number | null }) {
   const [form, setForm] = useState<Form>({ ...EMPTY, timezone: currentTz() });
@@ -378,6 +512,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const [mode, setModeState] = useState<Mode>(id ? "advanced" : "quick");
   const quick = mode === "quick";
   const menuMode = mode === "menu";
+  const lammaMode = mode === "lamma";
   const [loading, setLoading] = useState(!!id);
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<number | null>(id);
@@ -450,10 +585,19 @@ export function CampaignWizard({ id }: { id: number | null }) {
   useEffect(() => {
     if (form.send_menu && mode !== "menu") setModeState("menu");
   }, [form.send_menu]);
+  useEffect(() => {
+    if (form.lamma && mode !== "lamma") setModeState("lamma");
+  }, [form.lamma]);
   const setMode = (m: Mode) => {
     setModeState(m);
     setStep(0);
-    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, ...(m === "menu" && f.type !== "comment" ? { type: "comment" as const, media_ids: [] } : {}) }));
+    setForm((f) => ({ ...f, send_menu: m === "menu", menu_root: m === "menu" ? f.menu_root ?? firstRoot() : f.menu_root, ...((m === "menu" || m === "lamma") && f.type !== "comment" ? { type: "comment" as const, media_ids: [] } : {}),
+      // «لمّة» is about one post, any comment joins unless a word is set, and its message starts empty (with an example).
+      lamma: m === "lamma",
+      ...(m === "lamma"
+        ? { scope: "selected" as const, next_media_only: false, auto_new_media: false, media_ids: f.type === "comment" ? f.media_ids.slice(0, 1) : [], match_all: !f.keywords.some((k) => k.kind === "include"), final_text: f.final_text === EMPTY.final_text ? "" : f.final_text }
+        : f.lamma ? { scope: "all" as const, match_all: false, final_text: f.final_text || EMPTY.final_text } : {}),
+    }));
   };
 
   useEffect(() => {
@@ -477,6 +621,9 @@ export function CampaignWizard({ id }: { id: number | null }) {
             auto_new_media: !!c.auto_new_media,
             next_media_only: !!c.next_media_only,
             send_menu: !!c.send_menu,
+            lamma: !!c.lamma,
+            lamma_public: !!c.lamma_public,
+            lamma_fallback: !!c.lamma_fallback,
             menu_root: parseMenuRoot(c.menu_root),
             auto_new_reels_only: !!c.auto_new_reels_only,
             auto_new_since: c.auto_new_since ?? null,
@@ -503,11 +650,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const vars = { username: "sara_test", account_username: account?.username ?? "your_account", account_link: `https://www.instagram.com/${account?.username ?? "your_account"}` };
   const isComment = form.type === "comment";
   const quickList = quickSteps(form.type);
-  const ids = quick ? quickList.map(([i]) => i) : menuMode ? MENU_IDS : stepIds(form.require_follow, followStep);
-  const labels = quick ? quickList.map(([, l]) => l) : menuMode ? MENU_LABELS : ids.map((i) => STEPS[i]);
+  const ids = quick ? quickList.map(([i]) => i) : menuMode ? MENU_IDS : lammaMode ? LAMMA_IDS : stepIds(form.require_follow, followStep);
+  const labels = quick ? quickList.map(([, l]) => l) : menuMode ? MENU_LABELS : lammaMode ? LAMMA_LABELS : ids.map((i) => STEPS[i]);
   // Quick setup does not ask for a name: it is derived from the first keyword (editable later).
   const firstKeyword = form.keywords.find((k) => k.kind === "include")?.keyword;
-  const autoName = firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
+  const autoName = lammaMode ? `لمّة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}` : firstKeyword ? `أتمتة «${firstKeyword}»` : `أتمتة ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long" }).format(new Date())}`;
 
   const payload = () => ({
     ...form,
@@ -602,9 +749,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
     );
   };
 
+  const lammaLeft = lammaMode ? lammaMissing({ ...form, lamma: true }) : [];
   const selected = (isComment ? media : stories).find((m) => form.media_ids.includes(m.media_id));
   const scopeKey = form.scope === "all" ? "all" : form.next_media_only ? "next" : "selected";
-  const cardTitle = ids[step] === 1 ? "متى يرد شيّك؟" : ids[step] === 2 && !forPost && form.type !== "story_mention" ? (isComment ? "على أي منشور ترد؟" : "على أي ستوري ترد؟") : labels[step];
+  const cardTitle = lammaMode && ids[step] === 2 ? "على أي منشور اللمّة؟" : ids[step] === 1 ? "متى يرد شيّك؟" : ids[step] === 2 && !forPost && form.type !== "story_mention" ? (isComment ? "على أي منشور ترد؟" : "على أي ستوري ترد؟") : labels[step];
   const nextName = isComment ? "المنشور القادم فقط" : "الستوري القادمة فقط";
   const scopeText = form.type === "story_mention" ? "كل المنشنات" : forPost ? "المنشور المجدول (يتربط عند النشر)" : scopeKey === "all" ? (isComment ? "جميع المنشورات والريلز" : "جميع ردود الستوري") : scopeKey === "next" ? `${nextName}${form.media_ids.length ? " (ارتبطت)" : ""}` : isComment ? `${form.media_ids.length} منشور محدد` : `${form.media_ids.length} ستوري محددة`;
   const stepBody = () => {
@@ -640,6 +788,13 @@ export function CampaignWizard({ id }: { id: number | null }) {
             <Alert tone="info">
               هذي الأتمتة مربوطة بـ<b>منشور مجدول</b>{forPost.publish_at ? ` (${fmtTime(forPost.publish_at)})` : ""}. أول ما ينتشر، تنربط فيه وتتفعّل تلقائيًا — والتعليقات من أول لحظة تنحسب. ما تحتاج تختار منشور.
             </Alert>
+          );
+        if (lammaMode)
+          return (
+            <div className="space-y-3">
+              <p className="muted text-sm">منشور واحد يتجمعون عليه الناس بالتعليقات. اذكر العرض في وصف المنشور عشان يعرفون.</p>
+              <MediaPicker kind="media" media={media} selected={form.media_ids} onChange={(ids) => set("media_ids", ids.slice(-1))} onRefreshed={setMedia} />
+            </div>
           );
         if (form.type === "story_mention") return <Alert tone="info">أتمتة المنشن تعمل على جميع إشعارات المنشن المؤهلة — لا يوجد نطاق عناصر.</Alert>;
         return (
@@ -966,6 +1121,10 @@ export function CampaignWizard({ id }: { id: number | null }) {
             <Toggle checked={form.process_old_events} onChange={(v) => set("process_old_events", v)} label={<span className="inline-flex items-center gap-1.5">معالجة الأحداث الأقدم من وقت التفعيل<InfoDot text="افتراضيًا الأتمتة ترد فقط على التعليقات اللي انكتبت بعد ما فعّلتها. لو فعّلت هذا الخيار، ترد أيضًا على تعليقات انكتبت قبل التفعيل إذا وصلت للنظام متأخرة (مثلًا عبر «استرجاع التعليقات الفائتة»). Meta تسمح بالرد الخاص على التعليق خلال 7 أيام فقط من كتابته. خلّه مطفأ إلا لو تبغى الأتمتة تلحق تعليقات قديمة." /></span>} description="افتراضيًا تُتجاهل." />
           </div>
         );
+      case 14:
+        return <LammaOffer form={form} setForm={setForm} />;
+      case 15:
+        return <LammaMessage form={form} setForm={setForm} storeItems={storeItems} />;
       case 13:
         return (
           <div className="space-y-3">
@@ -977,7 +1136,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
       case 12:
         return (
           <div className="space-y-3">
-            {(quick || menuMode) && (
+            {(quick || menuMode || lammaMode) && (
               <Field label="اسم الأتمتة (اختياري)" hint="اسم داخلي تشوفه أنت فقط.">
                 <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="أتمتة ..." />
               </Field>
@@ -993,6 +1152,22 @@ export function CampaignWizard({ id }: { id: number | null }) {
                   <div><span className="muted">الرابط: </span><span dir="ltr">{form.final_url || "—"}</span></div>
                 )}
               </div>
+            )}
+            {lammaMode && (
+              <>
+                <div className="surface-2 space-y-1 rounded-xl p-3 text-sm">
+                  <div><span className="muted">المنشور: </span>{(selected?.caption && (selected.caption.length > 60 ? `${selected.caption.slice(0, 60)}…` : selected.caption)) || (form.media_ids.length ? "منشور محدد" : "—")}</div>
+                  <div><span className="muted">اللمّة: </span>{form.lamma_target ?? "—"} شخص خلال {daysText(form.lamma_days)}</div>
+                  <div><span className="muted">السعر: </span>من {form.lamma_price_now ?? "—"} إلى {form.lamma_price ?? "—"} ريال</div>
+                  <div><span className="muted">الكود: </span><span dir="ltr">{form.store_coupon || "—"}</span></div>
+                  <div><span className="muted">لو ما اكتمل العدد: </span>{form.lamma_fallback ? <>يوصلهم كود <span dir="ltr">{form.lamma_fallback_code || "—"}</span></> : "ما ينرسل شي"}</div>
+                </div>
+                {lammaLeft.length > 0 ? (
+                  <Alert tone="warn"><b>باقي قبل التفعيل:</b><ul className="list-inside list-disc">{lammaLeft.map(([k, m]) => <li key={k}>{m}</li>)}</ul></Alert>
+                ) : (
+                  <Alert tone="info">الوقت يبدأ من لحظة التفعيل. وتأكد إن الكود <b dir="ltr">{form.store_coupon}</b> موجود في متجرك وشغّال.</Alert>
+                )}
+              </>
             )}
             {!account || account.status !== "active" ? <Alert tone="warn">لا يوجد حساب متصل ونشط — يمكنك الحفظ كمسودة، لكن التفعيل لن يعالج أحداثًا حقيقية قبل الربط.</Alert> : null}
             {forPost ? (
@@ -1013,11 +1188,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
               </>
             ) : (
             <>
-            <p>بعد التفعيل تُعالج الأحداث الجديدة فقط (الأحدث من لحظة التفعيل) ما لم تختر غير ذلك.</p>
+            {!lammaMode && <p>بعد التفعيل تُعالج الأحداث الجديدة فقط (الأحدث من لحظة التفعيل) ما لم تختر غير ذلك.</p>}
             <div className="flex flex-wrap gap-2">
               <button
                 className="btn btn-primary"
-                disabled={saving}
+                disabled={saving || lammaLeft.length > 0}
                 onClick={async () => {
                   const cid = await save();
                   if (!cid) return;
@@ -1028,7 +1203,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
               >
                 حفظ وتفعيل
               </button>
-              <button className="btn btn-ghost" disabled={saving} onClick={async () => (await save()) && navigate("/campaigns")}>حفظ كمسودة</button>
+              <button className="btn btn-ghost" disabled={saving || lammaLeft.length > 0} onClick={async () => (await save()) && navigate("/campaigns")}>حفظ كمسودة</button>
             </div>
             </>
             )}
@@ -1040,10 +1215,11 @@ export function CampaignWizard({ id }: { id: number | null }) {
   // ---- live phone preview (nothing is sent) ----
   const link = form.final_url || "";
   const strip = (t: string) => (link ? t.split(link).join("") : t);
-  const contentText = renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
+  const contentText = lammaMode ? withCode(renderTemplate(form.final_text || lammaExample(form), vars), form.store_coupon || "LAMMA99") + (link ? `\n${link}` : "") : renderTemplate(form.final_text || "تفضل 🎁 {{content_url}}", { ...vars, content_url: link }) + (link && !form.final_text.includes("{{content_url}}") ? `\n${link}` : "");
   const sampleText = testText || "أبغى الكورس";
   // The content link is delivered as a tappable button (Instagram does not open bare links in a first message).
   const contentBtn = contentLinkButton(contentText, form.final_url || null);
+  if (contentBtn && lammaMode) contentBtn.title = LAMMA_BUTTON;
   const invite = !form.require_follow && form.follow_invite ? form.follow_invite_text.trim() || "ونسعد بمتابعتك لحسابنا 💜" : "";
   const root = form.menu_root;
   const contentMsg = (note?: string): ChatMsg => menuMode && root ? ({
@@ -1078,13 +1254,20 @@ export function CampaignWizard({ id }: { id: number | null }) {
       dm.push({ from: "bot", text: strip(renderTemplate(form.link_ask_text.trim() || LINK_ASK_TEXT, vars)), buttons: [button], note: "رد خاص على التعليق" });
       dm.push({ from: "user", text: button });
       dm.push(contentMsg());
-    } else dm.push(contentMsg(isComment ? "رد خاص على التعليق" : undefined));
+    } else dm.push(contentMsg(lammaMode ? "يوصل للكل لما يكتمل العدد" : isComment ? "رد خاص على التعليق" : undefined));
     if (reminds) {
       const when = LINK_REMINDER_OPTIONS.find(([m]) => m === form.link_reminder_minutes)?.[1] ?? "لاحقًا";
       dm.push({ from: "bot", text: strip(renderTemplate(form.link_reminder_text.trim() || LINK_REMINDER_TEXT, vars)), buttons: [LINK_BUTTON_TITLE], note: `تذكير ${when}، إذا ما فتح الرابط` });
     }
   }
-  const comments: CommentMsg[] = isComment
+  const goal = form.lamma_target || 50;
+  const comments: CommentMsg[] = lammaMode
+    ? [
+        { username: "noura_t", text: "أنا معكم 🙋‍♀️" },
+        { username: "fahad.x", text: "معكم" },
+        ...(form.lamma_public ? [{ username: account?.username ?? "your_account", isOwner: true, text: lammaProgress(Math.max(1, Math.round(goal * 0.6)), goal, form.lamma_public_text) }] : []),
+      ]
+    : isComment
     ? [
         { username: "sara_test", text: sampleText },
         ...(form.public_reply_enabled
@@ -1141,11 +1324,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
       </header>
 
       {!id && (
-        <div className="flex gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:grid lg:max-w-[600px] lg:grid-cols-3 lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0" role="group" aria-label="طريقة الإعداد">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:grid lg:max-w-[860px] lg:grid-cols-4 lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0" role="group" aria-label="طريقة الإعداد">
           {([
             ["quick", "سريع", "zap", `${quickList.length} خطوات وتشتغل`],
             ["advanced", "متقدم", "sliders", "كل الخيارات"],
             ["menu", "قائمة تفاعلية", "buttons", "أزرار داخل الخاص"],
+            ...(forPost ? [] : [["lamma", "لمّة", "users", "يتجمعون وينزل السعر"] as const]),
           ] as const).map(([m, l, icon, hint]) => {
             const on = mode === m;
             return (
@@ -1154,18 +1338,20 @@ export function CampaignWizard({ id }: { id: number | null }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => !on && setMode(m)}
-                className={`flex min-h-[42px] min-w-0 flex-auto items-center justify-center gap-1.5 rounded-xl px-1.5 ring-inset transition lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-4 lg:py-3 lg:text-start ${on ? "bg-[var(--surface)] ring-2 ring-violet-600 lg:bg-violet-500/10 dark:ring-violet-400" : "lg:bg-[var(--surface)] lg:ring-1 lg:ring-[var(--border)] lg:hover:ring-violet-300"}`}
+                className={`flex min-h-[52px] min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start ring-inset transition lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-4 lg:py-3 lg:text-start ${on ? "bg-[var(--surface)] ring-2 ring-violet-600 lg:bg-violet-500/10 dark:ring-violet-400" : "lg:bg-[var(--surface)] lg:ring-1 lg:ring-[var(--border)] lg:hover:ring-violet-300"}`}
               >
                 <Icon name={icon} size={18} className={`shrink-0 max-[350px]:hidden ${on ? "text-violet-700 dark:text-violet-300" : "text-[var(--muted)]"}`} />
                 <span className="min-w-0">
-                  <b className={`font-display block whitespace-nowrap text-[13px] lg:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}</b>
-                  <span className="muted hidden text-xs leading-snug lg:block">{hint}</span>
+                  <b className={`font-display block whitespace-nowrap text-[13px] lg:text-[15px] ${on ? "text-violet-700 dark:text-violet-300" : ""}`}>{l}{m === "lamma" && <span className="me-0 ms-1.5 inline-block rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">متجر</span>}</b>
+                  <span className="muted block text-[11px] leading-snug lg:text-xs">{hint}</span>
                 </span>
               </button>
             );
           })}
         </div>
       )}
+
+      {!id && lammaMode && <p className="!mt-3 text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>}
 
       {/* Phones and tablets: where you are, what is next, and a bar whose parts open their step. */}
       <div className="lg:hidden">

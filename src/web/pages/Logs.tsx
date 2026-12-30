@@ -18,6 +18,7 @@ export const REASONS: Record<string, string> = {
   max_deliveries_reached: "بلغ حد التسليم للمستخدم",
   user_cooldown: "ضمن فترة الانتظار للمستخدم",
   declined: "قال «لا» لما سألناه عن الرابط",
+  lamma_ended: "انتهت اللمّة",
   user_hourly_limit: "تجاوز حد الساعة للمستخدم",
   flow_already_open: "يوجد مسار مفتوح لنفس المستخدم",
   plain_message_no_trigger: "رسالة عادية بدون مسار",

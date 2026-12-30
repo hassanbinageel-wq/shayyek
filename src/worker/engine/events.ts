@@ -5,6 +5,8 @@ import { clampCooldown, clampDeliveries } from "../../shared/limits";
 /** Reply flows one person may start per hour across all campaigns (fixed; no longer a setting). */
 export const USER_HOURLY_FLOWS = 4;
 import { all, first, getSetting, isUniqueViolation, run } from "../lib/db";
+import { LAMMA_JOINED } from "../../shared/lamma";
+import { joinLamma } from "./lamma";
 import { randomToken } from "../lib/crypto";
 import type { NormalizedEvent } from "../meta/webhook-parse";
 import {
@@ -243,6 +245,8 @@ async function isNextMedia(ctx: EngineContext, c: CampaignRow, account: AccountR
 /** Evaluates one campaign for one event. Returns null on match, or the skip reason. */
 async function evaluateCampaign(ctx: EngineContext, c: CampaignRow, ev: NormalizedEvent, forced: boolean, account: AccountRow): Promise<string | null> {
   if (!forced) {
+    // «لمّة» over: its post is free for the other automations again.
+    if (c.lamma && (!c.lamma_ends_at || c.lamma_closed_at || ctx.now() >= c.lamma_ends_at)) return "lamma_ended";
     if (c.schedule_start && ev.time < c.schedule_start) return "outside_schedule";
     if (c.schedule_end && ev.time > c.schedule_end) return "outside_schedule";
     if (!c.process_old_events && c.activated_at && ev.time < c.activated_at) return "event_before_activation";
@@ -311,15 +315,18 @@ async function triggerCampaign(
     const maxDeliveries = clampDeliveries(chosen.max_deliveries_per_user);
     const delivered = await first<{ n: number }>(
       ctx.db,
-      "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent'",
+      "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
       chosen.id,
       participant.id,
+      // A new round of a «لمّة» counts from its own start.
+      (chosen.lamma && chosen.lamma_started_at) || 0,
     );
     if ((delivered?.n ?? 0) >= maxDeliveries) {
       return { status: "ignored", reason: "max_deliveries_reached", campaignId: chosen.id };
     }
   }
-  {
+  // «لمّة» needs no wait between comments: a person counts once per round anyway.
+  if (!chosen.lamma) {
     const recent = await first(
       ctx.db,
       "SELECT id FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND created_at > ? LIMIT 1",
@@ -372,6 +379,10 @@ async function triggerCampaign(
   const flow = (await loadFlow(ctx.db, flowId))!;
   const common = { accountId: account.id, flowId, campaignId: chosen.id, isDemo: row.is_demo === 1 };
 
+  if (chosen.lamma) {
+    await joinLamma(ctx, chosen, flow);
+    return { status: "processed", reason: "campaign_matched", campaignId: chosen.id, flowId };
+  }
   const gated = followGated(chosen, account);
   const outOfStock = !!chosen.stock_out_at && chosen.stock_action === "waitlist";
   if (asksBeforeLink(chosen, gated) && !windowOpen(participant, now) && !outOfStock && (hasLink(chosen) || (await activeWheel(ctx.db, chosen.id, now)))) {
@@ -397,8 +408,10 @@ async function triggerCampaign(
 async function openFlows(db: D1Database, participantId: number): Promise<FlowRow[]> {
   return all<FlowRow>(
     db,
-    `SELECT * FROM conversation_flows WHERE participant_id = ? AND state NOT IN (${TERMINAL_SQL}) ORDER BY updated_at DESC, id DESC`,
+    // Someone waiting for a «لمّة» is not in a conversation: their messages go on as usual (menu, order status…).
+    `SELECT * FROM conversation_flows WHERE participant_id = ? AND state NOT IN (${TERMINAL_SQL}) AND COALESCE(state_reason, '') != ? ORDER BY updated_at DESC, id DESC`,
     participantId,
+    LAMMA_JOINED,
   );
 }
 

@@ -1,3 +1,5 @@
+import { LAMMA_BUTTON, lammaProgress, withCode } from "../../shared/lamma";
+import { lammaCount } from "./lamma";
 import { renderTemplate, claimsDelivery, contentLinkButton, LINK_BUTTON_TITLE, pickVariant, publicReplyVariants, SAFE_PUBLIC_REPLIES, withUtm } from "../../shared/template";
 import { TERMINAL_FLOW_STATES } from "../../shared/states";
 import { first, getSetting, run } from "../lib/db";
@@ -134,7 +136,10 @@ export function buildMessage(
       if (c.stock_out_at && c.stock_action === "waitlist") {
         return { text: stripContent(renderTemplate(c.out_of_stock_text?.trim() || OUT_OF_STOCK_TEXT, vars), c.final_url) };
       }
+      // «لمّة»: its message with the code; the smaller discount if the time ended first (the simulator shows the first).
+      const missed = !!c.lamma && !c.lamma_completed_at && !l.flow.is_demo;
       let body = c.final_text?.trim() ? c.final_text : "تفضل 🎁 {{content_url}}";
+      if (c.lamma) body = withCode(missed ? c.lamma_fallback_text ?? "" : body, missed ? c.lamma_fallback_code : c.store_coupon);
       // The link typed straight into the text gets the same tags.
       if (c.final_url) body = body.split(c.final_url).join("{{content_url}}");
       // UTM tags (unless turned off) so the store's own analytics credit the campaign.
@@ -150,7 +155,9 @@ export function buildMessage(
         // The plain-text fallback keeps the profile link; the button templates drop it from the text.
         return { text: `${text}\n\n${invite} ${link}`.trim(), linkButton, accountButton: { title: "👤 تابعنا", url: link } };
       }
-      return { text, linkButton: contentLinkButton(text, url) };
+      const button = contentLinkButton(text, url);
+      if (button && c.lamma) button.title = LAMMA_BUTTON;
+      return { text, linkButton: button };
     }
     case "opening":
       text = renderTemplate(c.opening_text || DEFAULTS.opening, vars);
@@ -543,9 +550,10 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
     if (l.campaign.max_deliveries_per_user > 0) {
       const d = await first<{ n: number }>(
         ctx.db,
-        "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent'",
+        "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
         l.campaign.id,
         l.participant.id,
+        (l.campaign.lamma && l.campaign.lamma_started_at) || 0,
       );
       if ((d?.n ?? 0) >= l.campaign.max_deliveries_per_user) return cancelFlowAndJob(ctx, job, owner, l, "max_deliveries_reached");
     }
@@ -593,7 +601,7 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
   // «عجلة الحظ»: the person's wheel link instead of the content link (while the wheel is on and the plan includes
   // the wheel — its own switch, not the draws). A wheel linked to the automation wins over its menu.
   let wheelMsg: typeof msg | null = null;
-  if (isContent && ctx.publicBaseUrl) {
+  if (isContent && ctx.publicBaseUrl && !l.campaign.lamma) {
     const wheel = await activeWheel(ctx.db, l.campaign.id, ctx.now());
     const ent = wheel ? await getEntitlement(ctx.db, l.account.tenant_id, ctx.now()) : null;
     if (wheel && ent && (ent.owner || (ent.active && ent.limits.wheel) || l.flow.is_demo === 1)) {
@@ -652,7 +660,8 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
       if (wait > 0 && !l.flow.is_demo && ctx.publicBaseUrl && msg.linkButton?.url.startsWith(trackedUrl(ctx, ""))) {
         await enqueue(ctx.db, { kind: "send_message", purpose: LINK_REMINDER, accountId: l.account.id, flowId: l.flow.id, campaignId: l.campaign.id, runAt: now + wait * 60_000, dedupKey: `linkremind:${l.flow.id}` }, now);
       }
-      if (ctx.notify && !l.flow.is_demo) {
+      // One notice when a «لمّة» completes, not one per person.
+      if (ctx.notify && !l.flow.is_demo && !l.campaign.lamma) {
         await ctx.notify(l.account.tenant_id, "delivery", `✅ استلم ${l.participant.username ? "@" + l.participant.username : "شخص"} محتوى أتمتة «${l.campaign.name}»`);
       }
     }
@@ -718,6 +727,11 @@ async function execPublicReply(ctx: EngineContext, job: JobRow, owner: string): 
   if (job.purpose === "fallback") {
     const pool = publicReplyVariants(l.campaign.public_reply_fallback_text);
     text = pool.length ? renderTemplate(pickVariant(pool, l.flow.id), vars) : "";
+  } else if (job.purpose === "lamma") {
+    // «وصلنا 31 من 50»: the number as it is now; nothing once it is reached or over.
+    const c = l.campaign;
+    const count = c.lamma_completed_at || c.lamma_closed_at ? Infinity : await lammaCount(ctx.db, c.id);
+    text = c.lamma_target && count < c.lamma_target ? lammaProgress(count, c.lamma_target, c.lamma_public_text) : "";
   } else {
     // A follow-gated campaign (or one that asks before the link) must not publicly claim delivery before the content was actually sent.
     const gated = followGated(l.campaign, l.account);

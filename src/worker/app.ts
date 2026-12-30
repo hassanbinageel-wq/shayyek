@@ -56,7 +56,7 @@ import {
   dmMenuSchema,
   featuredSchema,
   featureOrderSchema,
-  campaignInputSchema,
+  campaignInputSchema, lammaCols, lammaOnly,
   drawInputSchema,
   loginSchema,
   settingsSchema,
@@ -124,6 +124,7 @@ import { planChangeBlock, quoteUpgrade } from "./services/upgrades";
 import { allPacks, applyTopup, startTopup, topupHistory, topupSettings, topupState } from "./services/topups";
 import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, listOffers, markViewed, offerDiscount, offersFor, offerStats } from "./services/offers";
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
+import { LAMMA_COUNT_SQL, startLamma } from "./engine/lamma";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
 import { dataDeletionPage, deletionStatusPage, oauthResultPage, PAGE_CSP, pageLang, parseSignedRequest, privacyPage, refundPage, termsPage } from "./pages";
 import { DEFAULT_ORDER_TEXTS, ORDER_REPLY_SETTING, ORDER_TEXTS_SETTING, orderTexts } from "./services/orderstatus";
@@ -4352,7 +4353,8 @@ export function createApp() {
               (SELECT COUNT(DISTINCT f.participant_id) FROM conversation_flows f WHERE f.campaign_id = c.id AND f.is_demo = 0 AND f.state = 'content_sent') AS delivered_count,
               (SELECT m.thumbnail_url FROM campaign_media cm JOIN media_cache m ON m.media_id = cm.media_id WHERE cm.campaign_id = c.id AND m.thumbnail_url IS NOT NULL LIMIT 1) AS cover_url,
               (SELECT m.media_id FROM campaign_media cm JOIN media_cache m ON m.media_id = cm.media_id WHERE cm.campaign_id = c.id AND m.thumbnail_url IS NOT NULL LIMIT 1) AS cover_media_id,
-              (SELECT COUNT(*) FROM campaign_media cm WHERE cm.campaign_id = c.id) AS media_count
+              (SELECT COUNT(*) FROM campaign_media cm WHERE cm.campaign_id = c.id) AS media_count,
+              CASE WHEN c.lamma = 1 THEN ${LAMMA_COUNT_SQL} END AS lamma_count
          FROM campaigns c WHERE ${where.join(" AND ")} ORDER BY id DESC`,
       ...params,
     );
@@ -5092,6 +5094,14 @@ export function createApp() {
       warnings.push("الرد العام غير متاح في باقتك — حُفظت الأتمتة بدونه.");
     }
     if (d.track_clicks && !ent.limits.link_tracking) d.track_clicks = false;
+    // «لمّة»: its own message to everyone at once; the options that change who gets what do not apply to it.
+    if (d.lamma) {
+      lammaOnly(d);
+      if (d.lamma_public && !ent.limits.public_reply) {
+        d.lamma_public = false;
+        warnings.push("الرد العام غير متاح في باقتك — حُفظت اللمّة بدون «وصلنا كم».");
+      }
+    }
     // «ذكّر اللي ما ضغط الرابط»: only click tracking tells who opened the link.
     if (d.link_reminder_minutes > 0 && (!d.track_clicks || d.send_menu)) {
       d.link_reminder_minutes = 0;
@@ -5149,6 +5159,7 @@ export function createApp() {
       out_of_stock_text: d.out_of_stock_text || null,
       send_menu: d.send_menu ? 1 : 0,
       menu_root: d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
+      ...lammaCols(d),
       // "New posts from now on": the starting point is kept once set (or taken from the request), else it is now.
       next_media_only: nextOnly ? 1 : 0,
       auto_new_since: nextOnly ? nextSince : d.auto_new_media && d.type === "comment"
@@ -5183,6 +5194,8 @@ export function createApp() {
       if (!exists) return apiError(c, 404, "not_found", "الأتمتة غير موجودة");
       const prevUrl = exists.final_url;
       await run(c.env.DB, `UPDATE campaigns SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ? AND tenant_id = ?`, ...Object.values(cols), now, id, T(c));
+      // A running «لمّة» with another number of days ends that many days after it started.
+      if (d.lamma) await run(c.env.DB, "UPDATE campaigns SET lamma_ends_at = lamma_started_at + lamma_days * 86400000 WHERE id = ? AND tenant_id = ? AND lamma_started_at IS NOT NULL AND lamma_closed_at IS NULL", id, T(c));
       // Another product (or none): the old product's stock state no longer applies.
       await run(c.env.DB, "UPDATE campaigns SET stock_out_at = NULL, stock_paused = 0 WHERE id = ? AND tenant_id = ? AND stock_out_at IS NOT NULL AND COALESCE(final_url, '') != ?", id, T(c), prevUrl ?? "");
       campaignId = id;
@@ -5226,6 +5239,9 @@ export function createApp() {
       if (blocked) return blocked;
     }
     const { id: _id, status: _s, activated_at: _a, created_at: _c, updated_at: _u, deleted_at: _d, name, ...rest } = src;
+    // A copy of a «لمّة» is a new one: its own post, count and time.
+    if (rest.lamma && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "lamma", "اختر منشور واحد للمّة");
+    for (const k of ["lamma_started_at", "lamma_ends_at", "lamma_completed_at", "lamma_closed_at"]) rest[k] = null;
     if (p.data.media_ids) {
       rest.scope = "selected";
       rest.auto_new_media = 0;
@@ -5255,6 +5271,7 @@ export function createApp() {
           ? []
           : [c.env.DB.prepare("INSERT INTO campaign_media (campaign_id, media_id) SELECT ?, media_id FROM campaign_media WHERE campaign_id = ?").bind(r!.id, id)]),
     ]);
+    if (p.data.activate) await startLamma(c.env.DB, r!.id, now);
     await audit(c.env.DB, T(c), c.get("session").username, "campaign.duplicated", String(r!.id), { from: id, activate: p.data.activate });
     await recordUndo(c.env.DB, T(c), c.get("session").username, "campaign.duplicate", `campaign:${r!.id}`, `نسخ الأتمتة «${name}»`, { id: r!.id });
     return c.json({ id: r!.id, status });
@@ -5285,6 +5302,7 @@ export function createApp() {
     // «المنشور القادم فقط» counts from the moment it is turned on, as long as it has not attached yet.
     if (p.data.status === "active" && row.status !== "active")
       await run(c.env.DB, "UPDATE campaigns SET auto_new_since = ? WHERE id = ? AND tenant_id = ? AND next_media_only = 1 AND NOT EXISTS (SELECT 1 FROM campaign_media WHERE campaign_id = ?)", now, id, T(c), id);
+    if (p.data.status === "active" && row.status !== "active") await startLamma(c.env.DB, id!, now);
     let cancelled = 0;
     if (p.data.status !== "active") cancelled = await stopCampaignWork(c.env.DB, id!, now, "campaign_" + p.data.status);
     await audit(c.env.DB, T(c), c.get("session").username, `campaign.${p.data.status}`, String(id), { cancelled });
@@ -6637,10 +6655,11 @@ export function createApp() {
         require_follow: bool(raw.require_follow), follow_invite: bool(raw.follow_invite), public_reply_enabled: bool(raw.public_reply_enabled), process_old_events: bool(raw.process_old_events),
         // Saved in the database as 0/1 (or JSON text): without this the whole campaign fails the check and is skipped.
         track_clicks: raw.track_clicks === undefined || bool(raw.track_clicks), utm: raw.utm === undefined || bool(raw.utm), auto_new_media: bool(raw.auto_new_media),
-        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
+        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), lamma: bool(raw.lamma), lamma_public: bool(raw.lamma_public), lamma_fallback: bool(raw.lamma_fallback), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
       });
       if (!parsed.success) continue;
       const d = parsed.data;
+      if (d.lamma) lammaOnly(d);
       const r = await first<{ id: number }>(
         c.env.DB,
         `INSERT INTO campaigns (tenant_id, name, type, status, priority, scope, match_all, unify_alef, include_replies, require_follow, follow_invite, follow_invite_text, opening_text, follow_request_text,
@@ -6661,6 +6680,8 @@ export function createApp() {
         +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
         d.link_reminder_minutes, d.link_reminder_text || null, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
       );
+      const lc = lammaCols(d);
+      await run(c.env.DB, `UPDATE campaigns SET ${Object.keys(lc).map((k) => `${k} = ?`).join(", ")} WHERE id = ? AND tenant_id = ?`, ...Object.values(lc), r!.id, T(c));
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),
         ...d.media_ids.map((m) => c.env.DB.prepare("INSERT OR IGNORE INTO campaign_media (campaign_id, media_id) VALUES (?, ?)").bind(r!.id, m)),

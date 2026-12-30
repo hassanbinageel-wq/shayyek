@@ -1,3 +1,4 @@
+import { lammaMissing } from "./lamma";
 import { reminderMissing } from "./linkreminder";
 import { z } from "zod";
 import { clampCooldown, clampDeliveries } from "./limits";
@@ -33,6 +34,9 @@ const menuNodeSchema: z.ZodType<MenuNodeIn> = z.lazy(() =>
     children: z.array(menuNodeSchema).max(13),
   }),
 );
+
+/** On/off columns that older apps send back as they loaded them (0/1). */
+const flag = z.union([z.boolean(), z.literal(0), z.literal(1)]).default(false).transform(Boolean);
 
 export const campaignInputSchema = z
   .object({
@@ -99,18 +103,30 @@ export const campaignInputSchema = z
     /** «قائمة تفاعلية»: the matching comment gets this campaign's own menu (`menu_root`) instead of a content message. */
     send_menu: z.boolean().default(false),
     menu_root: menuNodeSchema.nullable().optional(),
+    /** «لمّة»: the code (store_coupon) to everyone who commented, once enough people did. */
+    lamma: flag,
+    lamma_target: z.number().int().nullable().optional(),
+    lamma_days: z.number().int().nullable().optional(),
+    lamma_price_now: z.number().max(1_000_000).nullable().optional(),
+    lamma_price: z.number().max(1_000_000).nullable().optional(),
+    lamma_public: flag,
+    lamma_public_text: optText(200),
+    lamma_fallback: flag,
+    lamma_fallback_text: optText(900),
+    lamma_fallback_code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "كود الخصم: حروف إنجليزية وأرقام فقط").nullable().optional(),
   })
   .superRefine((c, ctx) => {
     if (!c.match_all && !c.keywords.some((k) => k.kind === "include") && c.type !== "story_mention") {
       ctx.addIssue({ code: "custom", path: ["keywords"], message: "أضف كلمة تشغيل واحدة على الأقل أو فعّل «جميع التعليقات/الردود»" });
     }
-    if (c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post)) && !(c.next_media_only && c.type !== "story_mention")) {
+    for (const [path, message] of lammaMissing(c)) ctx.addIssue({ code: "custom", path: [path], message });
+    if (!c.lamma && c.scope === "selected" && c.media_ids.length === 0 && !(c.type === "comment" && (c.auto_new_media || c.for_scheduled_post)) && !(c.next_media_only && c.type !== "story_mention")) {
       ctx.addIssue({ code: "custom", path: ["media_ids"], message: "اختر منشورًا أو ستوري واحدة على الأقل" });
     }
     if (c.send_menu && !c.menu_root) {
       ctx.addIssue({ code: "custom", path: ["menu_root"], message: "ابنِ القائمة التفاعلية (الرسالة الأولى وزر واحد على الأقل)" });
     }
-    if (!c.send_menu && !c.final_text.trim() && !c.final_url) {
+    if (!c.send_menu && !c.lamma && !c.final_text.trim() && !c.final_url) {
       ctx.addIssue({ code: "custom", path: ["final_text"], message: "حدد المحتوى النهائي (نص أو رابط)" });
     }
     for (const f of reminderMissing(c, c.require_follow)) {
@@ -344,3 +360,18 @@ export const brandingSchema = z.object({
 });
 export const featureOrderSchema = z.object({ order: z.array(z.string().max(40)).max(60) });
 export const featuredSchema = z.object({ plan_id: z.string().max(20).nullable(), label: shortText(30).min(1, "اكتب نص الشارة") });
+
+/** A «لمّة» is comments on its one post with one message each: what belongs to the other kinds is switched off. */
+export function lammaOnly(d: CampaignInput): void {
+  Object.assign(d, {
+    scope: "selected", auto_new_media: false, next_media_only: false, for_scheduled_post: undefined, include_replies: false, require_follow: false, follow_invite: false,
+    send_menu: false, menu_root: null, link_reminder_minutes: 0, public_reply_enabled: false, public_reply_on_dm_fail: "none", process_old_events: false,
+    schedule_start: null, schedule_end: null, max_deliveries_per_user: 1, stock_action: "notify",
+  } satisfies Partial<CampaignInput>);
+}
+
+export const lammaCols = (d: CampaignInput) => ({
+  lamma: d.lamma ? 1 : 0, lamma_target: d.lamma_target ?? null, lamma_days: d.lamma_days ?? null, lamma_price_now: d.lamma_price_now ?? null, lamma_price: d.lamma_price ?? null,
+  lamma_public: d.lamma_public ? 1 : 0, lamma_public_text: d.lamma_public_text || null,
+  lamma_fallback: d.lamma_fallback ? 1 : 0, lamma_fallback_text: d.lamma_fallback_text || null, lamma_fallback_code: d.lamma_fallback_code?.toUpperCase() || null,
+});
