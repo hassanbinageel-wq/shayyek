@@ -32,9 +32,9 @@ function daily(rows: Array<{ d: number; n: number }> | undefined, days: number):
 
 export function DashboardPage() {
   const [days, setDays] = useState(7);
-  const { data, loading, error, reload } = useAsync(() => api("/api/dashboard?days=" + days), [days]);
+  const { data, loading, error, reload } = useAsync(() => api("/api/dashboard?days=" + days), [days], undefined, "/api/dashboard?" + days);
   // undefined = not known yet, null = could not be read: neither may be shown as "not linked".
-  const { data: fbInfo } = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  const { data: fbInfo } = useAsync(() => api<any>("/api/facebook").catch(() => null), [], undefined, "/api/facebook");
   const [busy, setBusy] = useState(false);
 
   const chartDays = Math.max(days, 7);
@@ -279,6 +279,8 @@ function GettingStarted({ fb, connected, igName, total, active }: { fb: any; con
         fbPage ? api<{ rules: Array<{ status: string }> }>("/api/facebook/rules").catch(() => null) : null,
       ]),
     [!!fbPage],
+    undefined,
+    `first-steps|${!!fbPage}`,
   );
   // Shown only when every answer is in, so a customer who finished the steps never sees them flash on refresh.
   if (!more || (!connected && !fb) || (fbPage && !more[1])) return null;
@@ -363,7 +365,7 @@ const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "ما
 /** «كم جابت لك شيّك»: one clear number per thing the automation did this month (or last month), with a copy-to-share. */
 function ValueCard() {
   const [back, setBack] = useState<0 | 1>(0);
-  const { data } = useAsync(() => api<any>(`/api/growth/value?back=${back}`).catch(() => null), [back]);
+  const { data } = useAsync(() => api<any>(`/api/growth/value?back=${back}`).catch(() => null), [back], undefined, `/api/growth/value?${back}`);
   if (!data) return null;
   const n = (v: number) => Math.round(v).toLocaleString("en-US");
   const cur = data.store?.currency === "SAR" || !data.store?.currency ? "ر.س" : data.store.currency;

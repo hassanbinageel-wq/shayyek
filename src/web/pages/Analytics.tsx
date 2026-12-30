@@ -62,6 +62,9 @@ export function AnalyticsPage() {
         return d;
       }),
     [qs.toString()],
+    undefined,
+    // «to» is this very moment: the last copy is kept by its day.
+    `/api/analytics?${[range.from, Math.floor(range.to / DAY), heat, campaign, media, type].join("|")}`,
   );
   const periodLabel = `${fmtDate(range.from)} — ${fmtDate(range.to)}`;
   const o = data?.overview;
@@ -273,7 +276,7 @@ function SectionTitle({ platform, title }: { platform: "instagram" | "facebook";
 /** Facebook: what Shayyek recorded on the connected Page (comments, automatic replies, Messenger). */
 function FacebookAnalytics({ range, heading }: { range: { from: number; to: number }; heading: boolean }) {
   const fbx = useFacebookExtras();
-  const { data, loading, error } = useAsync(() => api<any>(`/api/facebook/analytics?from=${range.from}&to=${range.to}`), [range.from, range.to]);
+  const { data, loading, error } = useAsync(() => api<any>(`/api/facebook/analytics?from=${range.from}&to=${range.to}`), [range.from, range.to], undefined, `/api/facebook/analytics?${range.from}|${Math.floor(range.to / DAY)}`);
   const labels = useMemo(
     () => (data?.series ?? []).map((d: any) => new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day * DAY + 12 * 3_600_000))),
     [data],

@@ -9,7 +9,7 @@ import { Alert, Card, Field, Modal, Spinner, Stat, fmtTime, toast, useAsync } fr
 
 /** The Facebook status for the extras: open (owner until Meta approves) and whether the Page granted each permission. */
 export function useFacebookExtras() {
-  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), [], undefined, "/api/facebook");
   const d = fb.data;
   const avail = !!d?.allowed && !!d?.page;
   return { avail, open: avail && !!d?.extras?.open, posts: avail && !!d?.extras?.posts, insights: avail && !!d?.extras?.insights, loading: fb.loading };

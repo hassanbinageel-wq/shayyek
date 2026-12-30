@@ -230,17 +230,17 @@ export function CampaignsPage() {
   const [type, setType] = useState("");
   const [copyFor, setCopyFor] = useState<any>(null);
   // Facebook: offered once the plan includes it and a page is connected (owner-only until opened to customers).
-  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), [], undefined, "/api/facebook");
   const fbAvail = !!fb.data?.allowed && !!fb.data?.page;
   const [platformF, setPlatformF] = useState("");
   const [choose, setChoose] = useState(false);
   const [fbLog, setFbLog] = useState(false);
   // Facebook automations are listed with the Instagram ones (same cards, same filters).
-  const fbRules = useAsync(() => (fbAvail ? api<FbRulesData>("/api/facebook/rules") : Promise.resolve(null)), [fbAvail]);
+  const fbRules = useAsync(() => (fbAvail ? api<FbRulesData>("/api/facebook/rules") : Promise.resolve(null)), [fbAvail], undefined, fbAvail ? "/api/facebook/rules" : undefined);
   // WhatsApp: offered once the plan includes it and a number is connected (owner-only until opened to customers).
-  const wa = useAsync(() => api<any>("/api/whatsapp").catch(() => null), []);
+  const wa = useAsync(() => api<any>("/api/whatsapp").catch(() => null), [], undefined, "/api/whatsapp");
   const waAvail = !!wa.data?.allowed && !!wa.data?.account;
-  const waRules = useAsync(() => (waAvail ? api<WaRulesData>("/api/whatsapp/rules") : Promise.resolve(null)), [waAvail]);
+  const waRules = useAsync(() => (waAvail ? api<WaRulesData>("/api/whatsapp/rules") : Promise.resolve(null)), [waAvail], undefined, waAvail ? "/api/whatsapp/rules" : undefined);
   const [waEdit, setWaEdit] = useState<WaRule | null | undefined>(undefined);
   // #/campaigns?new=1 opens the platforms; ?wa=new («واتساب» picked elsewhere, or from the bottom bar here) opens its editor.
   useEffect(() => {
@@ -284,6 +284,8 @@ export function CampaignsPage() {
   const { data, loading, error, reload } = useAsync(
     () => (hasPlatform("instagram") ? api<any[]>(`/api/campaigns?q=${encodeURIComponent(q)}&status=${status}&type=${type}`) : Promise.resolve([] as any[])),
     [q, status, type],
+    undefined,
+    `/api/campaigns?${q}|${status}|${type}`,
   );
 
   const act = async (fn: () => Promise<unknown>, msg: string) => {
@@ -336,7 +338,7 @@ export function CampaignsPage() {
           </div>
         </section>
       )}
-      <NewAutomationChooser open={choose} onClose={() => setChoose(false)} channels={fb.loading || wa.loading ? null : { fb: fbAvail, wa: waAvail }} onWhatsapp={() => setWaEdit(null)} />
+      <NewAutomationChooser open={choose} onClose={() => setChoose(false)} channels={(fb.loading && !fb.data) || (wa.loading && !wa.data) ? null : { fb: fbAvail, wa: waAvail }} onWhatsapp={() => setWaEdit(null)} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Icon name="search" size={17} className="muted absolute right-3 top-1/2 -translate-y-1/2" />

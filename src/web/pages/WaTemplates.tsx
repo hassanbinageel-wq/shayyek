@@ -82,9 +82,9 @@ function DiffBox() {
 
 /** WhatsApp message templates on the customer's own WhatsApp Business account: list, create, test send, delete. */
 export function WaTemplatesPage() {
-  const wa = useAsync(() => api<any>("/api/whatsapp"), []);
+  const wa = useAsync(() => api<any>("/api/whatsapp"), [], undefined, "/api/whatsapp");
   const connected = !!wa.data?.account;
-  const list = useAsync(() => (connected ? api<{ templates: Tpl[] }>("/api/whatsapp/templates") : Promise.resolve(null)), [connected]);
+  const list = useAsync(() => (connected ? api<{ templates: Tpl[] }>("/api/whatsapp/templates") : Promise.resolve(null)), [connected], undefined, connected ? "/api/whatsapp/templates" : undefined);
   const [edit, setEdit] = useState<{ name: string; category: "MARKETING" | "UTILITY"; header: string; body: string; footer: string; examples: string[] } | null>(null);
   const [send, setSend] = useState<{ t: Tpl; to: string; params: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,7 +116,9 @@ export function WaTemplatesPage() {
       <TemplateTabs active="whatsapp" showWa />
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_320px]">
       <div className="min-w-0">
-      {!connected ? (
+      {(wa.loading && !wa.data) || (connected && !list.data && !list.error) ? (
+        <Spinner />
+      ) : !connected ? (
         <Alert tone="warn">اربط رقم واتساب أول من <Link to="/connection" className="font-semibold underline">الربط</Link>.</Alert>
       ) : list.loading && !list.data ? (
         <Spinner />

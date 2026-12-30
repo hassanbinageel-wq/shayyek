@@ -3,7 +3,7 @@ import { askConfirm } from "../components/Confirm";
 import { api } from "../api";
 import { TemplateText, VariableChips } from "../components/Variables";
 import { Alert, Card, Field, Modal, PageHeader, Spinner, toast, useAsync } from "../components/ui";
-import { hasPlatform } from "../lib/me";
+import { hasPlatform, me } from "../lib/me";
 import { TemplateTabs } from "./WaTemplates";
 
 const KINDS: Record<string, string> = {
@@ -17,7 +17,7 @@ const KINDS: Record<string, string> = {
 };
 
 export function TemplatesPage() {
-  const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/templates"), []);
+  const { data, loading, error, reload } = useAsync(() => api<any[]>("/api/templates"), [], undefined, "/api/templates");
   const [edit, setEdit] = useState<any | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   // At the cursor (or in place of the selected words), then the cursor goes after it.
@@ -32,7 +32,9 @@ export function TemplatesPage() {
       el?.setSelectionRange(from + code.length, from + code.length);
     });
   };
-  const wa = useAsync(() => (hasPlatform("whatsapp") ? api<any>("/api/whatsapp").catch(() => null) : Promise.resolve(null)), []);
+  // The shell already knows whether a number is connected; on a fresh open of this page, it is asked with the list and both show together.
+  const wa = useAsync(() => api<any>("/api/account").then((r) => !!r.whatsapp).catch(() => false), [], hasPlatform("whatsapp") ? me.wa : false);
+  const first = (loading && !data) || wa.data === undefined;
 
   const save = async () => {
     try {
@@ -50,13 +52,13 @@ export function TemplatesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="القوالب" subtitle="نصوص جاهزة تُدرج في الأتمتة. تُرسل كنص عادي فقط." actions={<button className="btn btn-primary" onClick={() => setEdit({ kind: "public", name: "", body: "" })}>+ قالب جديد</button>} />
-      <TemplateTabs active="texts" showWa={!!wa.data?.account} />
-      <Card>
+      <TemplateTabs active="texts" showWa={!!wa.data} />
+      {!first && <Card>
         <h2 className="text-[15.5px] font-bold">كلمات تتبدّل لحالها</h2>
         <p className="muted mb-3 text-sm">اضغط وحدة، ويفتح لك قالب جديد فيها.</p>
         <VariableChips onPick={(code) => setEdit({ kind: code.includes("content_url") ? "final" : "public", name: "", body: code })} />
-      </Card>
-      {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : (
+      </Card>}
+      {first ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {data!.map((t) => (
             <Card key={t.id} title={t.name} action={<span className="surface-2 rounded-full px-2 py-0.5 text-xs">{KINDS[t.kind] ?? t.kind}</span>}>

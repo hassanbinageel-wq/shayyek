@@ -8,7 +8,7 @@ export type Platform = "" | "instagram" | "facebook";
 
 /** Facebook is shown only when it is open for this customer and a Page is connected. */
 export function useFacebookAvail(): boolean {
-  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), []);
+  const fb = useAsync(() => api<any>("/api/facebook").catch(() => null), [], undefined, "/api/facebook");
   return !!fb.data?.allowed && !!fb.data?.page;
 }
 

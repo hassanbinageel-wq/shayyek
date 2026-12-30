@@ -269,7 +269,7 @@ function dateHint(ms: number | null | undefined, tz: string): string {
 }
 
 export function DrawsHomePage() {
-  const { data: draws, reload: reloadDraws } = useAsync(() => api<any[]>("/api/draws"), []);
+  const { data: draws, reload: reloadDraws } = useAsync(() => api<any[]>("/api/draws"), [], undefined, "/api/draws");
   const removeDraw = async (d: any) => {
     const done = d.status !== "draft";
     if (!(await askConfirm({ title: `حذف «${d.name}» من السجل؟`, message: `${done ? "ينحذف مع فائزيه وبطاقاتهم، وما يُحسب في «استبعاد الفائزين السابقين».\n" : ""}ما يمكن التراجع.`, confirmLabel: "حذف السحب", danger: true }))) return;

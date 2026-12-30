@@ -287,7 +287,7 @@ function Winners({ cid, name, onClose }: { cid: number; name: string; onClose: (
 }
 
 export function WheelsPage() {
-  const { data, reload } = useAsync(() => api<{ allowed: boolean; wheels: any[]; campaigns: Array<{ id: number; name: string; status: string; type: string }> }>("/api/wheels"), []);
+  const { data, reload } = useAsync(() => api<{ allowed: boolean; wheels: any[]; campaigns: Array<{ id: number; name: string; status: string; type: string }> }>("/api/wheels"), [], undefined, "/api/wheels");
   const [edit, setEdit] = useState<number | null | "new">(null);
   const [winners, setWinners] = useState<{ cid: number; name: string } | null>(null);
   const [testing, setTesting] = useState<number | null>(null);

@@ -23,6 +23,7 @@ import { canOpenPage } from "../shared/staff";
 import { connectBackQuery, readConnectBack } from "../shared/connectback";
 import { hasPerm, setMe } from "./lib/me";
 import { askConfirm } from "./components/Confirm";
+import { clearCache } from "./lib/cache";
 import { clearAllDrafts } from "./lib/wizardDraft";
 import { LockedPage } from "./components/LockedPage";
 import { LOCKED_PAGES } from "./lib/locked";
@@ -264,7 +265,7 @@ export function App() {
       setIsOwner(!!me.is_owner);
       setRole(me.role ?? "owner");
       setPerms(me.perms ?? []);
-      setMe({ username: me.username, role: me.role ?? "owner", perms: me.perms ?? [], platforms: me.platforms ?? null, display_name: me.display_name ?? null, is_owner: !!me.is_owner });
+      setMe({ username: me.username, role: me.role ?? "owner", perms: me.perms ?? [], platforms: me.platforms ?? null, display_name: me.display_name ?? null, is_owner: !!me.is_owner, wa: undefined });
       if (me.role === "staff") {
         setSub(null);
         setLimits(null);
@@ -319,6 +320,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => { if (auth === "out") clearCache(); }, [auth]);
   useEffect(() => setMenuOpen(false), [route]);
   const [flash, setFlash] = useState(false);
   const usageAt = useRef<{ at: number; req: any }>({ at: 0, req: null });
@@ -328,7 +330,7 @@ export function App() {
     let alive = true;
     const load = () => {
       Promise.all([
-        api<any>("/api/account").then((r) => ({ ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null, wa: r.whatsapp ?? null })).then((account) => { if (alive) setShell((s) => ({ ...s, account })); }).catch(() => undefined),
+        api<any>("/api/account").then((r) => (setMe({ wa: !!r.whatsapp }), { ...(r.account ?? {}), ig: r.account?.status === "active", fb: r.facebook ?? null, wa: r.whatsapp ?? null })).then((account) => { if (alive) setShell((s) => ({ ...s, account })); }).catch(() => undefined),
         api<{ unread: number }>("/api/inbox-unread").then((r) => r.unread).catch(() => 0),
         // The usage bar changes slowly: asked at most every 10 minutes (its counts read many rows).
         isOwner && Date.now() - usageAt.current.at > 600_000

@@ -1,3 +1,4 @@
+import { cacheGen, readCache, writeCache } from "../lib/cache";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AR_LABELS } from "../../shared/states";
@@ -405,8 +406,9 @@ export function useTogether<T extends Record<string, () => Promise<any>>>(calls:
 }
 
 /** `initial`: the answer is already here (see useTogether), so nothing is asked until a change or a reload. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>(() => (initial === undefined ? { loading: true } : { data: initial, loading: false }));
+/** Loads data for a page. With `key`, coming back shows the last copy at once while the fresh one loads (lib/cache). */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T, key?: string) {
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>(() => (initial === undefined ? { data: readCache<T>(key), loading: true } : { data: initial, loading: false }));
   const [tick, setTick] = useState(0);
   const have = useRef(initial !== undefined);
   useEffect(() => {
@@ -415,9 +417,14 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T) 
       return;
     }
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
+    const asked = cacheGen();
+    const kept = readCache<T>(key);
+    setState((s) => ({ ...s, ...(kept === undefined ? {} : { data: kept }), loading: true }));
     fn().then(
-      (data) => alive && setState({ data, loading: false }),
+      (data) => {
+        writeCache(key, data, asked);
+        if (alive) setState({ data, loading: false });
+      },
       (e) => alive && setState({ error: e?.message ?? String(e), loading: false }),
     );
     return () => {

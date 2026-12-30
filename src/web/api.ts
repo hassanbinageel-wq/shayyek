@@ -1,4 +1,5 @@
 import { API_BASE, deviceToken, isNative, PLAY_BUILD } from "./platform";
+import { changesPages, clearCache } from "./lib/cache";
 import { needsHumanCheck, takeTurnstileToken } from "./lib/turnstile";
 
 export class ApiError extends Error {
@@ -59,6 +60,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   } catch {
     throw new ApiError(0, "network", "تعذر الاتصال بالخادم. تحقق من الإنترنت.");
   }
+  if (changesPages(method, path)) clearCache();
   if (res.status === 401 && !path.startsWith("/api/auth/login")) onUnauthorized?.();
   if (opts.raw) {
     if (!res.ok) throw new ApiError(res.status, "http", `HTTP ${res.status}`);

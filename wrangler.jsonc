@@ -12,6 +12,8 @@
     { "pattern": "shayyek.sa", "custom_domain": true },
     { "pattern": "www.shayyek.sa", "custom_domain": true }
   ],
+  // The server code runs near the database (each page makes several queries); the site's files stay at the visitor's edge.
+  "placement": { "mode": "smart" },
   "observability": { "enabled": true },
   // Static PWA assets built by Vite. The Worker handles only the listed paths first.
   "assets": {
