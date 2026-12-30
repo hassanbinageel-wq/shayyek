@@ -263,10 +263,12 @@ export async function subscribeWebhooks(env: Env, accountId: number, token?: str
  * so comments and messages keep arriving without the customer doing anything. Tells the customer only when
  * the automatic fix fails. An auth error is left to the token refresh / re-connect path.
  */
-export async function ensureWebhookSubscriptions(env: Env): Promise<{ checked: number; fixed: number; failed: number }> {
+export async function ensureWebhookSubscriptions(env: Env, slice?: number): Promise<{ checked: number; fixed: number; failed: number }> {
   const rows = await env.DB.prepare(
-    "SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL",
-  ).all<AccountRow & { webhook_status: string | null }>();
+    `SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL${slice === undefined ? "" : " AND tenant_id % 60 = ?"}`,
+  )
+    .bind(...(slice === undefined ? [] : [slice]))
+    .all<AccountRow & { webhook_status: string | null }>();
   const meta = metaClient(env);
   const out = { checked: 0, fixed: 0, failed: 0 };
   for (const acc of rows.results ?? []) {
@@ -297,11 +299,11 @@ export async function ensureWebhookSubscriptions(env: Env): Promise<{ checked: n
  * Re-reads the connected account's profile (username, name, picture). Instagram profile-picture URLs are signed
  * CDN links that expire, so the stored one is refreshed daily and whenever the app sees it broken.
  */
-export async function refreshAccountProfiles(env: Env, tenantId?: number): Promise<number> {
+export async function refreshAccountProfiles(env: Env, tenantId?: number, slice?: number): Promise<number> {
   const rows = await env.DB.prepare(
-    `SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL${tenantId ? " AND tenant_id = ?" : ""}`,
+    `SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL${tenantId ? " AND tenant_id = ?" : ""}${slice === undefined ? "" : " AND tenant_id % 60 = ?"}`,
   )
-    .bind(...(tenantId ? [tenantId] : []))
+    .bind(...(tenantId ? [tenantId] : []), ...(slice === undefined ? [] : [slice]))
     .all<AccountRow>();
   let n = 0;
   for (const acc of rows.results ?? []) {
@@ -324,13 +326,14 @@ export async function refreshAccountProfiles(env: Env, tenantId?: number): Promi
 }
 
 /** Refreshes long-lived tokens that expire within 15 days (tokens must be ≥ 24h old to refresh). */
-export async function refreshExpiringTokens(env: Env): Promise<number> {
+/** `slice` (0–59): only the customers of that minute (the daily work is spread over an hour). */
+export async function refreshExpiringTokens(env: Env, slice?: number): Promise<number> {
   const now = Date.now();
   const rows = await env.DB.prepare(
     `SELECT * FROM instagram_accounts WHERE is_demo = 0 AND status = 'active' AND token_ciphertext IS NOT NULL
-       AND (token_expires_at IS NULL OR token_expires_at < ?) AND (token_refreshed_at IS NULL OR token_refreshed_at < ?)`,
+       AND (token_expires_at IS NULL OR token_expires_at < ?) AND (token_refreshed_at IS NULL OR token_refreshed_at < ?)${slice === undefined ? "" : " AND tenant_id % 60 = ?"}`,
   )
-    .bind(now + 15 * 86_400_000, now - 86_400_000)
+    .bind(now + 15 * 86_400_000, now - 86_400_000, ...(slice === undefined ? [] : [slice]))
     .all<AccountRow>();
   let n = 0;
   for (const acc of rows.results ?? []) {

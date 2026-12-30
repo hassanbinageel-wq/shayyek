@@ -1,4 +1,5 @@
 import type { NormalizedEvent } from "../meta/webhook-parse";
+import { all } from "../lib/db";
 /**
  * Durably stores events and their processing jobs in ONE D1 batch (a single transaction).
  * Duplicates (same dedup key) are ignored by UNIQUE constraints, so Meta retries are harmless.
@@ -48,8 +49,8 @@ export async function storeEvents(
     stmts.push(
       db
         .prepare(
-          `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at)
-           SELECT NULL, 'process_event', id, ?, ?, ?, 'pending', 0, 5, ?, ?, ? FROM webhook_events WHERE dedup_key = ?`,
+          `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at, turn)
+           SELECT NULL, 'process_event', id, ?, ?, ?, 'pending', 0, 5, ?, ?, ?, COALESCE((SELECT a.id FROM instagram_accounts a WHERE a.ig_user_id = account_ig_id), 0) FROM webhook_events WHERE dedup_key = ?`,
         )
         .bind(
           `evt:${dedupKey}`,
@@ -68,4 +69,11 @@ export async function storeEvents(
   }
   await db.batch(stmts);
   return events.length;
+}
+
+/** The accounts these events are for: their webhook answers them first (engine/executor `prefer`). */
+export async function accountsOf(db: D1Database, events: NormalizedEvent[]): Promise<number[]> {
+  const ids = [...new Set(events.map((e) => e.accountIgId))].slice(0, 50);
+  if (!ids.length) return [];
+  return (await all<{ id: number }>(db, `SELECT id FROM instagram_accounts WHERE ig_user_id IN (${ids.map(() => "?").join(",")})`, ...ids)).map((r) => r.id);
 }

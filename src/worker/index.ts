@@ -19,6 +19,8 @@ import { cleanupSupportFiles } from "./services/support";
 import { refreshDisposableDomains } from "./lib/disposable";
 import { runLammas } from "./engine/lamma";
 import { closeRaces } from "./engine/race";
+import { cfPlan } from "./services/usage";
+import { fullRun } from "./lib/turns";
 import { runMonthlyReports } from "./services/monthlyreport";
 
 const app = createApp();
@@ -48,10 +50,11 @@ export async function expireFlows(db: D1Database, now = Date.now()): Promise<voi
  *  - rows that carry dedup keys (events, jobs) are only deleted after max(retention, dedup_retention) days,
  *    so duplicate protection keeps working for the whole window in which Meta may redeliver.
  */
-export async function cleanup(db: D1Database, now = Date.now()): Promise<void> {
+export async function cleanup(db: D1Database, now = Date.now(), slice?: number): Promise<void> {
   // Each customer's data follows that customer's retention settings.
-  const tenants = await all<{ id: number }>(db, "SELECT id FROM tenants ORDER BY id");
+  const tenants = await all<{ id: number }>(db, "SELECT id FROM tenants WHERE (? IS NULL OR id % 60 = ?) ORDER BY id", slice ?? null, slice ?? null);
   for (const t of tenants) await cleanupTenant(db, t.id, now);
+  if (slice !== undefined && slice !== 17) return;
   // Events of Instagram accounts that no customer has (never connected or removed): the owner's retention.
   const retention = await getSetting(db, OWNER_TENANT, "retention_days", 90);
   const dedup = await getSetting(db, OWNER_TENANT, "dedup_retention_days", 30);
@@ -106,67 +109,101 @@ async function cleanupTenant(db: D1Database, tenantId: number, now: number): Pro
   ]);
 }
 
+/** The crons of wrangler.jsonc: every minute the chores (default); the queue alone, twice every minute; the daily hour. */
+export const QUEUE_CRONS = ["*/2 * * * *", "1-59/2 * * * *", "*/3 * * * *", "1-59/3 * * * *", "2-59/3 * * * *"];
+/** Together: once every minute. */
+export const ALERT_CRONS = ["*/4 * * * *", "1-59/4 * * * *", "2-59/4 * * * *", "3-59/4 * * * *"];
+export const DAILY_CRON = "* 3 * * *";
+
+/** One run for the queue only: several accounts at once, stopping well inside a run's limits (time, queries, requests). */
+export async function runQueueOnly(env: Env, o: { deadlineMs?: number; context?: typeof engineContext } = {}): Promise<{ processed: number; queries: number }> {
+  const run = fullRun(env, o.context ?? engineContext);
+  const r = await runQueue(run.ctx, { lanes: 5, maxJobs: 200, includeDemo: false, deadlineMs: o.deadlineMs ?? 45_000, budget: run.budget });
+  return { processed: r.processed, queries: run.queries() };
+}
+
+/** Notices and reports to the customers and the owner. A run of its own on the paid plan: it grows with the number of customers. */
+async function runAlerts(env: Env): Promise<void> {
+  await runNotifications(env).catch((e) => console.error("notifications", sanitize(String(e))));
+  await runPlanAlerts(env, Date.now(), true).catch((e) => console.error("plan alerts", sanitize(String(e))));
+  // An Instagram account connected without all the permissions: one message to the customer after 15 minutes.
+  await runScopeAlerts(env).catch((e) => console.error("scope alerts", sanitize(String(e))));
+  await notifyEndedSubscriptions(env).catch((e) => console.error("ended subscriptions", sanitize(String(e))));
+  await notifyReferralRewards(env).catch((e) => console.error("referral notices", sanitize(String(e))));
+  // A thank-you message on the bell ~5 minutes after a customer signs up.
+  await runWelcomeMessages(env).catch((e) => console.error("welcome", sanitize(String(e))));
+  // «كم جابت لك شيّك» by email when a customer's 30-day cycle ends (a few customers per minute).
+  await runMonthlyReports(env).catch((e) => console.error("monthly report", sanitize(String(e))));
+  // Every 10 minutes: problems hitting the whole service → the owner (bell + Telegram).
+  await runSystemWatch(env).catch((e) => console.error("system watch", sanitize(String(e))));
+}
+
+/** Daily maintenance, over an hour: each minute the customers of that minute, and once (minute 17) what is for everyone. */
+export async function runDaily(env: Env, minute: number): Promise<void> {
+  const step = (name: string, p: Promise<unknown>) => p.catch((e) => console.error(name, sanitize(String(e))));
+  await step("token refresh", refreshExpiringTokens(env, minute));
+  await step("webhook check", ensureWebhookSubscriptions(env, minute));
+  await step("profile refresh", refreshAccountProfiles(env, undefined, minute));
+  await step("cleanup", cleanup(env.DB, Date.now(), minute));
+  await step("store tokens", refreshStoreTokens(env, undefined, undefined, minute));
+  if (minute !== 17) return;
+  await step("schedule files", cleanupScheduledFiles(env));
+  await step("support files", cleanupSupportFiles(env));
+  await step("expiry reminders", remindExpiringSubscriptions(env));
+  await step("disposable domains", refreshDisposableDomains(env.DB));
+}
+
 export default {
   fetch: app.fetch,
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (controller.cron === "17 3 * * *") {
-      // Daily maintenance.
-      ctx.waitUntil(
-        (async () => {
-          await refreshExpiringTokens(env).catch((e) => console.error("token refresh", sanitize(String(e))));
-          await ensureWebhookSubscriptions(env).catch((e) => console.error("webhook check", sanitize(String(e))));
-          await refreshAccountProfiles(env).catch((e) => console.error("profile refresh", sanitize(String(e))));
-          await cleanup(env.DB).catch((e) => console.error("cleanup", sanitize(String(e))));
-          await refreshStoreTokens(env).catch((e) => console.error("store tokens", sanitize(String(e))));
-          await cleanupScheduledFiles(env).catch((e) => console.error("schedule files", sanitize(String(e))));
-          await cleanupSupportFiles(env).catch((e) => console.error("support files", sanitize(String(e))));
-          await remindExpiringSubscriptions(env).catch((e) => console.error("expiry reminders", sanitize(String(e))));
-          await refreshDisposableDomains(env.DB).catch((e) => console.error("disposable domains", sanitize(String(e))));
-        })(),
-      );
+    const now = controller.scheduledTime;
+    const minute = new Date(now).getUTCMinutes();
+    if (controller.cron === DAILY_CRON) {
+      ctx.waitUntil(runDaily(env, minute));
       return;
     }
+    const alone = QUEUE_CRONS.includes(controller.cron) || ALERT_CRONS.includes(controller.cron);
+    // The chores' run asks Cloudflare again once a day; the others use what it wrote down.
+    const paid = (await cfPlan(env.DB, Date.now(), alone ? undefined : env).catch(() => null))?.paid ?? false;
+    if (alone) {
+      // The queue on its own, with a run's whole allowance (the free plan's allowance only fits the run below).
+      if (paid && ALERT_CRONS.includes(controller.cron)) await runAlerts(env);
+      else if (paid) await runQueueOnly(env).catch((e) => console.error("queue run", sanitize(String(e))));
+      return;
+    }
+    // How many customers fit in one minute of each hourly round (the rest take turns).
+    const fit = paid ? 6 : 2;
     // Every minute: durable queue processing.
     let used = 0;
+    const limit = paid ? 300 : 44; // Workers Free: 50 external subrequests per invocation
     const ectx = engineContext(env, () => used++);
     await expireFlows(env.DB);
     // Once an hour: pick up comments whose webhook never arrived (quota reached, outage, Meta stopped retrying).
     // Each customer has its own minute in the hour (the owner keeps minute 7).
-    await autoRecover(env, ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("recover", sanitize(String(e))));
+    await autoRecover(env, ectx, minute, fit).catch((e) => console.error("recover", sanitize(String(e))));
     // «المنشور القادم فقط»: attach waiting campaigns to the first item published since they were turned on.
-    await runNextMedia(ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("next media", sanitize(String(e))));
+    await runNextMedia(ectx, minute, paid ? 12 : 4).catch((e) => console.error("next media", sanitize(String(e))));
     // Optional follow re-check for retention analytics (off unless the customer enables it; few people per hour).
-    await runFollowRecheck(env, ectx, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("follow recheck", sanitize(String(e))));
+    await runFollowRecheck(env, ectx, minute, fit).catch((e) => console.error("follow recheck", sanitize(String(e))));
     // Scheduled publishing: one step per due post (containers, status checks, publish).
-    await runPublisher(env, () => used++).catch((e) => console.error("publisher", sanitize(String(e))));
+    await runPublisher(env, () => used++, paid ? 4 : 1).catch((e) => console.error("publisher", sanitize(String(e))));
     // Store products: a daily safety re-read per store (webhooks keep them current in between).
-    await dailyProductResync(env, new Date(controller.scheduledTime).getUTCMinutes()).catch((e) => console.error("store resync", sanitize(String(e))));
+    await dailyProductResync(env, minute).catch((e) => console.error("store resync", sanitize(String(e))));
     // Instagram insights snapshots, hourly per customer (only accounts that granted the insights permission).
-    await runInsights(env, new Date(controller.scheduledTime).getUTCMinutes(), () => used++).catch((e) => console.error("insights", sanitize(String(e))));
+    await runInsights(env, minute, () => used++, fit).catch((e) => console.error("insights", sanitize(String(e))));
     // «لمّة»: the ones whose time is over, and the next messages of the completed ones.
     await runLammas(ectx).catch((e) => console.error("lamma", sanitize(String(e))));
     await closeRaces(ectx).catch((e) => console.error("race", sanitize(String(e))));
     await runQueue(ectx, {
-      maxJobs: 25,
+      maxJobs: paid ? 5 : 25, // paid: the queue has its own runs, this one keeps its allowance for the chores
       includeDemo: false,
       deadlineMs: 25_000,
-      budget: { used: () => used, limit: 44 }, // Workers Free: 50 external subrequests per invocation (shared with recovery/alerts)
+      budget: { used: () => used, limit }, // shared with recovery/alerts
     }).catch((e) => console.error("queue", sanitize(String(e))));
     // "Back in stock" messages to people who asked (within Instagram's 24-hour window), with what the queue left.
-    used += await runRestock(env, 44 - used).catch((e) => (console.error("restock", sanitize(String(e))), 0));
-    await runNotifications(env).catch((e) => console.error("notifications", sanitize(String(e))));
-    await runPlanAlerts(env).catch((e) => console.error("plan alerts", sanitize(String(e))));
-    // An Instagram account connected without all the permissions: one message to the customer after 15 minutes.
-    await runScopeAlerts(env).catch((e) => console.error("scope alerts", sanitize(String(e))));
-    await notifyEndedSubscriptions(env).catch((e) => console.error("ended subscriptions", sanitize(String(e))));
-    await notifyReferralRewards(env).catch((e) => console.error("referral notices", sanitize(String(e))));
-    // A thank-you message on the bell ~5 minutes after a customer signs up.
-    await runWelcomeMessages(env).catch((e) => console.error("welcome", sanitize(String(e))));
-    // «كم جابت لك شيّك» by email when a customer's 30-day cycle ends (a few customers per minute).
-    await runMonthlyReports(env).catch((e) => console.error("monthly report", sanitize(String(e))));
-    // Every 10 minutes: problems hitting the whole service → the owner (bell + Telegram).
-    await runSystemWatch(env).catch((e) => console.error("system watch", sanitize(String(e))));
+    used += await runRestock(env, limit - used).catch((e) => (console.error("restock", sanitize(String(e))), 0));
+    if (!paid) await runAlerts(env);
     await run(env.DB, "DELETE FROM rate_limits WHERE window_start < ?", Date.now() - 86_400_000).catch(() => undefined);
   },
 } satisfies ExportedHandler<Env>;

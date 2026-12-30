@@ -43,6 +43,17 @@ export async function systemIssues(db: D1Database, now = Date.now(), prevKeys: s
     });
   }
 
+  // 1b) the queue is behind: messages waiting more than 10 minutes past their time (not those resting after a «too many»)
+  const late = await first<{ n: number; tenants: number; oldest: number | null }>(
+    db,
+    `SELECT COUNT(*) AS n, COUNT(DISTINCT j.turn) AS tenants, MIN(j.run_at) AS oldest
+       FROM action_jobs j LEFT JOIN instagram_accounts a ON a.id = j.turn
+      WHERE j.status IN ('pending','retry_scheduled') AND j.run_at < ? AND j.is_demo = 0 AND COALESCE(a.send_hold_until, 0) < ?`,
+    now - 10 * MIN,
+    now - 5 * MIN,
+  );
+  if ((late?.n ?? 0) >= 20) issues.push({ key: "late", text: `🐢 الرسائل متأخرة: ${late!.n} رسالة تنتظر من أكثر من 10 دقائق، عند ${late!.tenants} حساب (أقدمها من ${Math.round((now - late!.oldest!) / MIN)} دقيقة)` });
+
   // 2) events that failed to process
   const ev = await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM webhook_events WHERE is_demo = 0 AND status = 'failed' AND received_at >= ?", since);
   if ((ev?.n ?? 0) >= 5) issues.push({ key: "events", text: `⚙️ ${ev!.n} تعليق/رسالة فشلت معالجتها آخر 30 دقيقة (خلل في الخادم؟)` });

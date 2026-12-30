@@ -1,3 +1,4 @@
+import { hourTurn, pickTurn } from "../lib/turns";
 import type { Env } from "../env";
 import type { AccountRow } from "../engine/context";
 import { all, first, getSetting, OWNER_TENANT, run, setSetting } from "../lib/db";
@@ -298,18 +299,18 @@ export async function insightsAccount(db: D1Database, tenantId: number): Promise
 }
 
 /** Hourly, one minute per customer (`(id + 47) % 60`). */
-export async function runInsights(env: Env, minute: number, onRequest?: () => void): Promise<number> {
+export async function runInsights(env: Env, minute: number, onRequest?: () => void, max = 2, now = Date.now()): Promise<number> {
   const tenants = await all<{ id: number }>(
     env.DB,
     `SELECT t.id FROM tenants t WHERE t.status = 'active' AND (t.id + 47) % 60 = ?
        AND EXISTS (SELECT 1 FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 AND a.status = 'active' AND a.scopes LIKE ?)
-     ORDER BY t.id LIMIT 2`,
+     ORDER BY t.id`,
     minute,
     `%${INSIGHTS_SCOPE}%`,
   );
   const client = metaClient(env, onRequest);
   let n = 0;
-  for (const t of tenants) {
+  for (const t of pickTurn(tenants, max, hourTurn(now))) {
     // Every customer grants the permission when connecting; the numbers are collected only while their plan
     // includes the analytics page (an upgrade then works at once, without reconnecting).
     const ent = await getEntitlement(env.DB, t.id);

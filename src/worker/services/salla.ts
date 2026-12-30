@@ -188,8 +188,8 @@ async function refreshStore(env: Env, store: StoreRow, f: Fetch, now: number): P
 }
 
 /** Daily: refresh tokens that expire within 3 days. */
-export async function refreshStoreTokens(env: Env, f: Fetch = defaultFetch, now = Date.now()): Promise<void> {
-  const rows = await all<StoreRow>(env.DB, "SELECT * FROM stores WHERE platform = 'salla' AND status = 'active' AND token_expires_at < ?", now + 3 * 86_400_000);
+export async function refreshStoreTokens(env: Env, f: Fetch = defaultFetch, now = Date.now(), slice?: number): Promise<void> {
+  const rows = await all<StoreRow>(env.DB, "SELECT * FROM stores WHERE platform = 'salla' AND status = 'active' AND token_expires_at < ? AND (? IS NULL OR tenant_id % 60 = ?)", now + 3 * 86_400_000, slice ?? null, slice ?? null);
   for (const s of rows) await refreshStore(env, s, f, now);
 }
 

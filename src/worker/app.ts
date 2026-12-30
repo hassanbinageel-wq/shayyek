@@ -1,3 +1,4 @@
+import { fullRun } from "./lib/turns";
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
 import { drawsHolder, fbDrawPost, fbDrawsHolder, fetchFbBatch, IG_DRAWS_HOLDER, isDrawsHolder } from "./services/fbdraws";
@@ -40,7 +41,7 @@ import { refreshAccountProfiles,
   refreshToken,
   subscribeWebhooks,
 } from "./services/account";
-import { storeEvents } from "./services/webhook";
+import { accountsOf, storeEvents } from "./services/webhook";
 import { simulate } from "./services/simulate";
 import { runQueue } from "./engine/executor";
 import { cancelJobsWhere } from "./engine/jobs";
@@ -813,13 +814,18 @@ export function createApp() {
       return c.text("storage error", 500); // Meta will retry
     }
     // Opportunistic immediate processing; the cron trigger is the durable guarantee.
-    let used = 0;
-    const ctx = engineContext(c.env, () => used++);
-    c.executionCtx.waitUntil(
-      runQueue(ctx, { maxJobs: 8, includeDemo: false, deadlineMs: 25_000, waitForSoonMs: 20_000, budget: { used: () => used, limit: 40 } }).catch((e) =>
-        console.error("inline queue", sanitize(String(e))),
-      ),
-    );
+    // Its own accounts first, then whoever is waiting; on the paid plan with a run's whole allowance.
+    const inline = async () => {
+      const [prefer, plan] = await Promise.all([accountsOf(c.env.DB, events).catch(() => []), cfPlan(c.env.DB).catch(() => null)]);
+      const o = { prefer, includeDemo: false, deadlineMs: 25_000, waitForSoonMs: 20_000 };
+      if (plan?.paid) {
+        const run = fullRun(c.env, engineContext);
+        return runQueue(run.ctx, { ...o, maxJobs: 30, lanes: 2, budget: run.budget });
+      }
+      let used = 0;
+      return runQueue(engineContext(c.env, () => used++), { ...o, maxJobs: 8, budget: { used: () => used, limit: 40 } });
+    };
+    c.executionCtx.waitUntil(inline().catch((e) => console.error("inline queue", sanitize(String(e)))));
     return c.text("EVENT_RECEIVED", 200);
   });
 

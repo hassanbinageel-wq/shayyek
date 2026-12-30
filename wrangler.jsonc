@@ -35,8 +35,10 @@
   // on /m/* and deleted after the post is published).
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "hsn-media" }],
   "triggers": {
-    // every minute: durable job queue; daily 03:17 UTC: token refresh + retention cleanup
-    "crons": ["* * * * *", "17 3 * * *"]
+    // every minute: the chores and a small part of the job queue; the */2 and */3 groups: the queue alone, two
+    // separate runs every minute (each run has its own limit of 1,000 database queries; needs Workers Paid: Free has
+    // 5 triggers); the */4 group: notices and reports; 03:00–03:59 UTC: token refresh + retention cleanup, a sixtieth of the customers each minute (src/worker/index.ts)
+    "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *", "*/3 * * * *", "1-59/3 * * * *", "2-59/3 * * * *", "*/4 * * * *", "1-59/4 * * * *", "2-59/4 * * * *", "3-59/4 * * * *", "* 3 * * *"]
   },
   "vars": {
     "INSTAGRAM_APP_ID": "",

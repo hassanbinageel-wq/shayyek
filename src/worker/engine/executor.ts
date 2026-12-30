@@ -36,7 +36,8 @@ import {
   LINK_ASK,
   LINK_REMINDER,
   MAX_REMINDER_MINUTES,
-  claimNextJob,
+  claimTurn,
+  dueTurns,
   enqueue,
   finishJob,
   markExternalStart,
@@ -936,47 +937,106 @@ export interface RunQueueOptions {
    * seconds out) instead of leaving it to the next cron tick. Bounded by `deadlineMs`; sleeping uses no CPU time.
    */
   waitForSoonMs?: number;
+  /** Accounts (row ids) answered before anyone else: the ones the webhook at hand is for. */
+  prefer?: number[];
+  /** How many accounts are worked on at the same time (default 1). */
+  lanes?: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Works through the queue. Customers are served in turn: one job of the account waiting longest, one of the next…, so
+ * one busy post never holds up everybody else's replies. An account is worked on by one lane at a time.
+ */
 export async function runQueue(ctx: EngineContext, o: RunQueueOptions = {}): Promise<{ processed: number; recovered: number }> {
   const owner = o.owner ?? crypto.randomUUID();
   const started = Date.now();
   const recovered = await recoverStaleLeases(ctx.db, ctx.now());
-  let processed = 0;
   const maxJobs = o.maxJobs ?? 20;
-  while (processed < maxJobs) {
-    if (o.deadlineMs && Date.now() - started > o.deadlineMs) break;
-    if (o.budget && o.budget.used() >= o.budget.limit - 4) break;
-    const job = await claimNextJob(ctx.db, owner, ctx.now(), o.leaseMs ?? 60_000, { demoOnly: o.demoOnly, includeDemo: o.includeDemo });
-    if (!job) {
-      if (!o.waitForSoonMs) break;
-      const next = await first<{ run_at: number }>(
-        ctx.db,
-        `SELECT MIN(run_at) AS run_at FROM action_jobs WHERE status IN ('pending','retry_scheduled') AND kind = 'follow_check'
-           AND is_demo = ${o.demoOnly ? 1 : 0}`,
-      );
-      const wait = next?.run_at != null ? next.run_at - ctx.now() : Infinity;
-      const left = o.deadlineMs ? o.deadlineMs - (Date.now() - started) : o.waitForSoonMs;
-      if (wait > o.waitForSoonMs || wait + 500 > left) break;
-      await sleep(Math.max(0, wait) + 200);
-      continue;
+  const demos: Array<0 | 1> = o.demoOnly ? [1] : o.includeDemo === false ? [0] : [0, 1];
+  type Turn = { k: number; demo: 0 | 1 };
+  const id = (t: Turn) => `${t.demo}:${t.k}`;
+  let processed = 0;
+  let turns: Turn[] = [];
+  let listedAt = 0;
+  const busy = new Set<string>();
+  const list = async () => {
+    listedAt = Date.now();
+    const next: Turn[] = [];
+    for (const demo of demos) for (const k of await dueTurns(ctx.db, ctx.now(), demo)) next.push({ k, demo });
+    turns = next;
+  };
+  const claim = async (t: Turn): Promise<{ job: JobRow; t: Turn } | null> => {
+    if (busy.has(id(t))) return null;
+    busy.add(id(t));
+    const job = await claimTurn(ctx.db, owner, ctx.now(), o.leaseMs ?? 60_000, t.k, t.demo).catch((e) => (busy.delete(id(t)), Promise.reject(e)));
+    if (job) return { job, t };
+    busy.delete(id(t));
+    return null;
+  };
+  const next = async () => {
+    for (const k of o.prefer ?? []) {
+      const got = await claim({ k, demo: 0 });
+      if (got) return got;
     }
-    processed++;
-    try {
-      await executeJob(ctx, job, owner);
-    } catch (err) {
-      const msg = String((err as Error)?.message ?? err).slice(0, 300);
-      const fresh = await first<JobRow>(ctx.db, "SELECT * FROM action_jobs WHERE id = ?", job.id);
-      if (fresh && fresh.status === "processing" && fresh.lease_owner === owner) {
-        if (fresh.external_call_started_at && SIDE_EFFECT_KINDS.includes(fresh.kind)) {
-          await finishJob(ctx.db, fresh, owner, "uncertain", ctx.now(), { error: `internal error after send: ${msg}` });
-        } else {
-          await scheduleRetry(ctx.db, fresh, owner, ctx.now(), `internal error: ${msg}`);
-        }
+    // The list is read again when it runs out, and every few seconds for accounts that became due meanwhile.
+    for (let fresh = false; ; ) {
+      if (!turns.length || Date.now() - listedAt > 5_000) {
+        if (fresh) return null;
+        await list();
+        fresh = true;
+      }
+      const t = turns.shift();
+      if (!t) return null;
+      const got = await claim(t);
+      if (got) return got;
+    }
+  };
+  const stop = () => (o.deadlineMs !== undefined && Date.now() - started > o.deadlineMs) || (o.budget !== undefined && o.budget.used() >= o.budget.limit - 4);
+  const lane = async () => {
+    while (processed < maxJobs && !stop()) {
+      processed++; // the place is taken before claiming: lanes together never pass maxJobs
+      const got = await next().catch((e) => (processed--, Promise.reject(e)));
+      if (!got) {
+        processed--;
+        if (!o.waitForSoonMs) break;
+        const soon = await first<{ run_at: number }>(
+          ctx.db,
+          `SELECT MIN(run_at) AS run_at FROM action_jobs WHERE status IN ('pending','retry_scheduled') AND kind = 'follow_check'
+             AND run_at > ? AND is_demo = ${o.demoOnly ? 1 : 0}`,
+          ctx.now(),
+        );
+        const wait = soon?.run_at != null ? soon.run_at - ctx.now() : Infinity;
+        const left = o.deadlineMs ? o.deadlineMs - (Date.now() - started) : o.waitForSoonMs;
+        if (wait > o.waitForSoonMs || wait + 500 > left) break;
+        await sleep(Math.max(0, wait) + 200);
+        continue;
+      }
+      try {
+        await runOne(ctx, got.job, owner);
+      } finally {
+        busy.delete(id(got.t));
+        turns.push(got.t);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, o.lanes ?? 1) }, lane));
+  return { processed, recovered };
+}
+
+async function runOne(ctx: EngineContext, job: JobRow, owner: string): Promise<void> {
+  try {
+    await executeJob(ctx, job, owner);
+  } catch (err) {
+    const msg = String((err as Error)?.message ?? err).slice(0, 300);
+    const fresh = await first<JobRow>(ctx.db, "SELECT * FROM action_jobs WHERE id = ?", job.id);
+    if (fresh && fresh.status === "processing" && fresh.lease_owner === owner) {
+      if (fresh.external_call_started_at && SIDE_EFFECT_KINDS.includes(fresh.kind)) {
+        await finishJob(ctx.db, fresh, owner, "uncertain", ctx.now(), { error: `internal error after send: ${msg}` });
+      } else {
+        await scheduleRetry(ctx.db, fresh, owner, ctx.now(), `internal error: ${msg}`);
       }
     }
   }
-  return { processed, recovered };
 }

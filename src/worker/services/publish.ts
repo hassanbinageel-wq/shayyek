@@ -189,7 +189,7 @@ export interface PublishDeps {
 }
 
 /** Due posts, a few per run. */
-export async function runPublisher(env: Env, onRequest?: () => void): Promise<number> {
+export async function runPublisher(env: Env, onRequest?: () => void, scale = 1): Promise<number> {
   const deps: PublishDeps = {
     db: env.DB,
     client: metaClient(env, onRequest),
@@ -202,16 +202,17 @@ export async function runPublisher(env: Env, onRequest?: () => void): Promise<nu
     },
     deleteObject: env.MEDIA ? (k) => env.MEDIA!.delete(k) : undefined,
   };
-  return publishDue(deps, { left: PUBLISH_BUDGET });
+  return publishDue(deps, { left: PUBLISH_BUDGET * scale }, 3 * scale);
 }
 
-export async function publishDue(deps: PublishDeps, budget: Budget): Promise<number> {
+export async function publishDue(deps: PublishDeps, budget: Budget, limit = 3): Promise<number> {
   const now = deps.now();
   const due = await all<PostRow>(
     deps.db,
     `SELECT * FROM scheduled_posts WHERE status IN ('scheduled','publishing','uncertain') AND COALESCE(next_attempt_at, publish_at) <= ?
-      ORDER BY publish_at LIMIT 3`,
+      ORDER BY publish_at LIMIT ?`,
     now,
+    limit,
   );
   let n = 0;
   for (const p of due) {
@@ -459,8 +460,8 @@ async function startCampaign(deps: PublishDeps, post: PostRow, mediaId: string):
   // Early comments (between publishing and this link) are processed again for this campaign only.
   await run(
     db,
-    `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at)
-     SELECT NULL, 'process_event', e.id, 'evt:' || e.dedup_key || ':post' || ?, ?, 0, 'pending', 0, 5, ?, ?, ?
+    `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at, turn)
+     SELECT NULL, 'process_event', e.id, 'evt:' || e.dedup_key || ':post' || ?, ?, 0, 'pending', 0, 5, ?, ?, ?, COALESCE((SELECT a.id FROM instagram_accounts a WHERE a.ig_user_id = e.account_ig_id), 0)
        FROM webhook_events e
       WHERE e.media_id = ? AND e.flow_id IS NULL AND e.is_demo = 0 AND e.event_time >= ?
         AND e.account_ig_id IN (SELECT ig_user_id FROM instagram_accounts WHERE tenant_id = ?)`,

@@ -282,12 +282,13 @@ export async function buildDailyReport(db: D1Database, tenantId: number, now = D
 }
 
 /**
- * Every 10 minutes: each customer's own plan usage — messages: once each at the owner's steps (85%, 90%, 95% by default) and used up; draws: at 80% and when used up.
+ * Every 10 minutes (`spread`: a tenth of the customers each minute): each customer's own plan usage — messages: once each at the owner's steps (85%, 90%, 95% by default) and used up; draws: at 80% and when used up.
  * Told once per threshold per usage cycle (30 days of the subscription) (in the app, and on Telegram when set up). The owner has no limits.
  */
-export async function runPlanAlerts(env: Env, now = Date.now()): Promise<number> {
-  if (Math.floor(now / 60_000) % 10 !== 3) return 0;
-  const tenants = await all<{ id: number }>(env.DB, "SELECT id FROM tenants WHERE status = 'active' AND is_owner = 0 ORDER BY id");
+export async function runPlanAlerts(env: Env, now = Date.now(), spread = false): Promise<number> {
+  const minute = Math.floor(now / 60_000) % 10;
+  if (!spread && minute !== 3) return 0;
+  const tenants = await all<{ id: number }>(env.DB, "SELECT id FROM tenants WHERE status = 'active' AND is_owner = 0 AND (? IS NULL OR id % 10 = ?) ORDER BY id", spread ? minute : null, spread ? minute : null);
   let sent = 0;
   const autoRule = await autoOfferRule(env.DB);
   const renewRule = await renewOfferRule(env.DB);
@@ -483,9 +484,15 @@ export async function broadcastNotice(db: D1Database, title: string, body: strin
   return r.meta.changes ?? 0;
 }
 
-/** Called every minute by the cron: notifications of every active customer. */
+/** Called every minute by the cron: a fifth of the customers who set notifications up (each one every 5 minutes). */
 export async function runNotifications(env: Env, now = Date.now()): Promise<void> {
-  const tenants = await all<{ id: number }>(env.DB, "SELECT id FROM tenants WHERE status = 'active' ORDER BY id");
+  const tenants = await all<{ id: number }>(
+    env.DB,
+    `SELECT t.id FROM tenants t WHERE t.status = 'active' AND t.id % 5 = ?
+       AND EXISTS (SELECT 1 FROM app_settings s WHERE s.key = CASE WHEN t.id = ? THEN 'notify' ELSE 't' || t.id || ':notify' END) ORDER BY t.id`,
+    Math.floor(now / 60_000) % 5,
+    OWNER_TENANT,
+  );
   for (const t of tenants) {
     if (!(await getEntitlement(env.DB, t.id, now)).limits.telegram) continue; // not in the customer's plan
     await runTenantNotifications(env, t.id, now);
@@ -601,14 +608,14 @@ async function runTenantNotifications(env: Env, tenantId: number, now: number): 
     }
   }
   // Failure/spike checks every 10 minutes (not every cron minute) to stay far below the free D1 read quota.
-  if (Math.floor(now / 60_000) % 10 !== 0) return;
+  if (Math.floor(now / 300_000) % 2 !== 0) return;
   if (s.alert_failures) {
     const f = await first<{ n: number }>(env.DB, `SELECT COUNT(*) AS n FROM action_jobs WHERE account_id IN ${ACC} AND is_demo = 0 AND status IN ('failed','uncertain') AND updated_at >= ?`, tenantId, now - 3_600_000);
     if ((f?.n ?? 0) >= 3) await notify(env, tenantId, "failures", `⚠️ ${f!.n} رسائل فشلت أو نتيجتها غير مؤكدة خلال الساعة الأخيرة. افتح «السجل» في التطبيق للتفاصيل.`);
   }
   if (s.alert_usage && tenantId === OWNER_TENANT) {
     // Storage (database, R2) once an hour: an early warning at 70%.
-    if (Math.floor(now / 60_000) % 60 === 0) {
+    if (Math.floor(now / 300_000) % 12 === 0) {
       const plan = await cfPlan(env.DB, now, env);
       const p = await platformUsage(env.DB, !!env.MEDIA, now, await cloudflareUsage(env, now, false, undefined, plan.cycleStart ?? undefined).catch(() => null), plan.paid);
       const full = p.meters.filter((x) => x.pct >= (["requests", "writes", "reads"].includes(x.key) ? 80 : 70));

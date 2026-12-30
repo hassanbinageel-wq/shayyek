@@ -1,3 +1,4 @@
+import { hourTurn, pickTurn } from "../lib/turns";
 import type { Env } from "../env";
 import type { AccountRow, EngineContext } from "../engine/context";
 import { all, first, getSetting, setSetting } from "../lib/db";
@@ -46,10 +47,10 @@ async function requeueHeld(ctx: EngineContext, tenantId: number, igUserId: strin
       ctx.db.prepare("UPDATE webhook_events SET status = 'pending', reason = NULL, processed_at = NULL, recovered = 1 WHERE id = ? AND status = 'ignored'").bind(r.id),
       ctx.db
         .prepare(
-          `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at)
-           VALUES (NULL, 'process_event', ?, ?, '{}', 0, 'pending', 0, 5, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO action_jobs (account_id, kind, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at, turn)
+           VALUES (NULL, 'process_event', ?, ?, '{}', 0, 'pending', 0, 5, ?, ?, ?, COALESCE((SELECT id FROM instagram_accounts WHERE ig_user_id = ?), 0))`,
         )
-        .bind(r.id, `evt:${r.dedup_key}:held:${r.processed_at ?? 0}`, now, now, now),
+        .bind(r.id, `evt:${r.dedup_key}:held:${r.processed_at ?? 0}`, now, now, now, igUserId),
     );
   }
   await ctx.db.batch(stmts);
@@ -169,17 +170,18 @@ async function fetchMissed(ctx: EngineContext, tenantId: number, opts: { maxMedi
 
 /**
  * Hourly automatic recovery (setting "auto_recover_comments", on by default), spread over the hour: each customer
- * has its own minute, so one cron run never exceeds the free plan's 50 subrequests (at most 2 customers per run).
+ * has its own minute, `n` of them per run at most (Workers Free: 50 subrequests). More than that in one minute: they
+ * take turns, hour after hour.
  */
-export async function autoRecover(env: Env, ctx: EngineContext, minute: number): Promise<void> {
+export async function autoRecover(env: Env, ctx: EngineContext, minute: number, n = 2): Promise<void> {
   const tenants = await all<{ id: number }>(
     env.DB,
     `SELECT t.id FROM tenants t WHERE t.status = 'active' AND (t.id + 6) % 60 = ?
        AND EXISTS (SELECT 1 FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 AND a.status = 'active')
-     ORDER BY t.id LIMIT 2`,
+     ORDER BY t.id`,
     minute,
   );
-  for (const t of tenants) {
+  for (const t of pickTurn(tenants, n, hourTurn(ctx.now()))) {
     if (!(await getSetting(env.DB, t.id, "auto_recover_comments", true))) continue;
     if (!(await getEntitlement(env.DB, t.id)).limits.recover) continue; // not in the customer's plan
     const r = await recoverMissedComments(ctx, t.id, { maxMedia: 10 });

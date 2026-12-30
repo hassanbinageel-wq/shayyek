@@ -1,3 +1,4 @@
+import { hourTurn, pickTurn } from "../lib/turns";
 import type { Env } from "../env";
 import type { AccountRow, EngineContext } from "../engine/context";
 import { all, first, getSetting, run } from "../lib/db";
@@ -11,16 +12,16 @@ import { all, first, getSetting, run } from "../lib/db";
  */
 export const RECHECK_PER_RUN = 3;
 
-export async function runFollowRecheck(env: Env, ctx: EngineContext, minute: number): Promise<number> {
+export async function runFollowRecheck(env: Env, ctx: EngineContext, minute: number, n = 2): Promise<number> {
   const tenants = await all<{ id: number }>(
     env.DB,
     `SELECT t.id FROM tenants t WHERE t.status = 'active' AND (t.id + 31) % 60 = ?
        AND EXISTS (SELECT 1 FROM instagram_accounts a WHERE a.tenant_id = t.id AND a.is_demo = 0 AND a.status = 'active')
-     ORDER BY t.id LIMIT 2`,
+     ORDER BY t.id`,
     minute,
   );
   let done = 0;
-  for (const t of tenants) done += await recheckTenant(env, ctx, t.id);
+  for (const t of pickTurn(tenants, n, hourTurn(ctx.now()))) done += await recheckTenant(env, ctx, t.id);
   return done;
 }
 

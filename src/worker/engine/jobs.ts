@@ -64,8 +64,8 @@ export function insertJobStmt(db: D1Database, j: NewJob, now: number): D1Prepare
   return db
     .prepare(
       `INSERT OR IGNORE INTO action_jobs
-        (account_id, kind, purpose, flow_id, campaign_id, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)`,
+        (account_id, kind, purpose, flow_id, campaign_id, event_id, dedup_key, payload, is_demo, status, attempts, max_attempts, run_at, created_at, updated_at, turn)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?)`,
     )
     .bind(
       j.accountId ?? null,
@@ -81,6 +81,7 @@ export function insertJobStmt(db: D1Database, j: NewJob, now: number): D1Prepare
       j.runAt ?? now,
       now,
       now,
+      j.accountId ?? 0,
     );
 }
 
@@ -147,6 +148,44 @@ export async function claimNextJob(
   );
 }
 
+const WAITING = "status IN ('pending','retry_scheduled')"; // word for word as in the index action_jobs_turn
+
+/**
+ * The accounts with work due now, the one waiting longest first. Reads one index entry or two per account (not the
+ * whole backlog). Accounts resting after a «too many» answer are left out.
+ */
+export async function dueTurns(db: D1Database, now: number, demo: 0 | 1, limit = 300): Promise<number[]> {
+  const rows = await all<{ k: number }>(
+    db,
+    `WITH RECURSIVE t(k) AS (
+       SELECT (SELECT MIN(turn) FROM action_jobs INDEXED BY action_jobs_turn WHERE ${WAITING} AND is_demo = ?)
+       UNION ALL
+       SELECT (SELECT MIN(turn) FROM action_jobs INDEXED BY action_jobs_turn WHERE ${WAITING} AND is_demo = ? AND turn > t.k) FROM t WHERE t.k IS NOT NULL)
+     SELECT k FROM (
+       SELECT t.k, (SELECT MIN(run_at) FROM action_jobs INDEXED BY action_jobs_turn WHERE ${WAITING} AND is_demo = ? AND turn = t.k) AS at FROM t WHERE t.k IS NOT NULL) x
+       LEFT JOIN instagram_accounts a ON a.id = x.k
+      WHERE x.at <= ? AND COALESCE(a.send_hold_until, 0) <= ? ORDER BY x.at, x.k LIMIT ?`,
+    demo, demo, demo, now, now, limit,
+  );
+  return rows.map((r) => r.k);
+}
+
+/** Claims the next due job of one account (same atomic claim as `claimNextJob`). */
+export async function claimTurn(db: D1Database, owner: string, now: number, leaseMs: number, turn: number, demo: 0 | 1): Promise<JobRow | null> {
+  return first<JobRow>(
+    db,
+    `UPDATE action_jobs
+        SET status = 'processing', lease_owner = ?, lease_expires_at = ?, attempts = attempts + 1, updated_at = ?
+      WHERE id = (SELECT id FROM action_jobs INDEXED BY action_jobs_turn
+                   WHERE ${WAITING} AND is_demo = ? AND turn = ? AND run_at <= ?
+                     AND NOT EXISTS (SELECT 1 FROM instagram_accounts a WHERE a.id = ? AND a.send_hold_until > ?)
+                   ORDER BY run_at, id LIMIT 1)
+        AND ${WAITING}
+      RETURNING *`,
+    owner, now + leaseMs, now, demo, turn, now, turn, now,
+  );
+}
+
 /** Marks the start of an external side-effect call (used to detect uncertain outcomes). */
 export async function markExternalStart(db: D1Database, job: JobRow, owner: string, now: number): Promise<boolean> {
   const r = await run(
@@ -189,6 +228,8 @@ export function backoffMs(attempt: number, retryAfterMs?: number, rand = Math.ra
 }
 
 export const RATE_LIMIT_MAX_ATTEMPTS = 50;
+/** How long an account rests after Instagram says «too many». */
+export const RATE_HOLD_MS = 60_000;
 
 export async function scheduleRetry(
   db: D1Database,
@@ -216,6 +257,9 @@ export async function scheduleRetry(
     job.id,
     owner,
   );
+  // The limit is the account's, not this message's: its other messages wait too, a minute or two at a time.
+  if (opts.rateLimited && job.account_id && !job.is_demo)
+    await run(db, "UPDATE instagram_accounts SET send_hold_until = ? WHERE id = ?", now + Math.min(Math.max(retryAfterMs ?? 0, RATE_HOLD_MS), 2 * RATE_HOLD_MS), job.account_id);
   return "retry_scheduled";
 }
 
