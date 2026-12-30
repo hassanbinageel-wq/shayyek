@@ -6,6 +6,7 @@ import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
 import { LAMMA_BUTTON, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaMissing, lammaProgress, lammaReplyEvery, withCode } from "../../shared/lamma";
+import { LammaExample } from "../components/LammaExample";
 import { AR_LABELS } from "../../shared/states";
 import { Alert, Card, Field, InfoDot, Modal, Spinner, Toggle, currentTz, toast, fmtAgo, fmtTime } from "../components/ui";
 import { newKey, parseMenuRoot, type MenuNode } from "../../shared/menu";
@@ -449,7 +450,7 @@ function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: a
     !form[k].trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set(k, t)}>استخدم المثال</button>;
   return (
     <div className="space-y-4">
-      <Field label="كود الخصم من متجرك" hint="أنشئه في متجرك أول بسعر اللمّة، واكتبه هنا.">
+      <Field label="كود الخصم من متجرك" hint="أنشئه في متجرك أول، واكتبه هنا. وفي إعدادات الكود هناك: خلّ الاستخدام مرة وحدة للعميل، وحط حد إجمالي أكبر شوي من عدد اللمّة.">
         <input className="input" dir="ltr" maxLength={60} placeholder="LAMMA99" value={form.store_coupon} onChange={(e) => set("store_coupon", code(e.target.value))} />
       </Field>
       <Field label="الرسالة لما تكتمل" hint="نضيف الكود تحتها إذا ما كتبته فيها.">
@@ -509,6 +510,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
   const [step, setStep] = useState(0);
   // Below xl the live preview sits behind a button (in a window) instead of a screen-tall phone under the form.
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [exampleOpen, setExampleOpen] = useState(false);
   const [mode, setModeState] = useState<Mode>(id ? "advanced" : "quick");
   const quick = mode === "quick";
   const menuMode = mode === "menu";
@@ -1351,7 +1353,12 @@ export function CampaignWizard({ id }: { id: number | null }) {
         </div>
       )}
 
-      {!id && lammaMode && <p className="!mt-3 text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>}
+      {!id && lammaMode && (
+        <div className="!mt-3 space-y-2.5">
+          <p className="text-sm text-[var(--text-2)]"><b>عندك متجر؟</b> حدد كم شخص، ولما يكتمل العدد بالتعليقات ينزل السعر ويوصلهم كود الخصم في الخاص.</p>
+          <button type="button" className="btn btn-ghost w-full !text-violet-700 sm:w-auto dark:!text-violet-300" onClick={() => setExampleOpen(true)}><Icon name="eye" size={18} />شوف مثال: اللي يشوفه الزبون</button>
+        </div>
+      )}
 
       {/* Phones and tablets: where you are, what is next, and a bar whose parts open their step. */}
       <div className="lg:hidden">
@@ -1432,6 +1439,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
           </div>
         )}
       </Modal>
+      <Modal open={exampleOpen} onClose={() => setExampleOpen(false)} title="اللي يشوفه الزبون"><LammaExample /></Modal>
       <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title="معاينة الرسالة">{previewOpen && preview}</Modal>
     </div>
   );
