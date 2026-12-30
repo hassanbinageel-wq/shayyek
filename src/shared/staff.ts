@@ -2,6 +2,7 @@
  * Staff permissions: the sections an account holder can give a staff login. The server checks every request
  * against these (src/worker/services/staff.ts); the app only hides what the staff member cannot open.
  */
+// "owner_branding" (the removed «صفحة الدخول» section) is no longer offered; staff who already have it keep its settings route.
 export type StaffPerm =
   | "inbox" | "campaigns" | "schedule" | "draws" | "analytics" | "store" | "logs"
   | "owner_customers" | "owner_support" | "owner_plans" | "owner_payments" | "owner_branding";
@@ -18,7 +19,6 @@ export const STAFF_PERMS: Array<{ key: StaffPerm; label: string; hint: string; o
   { key: "owner_support", label: "دعم العملاء", hint: "يقرأ رسائل الدعم ويرد عليها", ownerOnly: true },
   { key: "owner_plans", label: "الباقات والأكواد", hint: "الباقات وأكواد التفعيل والكوبونات والإحالة", ownerOnly: true },
   { key: "owner_payments", label: "الدفع والإيصالات", hint: "الحسابات البنكية والمحافظ، ومراجعة إيصالات التحويل", ownerOnly: true },
-  { key: "owner_branding", label: "صفحة الدخول والهوية", hint: "بنر صفحة الدخول ورابط التطبيق", ownerOnly: true },
 ];
 
 /** The platforms a staff login can be limited to. None chosen (null) = all of them. */
@@ -47,7 +47,7 @@ export const PAGE_PERMS: Record<string, StaffPerm[] | "all"> = {
   "/simulator": ["campaigns"],
   "/logs": ["logs"],
   "/report": ["analytics"],
-  "/owner": ["owner_customers", "owner_plans", "owner_payments", "owner_branding"],
+  "/owner": ["owner_customers", "owner_plans", "owner_payments"],
   "/owner-support": ["owner_support"],
 };
 

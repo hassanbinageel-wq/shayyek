@@ -11,9 +11,6 @@ import { DateTimeField } from "../components/DateTimeField";
 import { FacebookLogo, InstagramLogo, WhatsAppLogo } from "../components/BrandLogos";
 import { askConfirm, askText, showCopy } from "../components/Confirm";
 import { api } from "../api";
-import { API_BASE } from "../platform";
-import { BANNER_SIZES, DEFAULT_TEXTS, DesktopBanner, MobileBanner, PointIcon, toCm, type BannerTexts, type Branding } from "../components/LoginBanner";
-import { remixExists, remixName } from "../components/RemixIcon";
 import { Icon } from "../components/Icon";
 import { logoDataUrl } from "../lib/logoImage";
 import { extraNote, messagesUsed, subscriptionLeft, usageBarStyle } from "../lib/messagesBar";
@@ -21,9 +18,15 @@ import { Alert, Card, Empty, Field, Modal, Spinner, Tip, Toggle, fmtDate, fmtTim
 import { CURRENCIES, EVENT_LABELS, FEATURE_HINTS, FEATURE_LABELS, LIMIT_HINTS, LIMIT_ROW_LABELS, PRICE_PERIODS, formatPrice, orderFeatures } from "../../shared/plans";
 import { phoneCountry } from "../../shared/phone";
 
-const TABS = [["customers", "العملاء"], ["health", "صحة العملاء"], ["plans", "الباقات"], ["codes", "أكواد التفعيل"], ["coupons", "الكوبونات والإحالة"], ["topups", "حزم الشحن"], ["offers", "العروض"], ["payments", "الدفع"], ["receipts", "🧾 الإيصالات"], ["branding", "صفحة الدخول"]] as const;
-/** Which staff section opens each tab (the account holder sees all). */
-const TAB_PERM: Record<(typeof TABS)[number][0], string> = { customers: "owner_customers", health: "owner_customers", plans: "owner_plans", codes: "owner_plans", coupons: "owner_plans", topups: "owner_plans", offers: "owner_plans", payments: "owner_payments", receipts: "owner_payments", branding: "owner_branding" };
+/** The page's sections, in three groups: a staff login sees only the sections (and groups) it may open. */
+type OwnerTab = "customers" | "health" | "plans" | "codes" | "coupons" | "topups" | "offers" | "payments" | "receipts";
+type TabGroup = { key: string; label: string; short: string; icon: string; perm: string; tabs: Array<[OwnerTab, string]> };
+const TAB_GROUPS: TabGroup[] = [
+  { key: "customers", label: "العملاء", short: "العملاء", icon: "users", perm: "owner_customers", tabs: [["customers", "كل العملاء"], ["health", "صحة العملاء"]] },
+  { key: "plans", label: "الباقات والعروض", short: "الباقات", icon: "bag", perm: "owner_plans", tabs: [["plans", "الباقات"], ["codes", "أكواد التفعيل"], ["coupons", "الكوبونات والإحالة"], ["topups", "حزم الشحن"], ["offers", "العروض"]] },
+  { key: "payments", label: "المدفوعات", short: "المدفوعات", icon: "bank", perm: "owner_payments", tabs: [["receipts", "الإيصالات"], ["payments", "الدفع والتقارير"]] },
+];
+const groupOf = (tab: string) => TAB_GROUPS.find((g) => g.tabs.some(([k]) => k === tab));
 
 /** A random 16-character password (the owner gives it to the customer, who can change it later). */
 function generatePassword(): string {
@@ -128,7 +131,7 @@ function ago(at: number): string {
   return d === 1 ? "أمس" : d === 2 ? "قبل يومين" : `قبل ${d} ${d <= 10 ? "أيام" : "يوم"}`;
 }
 
-function CustomersTab() {
+function CustomersTab({ adding, onAdding }: { adding: boolean; onAdding: (v: boolean) => void }) {
   const { data: full, loading, error, reload } = useAsync(() => api<any[]>("/api/owner/tenants"), []);
   // Who is online changes by the minute: only that part refreshes (one light query), not the whole list.
   const [presence, setPresence] = useState<Record<number, { last_seen_at: number | null; last_seen_kind: string | null; online_kind: string | null; app_version: string | null }>>({});
@@ -143,7 +146,6 @@ function CustomersTab() {
   const [creditsFor, setCreditsFor] = useState<any>(null);
   const [messageFor, setMessageFor] = useState<any | null>(null);
   const [diagnoseFor, setDiagnoseFor] = useState<any | null>(null);
-  const [adding, setAdding] = useState(false);
   // From the «خلّص رسائله» alert (?message=<id>): open that customer's message with the ready template.
   const [preset, setPreset] = useState<string | null>(null);
   useEffect(() => {
@@ -185,7 +187,7 @@ function CustomersTab() {
   const customers = [...sorted.filter((t) => t.online_kind), ...sorted.filter((t) => !t.online_kind)];
   return (
     <div className="space-y-5">
-      {adding && <NewCustomer onClose={() => setAdding(false)} onDone={reload} />}
+      {adding && <NewCustomer onClose={() => onAdding(false)} onDone={reload} />}
       {creditsFor && <CreditsModal t={creditsFor} onClose={() => setCreditsFor(null)} onDone={() => { setCreditsFor(null); reload(); }} />}
       {messageFor && <MessageModal tenant={messageFor} preset={preset} onClose={() => { setMessageFor(null); setPreset(null); }} />}
       {diagnoseFor && <DiagnoseModal tenant={diagnoseFor} onClose={() => setDiagnoseFor(null)} />}
@@ -205,19 +207,18 @@ function CustomersTab() {
             </button>
           )}
         </div>
-        <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />عميل جديد</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 max-w-md flex-1">
+        <div className="relative w-full min-w-0 sm:w-auto sm:flex-1">
           <span className="muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Icon name="search" size={18} /></span>
           <input className="input pr-10" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بالاسم أو حساب الإنستقرام أو رقم الجوال" aria-label="بحث في العملاء" />
         </div>
-        <select className="input !w-auto" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="الترتيب">
+        <select className="input min-w-0 flex-1 sm:!w-auto sm:flex-none" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="الترتيب">
           <option value="new">الأحدث</option>
           <option value="most">الأكثر استهلاكًا للرسائل</option>
           <option value="least">الأقل استهلاكًا للرسائل</option>
         </select>
-        <select className="input !w-auto" value={only} onChange={(e) => setOnly(e.target.value as any)} aria-label="عرض">
+        <select className="input min-w-0 flex-1 sm:!w-auto sm:flex-none" value={only} onChange={(e) => setOnly(e.target.value as any)} aria-label="عرض">
           <option value="all">كل العملاء</option>
           <option value="free">🎁 الباقة المجانية ({all.filter((t) => t.plan_free).length})</option>
           <option value="dup">⚠️ إنستقرام مكرر ({dups.length})</option>
@@ -236,9 +237,9 @@ function CustomersTab() {
       {loading && !data ? <Spinner /> : error ? <Alert tone="bad">{error}</Alert> : !all.length ? (
         <Empty title="لا يوجد عملاء بعد">اضغط «عميل جديد» لإنشاء أول حساب.</Empty>
       ) : (
-        <div className="card divide-y divide-[var(--border)] p-0">
+        <div className="space-y-2.5">
           {customers.map((t) => (
-            <div key={t.id} className={`px-3 py-3 sm:px-4 ${t.status !== "active" ? "opacity-70" : ""}`}>
+            <div key={t.id} className={`card px-3 py-3 sm:px-4 ${t.status !== "active" ? "opacity-70" : ""}`}>
               <CustomerRow t={t} open={open.has(t.id)} onToggle={() => toggle(t.id)} onPlan={() => setPlanFor(t)} onMessages={() => (t.plan_id && t.messages_limit != null ? setCreditsFor(t) : toast("العميل ما عنده باقة بحد رسائل", "bad"))} />
               {t.dup_ig && (
                 <div className="mt-3 rounded-2xl border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1042,36 +1043,88 @@ export function OwnerPage() {
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
-  const [tab, setTab] = useState<"customers" | "health" | "plans" | "codes" | "coupons" | "topups" | "offers" | "payments" | "receipts" | "branding">(() => (new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab") as any) || "customers");
+  // An unknown or removed section (an old link) opens the customers.
+  const fromHash = () => {
+    const t = new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab");
+    return t && groupOf(t) ? (t as OwnerTab) : null;
+  };
+  const [tab, setTab] = useState<OwnerTab>(() => fromHash() ?? "customers");
+  const [adding, setAdding] = useState(false);
+  const [sentCount, setSentCount] = useState(0); // a new notice refreshes the «الرسائل المرسلة» count
   // A link to a tab (e.g. a support notification → #/owner?tab=support) while the page is already open.
   useEffect(() => {
     const on = () => {
-      const t = new URLSearchParams(location.hash.split("?")[1] ?? "").get("tab");
-      if (t) setTab(t as any);
+      const t = fromHash();
+      if (t) setTab(t);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  const groups = TAB_GROUPS.filter((g) => hasPerm(g.perm));
   // A staff login opens on the first tab it may use.
   useEffect(() => {
-    if (!hasPerm(TAB_PERM[tab])) {
-      const first = TABS.find(([k]) => hasPerm(TAB_PERM[k]));
-      if (first) setTab(first[0]);
+    if (!hasPerm(groupOf(tab)!.perm)) {
+      const first = groups[0];
+      if (first) setTab(first.tabs[0]![0]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+  // Receipts waiting for review, shown on the payments group (read again on every move between sections).
+  const { data: waiting } = useAsync<{ pending: number } | null>(() => (hasPerm("owner_payments") ? api<{ pending: number }>("/api/owner/manual-payments?status=pending").catch(() => null) : Promise.resolve(null)), [tab]);
+  const pending = waiting?.pending ?? 0;
+  const group = groupOf(tab)!;
+  if (!hasPerm(group.perm)) return null;
+  const badge = (on: boolean) => <span className={`grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold ${on ? "bg-white/25 text-white" : "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"}`}>{pending}</span>;
   return (
-    <div className="space-y-5">
-      <header>
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-extrabold leading-tight sm:text-[26px]">العملاء والاشتراكات</h1>
-        <p className="muted mt-1 text-sm">العملاء، الباقات، وأكواد التفعيل — لإدارة الخدمة فقط.</p>
+        {tab === "customers" && (
+          <div className="flex items-center gap-2">
+            <BroadcastButton onSent={() => setSentCount((n) => n + 1)} />
+            <SentMessages refresh={sentCount} />
+            <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />عميل جديد</button>
+          </div>
+        )}
       </header>
-      <div className="seg w-fit max-w-full overflow-x-auto" role="tablist">
-        {TABS.filter(([k]) => hasPerm(TAB_PERM[k])).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+      {groups.length > 1 && (
+        <div className="grid gap-2 sm:gap-2.5" style={{ gridTemplateColumns: `repeat(${groups.length}, minmax(0, 1fr))` }} role="tablist" aria-label="الأقسام">
+          {groups.map((g) => {
+            const on = g.key === group.key;
+            return (
+              <button
+                key={g.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => !on && setTab(g.tabs[0]![0])}
+                className={`font-display relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 text-xs font-bold transition sm:flex-row sm:gap-2.5 sm:text-[15px] ${on ? "grad text-white shadow-md" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-violet-400"}`}
+              >
+                <Icon name={g.icon} size={20} />
+                <span className="sm:hidden">{g.short}</span>
+                <span className="hidden sm:inline">{g.label}</span>
+                {g.key === "payments" && pending > 0 && <span className="absolute left-1.5 top-1.5 sm:static">{badge(on)}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label={group.label}>
+        {group.tabs.map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={`font-display flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-bold transition ${tab === k ? "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200" : "text-[var(--muted)] hover:bg-[var(--surface-2)]"}`}
+          >
+            {l}
+            {k === "receipts" && pending > 0 && badge(false)}
+          </button>
         ))}
       </div>
-      {tab === "customers" ? <><BroadcastCard /><SentMessages /><CustomersTab /></> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <div className="space-y-5"><FixedCodesCard /><CodesTab /></div> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : tab === "receipts" ? <ReceiptsTab /> : <BrandingTab />}
+      {tab === "customers" ? <CustomersTab adding={adding} onAdding={setAdding} /> : tab === "health" ? <HealthTab /> : tab === "coupons" ? <CouponsTab /> : tab === "plans" ? <PlansTab /> : tab === "codes" ? <div className="space-y-5"><FixedCodesCard /><CodesTab /></div> : tab === "topups" ? <TopupsTab /> : tab === "offers" ? <OffersTab /> : tab === "payments" ? <PaymentsTab /> : <ReceiptsTab />}
     </div>
   );
 }
@@ -1194,38 +1247,6 @@ function CardPaymentsCard() {
     </Card>
   );
 }
-
-/** Reads an image as a data: URL (allowed by the app's CSP) and shrinks it to fit maxW×maxH. */
-async function shrinkImage(file: File, maxW: number, maxH: number, quality: number): Promise<string> {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("اختر صورة PNG أو JPG أو WEBP");
-  if (file.size > 15 * 1024 * 1024) throw new Error("الصورة كبيرة جدًا (أكثر من 15 ميقا)");
-  const src = await new Promise<string>((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result));
-    r.onerror = () => rej(new Error("تعذّر قراءة الملف"));
-    r.readAsDataURL(file);
-  });
-  const img = await new Promise<HTMLImageElement>((res, rej) => {
-    const i = new Image();
-    i.onload = () => res(i);
-    i.onerror = () => rej(new Error("تعذّر قراءة الصورة — جرّب صورة ثانية"));
-    i.src = src;
-  });
-  const scale = Math.min(1, maxW / img.width, maxH / img.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  let q = quality;
-  let out = canvas.toDataURL("image/webp", q);
-  if (!out.startsWith("data:image/webp")) out = canvas.toDataURL("image/jpeg", q);
-  while (out.length > 1_300_000 && q > 0.4) {
-    q -= 0.1;
-    out = canvas.toDataURL(out.startsWith("data:image/webp") ? "image/webp" : "image/jpeg", q);
-  }
-  return out;
-}
-
 
 function FeaturedCard({ plans }: { plans: any[] }) {
   const { data, reload } = useAsync(() => api<any>("/api/public/plans"), []);
@@ -1351,223 +1372,8 @@ function FeatureOrderCard({ saved, onSaved }: { saved: string[]; onSaved: () => 
   );
 }
 
-function BannerUpload({ variant, current, onSaved }: { variant: "desktop" | "mobile"; current: string | null; onSaved: () => void }) {
-  const size = BANNER_SIZES[variant];
-  const [busy, setBusy] = useState(false);
-  const save = async (image: string | null) => {
-    setBusy(true);
-    try {
-      await api("/api/owner/login-banner", { method: "PUT", body: { variant, image } });
-      toast(image ? "تم حفظ الصورة" : "رجعت الخلفية الافتراضية");
-      onSaved();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <b className="font-display">صورة {size.label}</b>
-        <span className={`chip ${current ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "surface-2 muted"}`}>{current ? "صورة مخصّصة" : "الخلفية الافتراضية"}</span>
-      </div>
-      <div className="rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-xs leading-relaxed">
-        المقاس المقترح: <b dir="ltr">{size.w} × {size.h}</b> بكسل ({size.ratio})
-        <br />
-        بالسنتيمتر: <b dir="ltr">{toCm(size.w)} × {toCm(size.h)}</b> سم <span className="muted">(بدقة 72 بكسل/إنش)</span>
-        {variant === "mobile" && <span className="muted block">إذا ما رفعت صورة للجوال تُستخدم صورة الكمبيوتر.</span>}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <label className={`btn btn-primary min-h-9 cursor-pointer text-xs ${busy ? "pointer-events-none opacity-60" : ""}`}>
-          <Icon name="upload" size={15} />{current ? "تغيير الصورة" : "رفع صورة"}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (!f) return;
-              try {
-                await save(await shrinkImage(f, size.w, size.h, 0.82));
-              } catch (err: any) {
-                toast(err.message, "bad");
-              }
-            }}
-          />
-        </label>
-        {current && <button className="btn btn-ghost min-h-9 text-xs" disabled={busy} onClick={async () => (await askConfirm({ title: "الرجوع للخلفية الافتراضية؟", message: "تنحذف الصورة اللي رفعتها.", confirmLabel: "استرجاع الافتراضي" })) && save(null)}><Icon name="refresh" size={15} />الرجوع للخلفية الافتراضية</button>}
-      </div>
-    </div>
-  );
-}
-
-function BrandingTab() {
-  const { data, reload } = useAsync(() => api<Branding>("/api/public/branding"), []);
-  const [texts, setTexts] = useState<BannerTexts | null>(null);
-  const [logo, setLogo] = useState<string | null | undefined>(undefined);
-  const [appIcon, setAppIcon] = useState<string | null | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  if (!data) return <Spinner />;
-  const icon = appIcon === undefined ? data.app_icon ?? null : appIcon;
-  const abs = (p: string | null) => (p ? `${API_BASE || ""}${p}` : null);
-  const t = texts ?? data.texts ?? DEFAULT_TEXTS;
-  const lg = logo === undefined ? data.logo : logo;
-  const save = async (body: { texts: BannerTexts | null; logo: string | null; app_icon?: string | null }, msg: string) => {
-    setBusy(true);
-    try {
-      await api("/api/owner/branding", { method: "PUT", body });
-      toast(msg);
-      setTexts(null);
-      setLogo(undefined);
-      setAppIcon(undefined);
-      reload();
-    } catch (e: any) {
-      toast(e.message, "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const desktopImg = abs(data.login_banner);
-  const mobileImg = abs(data.login_banner_mobile) ?? desktopImg;
-  return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_440px]">
-      <div className="space-y-5">
-        <Card title="صور البنر">
-          <div className="grid gap-6 md:grid-cols-2">
-            <BannerUpload variant="desktop" current={data.login_banner} onSaved={reload} />
-            <BannerUpload variant="mobile" current={data.login_banner_mobile} onSaved={reload} />
-          </div>
-        </Card>
-        <Card title="النصوص والشعار">
-          <div className="space-y-3">
-            <Field label="الشعار (اختياري)" hint="يظهر أعلى البنر — يفضّل PNG بخلفية شفافة"><LogoPicker value={lg ?? null} onChange={setLogo} /></Field>
-            <Field label="العنوان" hint="سطر جديد = انتقال للسطر الثاني في الكمبيوتر">
-              <textarea className="input min-h-[72px]" value={t.title} onChange={(e) => setTexts({ ...t, title: e.target.value })} maxLength={120} />
-            </Field>
-            <Field label="الوصف"><textarea className="input min-h-[72px]" value={t.subtitle} onChange={(e) => setTexts({ ...t, subtitle: e.target.value })} maxLength={300} /></Field>
-            <div className="font-display text-[13px] font-bold text-[var(--text-2)]">النقاط ({t.points.length} من 6)</div>
-            {t.points.map((p, i) => (
-              <PointEditor
-                key={i}
-                i={i}
-                point={p}
-                count={t.points.length}
-                onChange={(v) => setTexts({ ...t, points: t.points.map((x, j) => (j === i ? v : x)) })}
-                onRemove={() => setTexts({ ...t, points: t.points.filter((_, j) => j !== i) })}
-                onMove={(d) => {
-                  const pts = [...t.points];
-                  [pts[i], pts[i + d]] = [pts[i + d], pts[i]];
-                  setTexts({ ...t, points: pts });
-                }}
-              />
-            ))}
-            {t.points.length < 6 && (
-              <button type="button" className="btn btn-ghost w-full" onClick={() => setTexts({ ...t, points: [...t.points, { title: "", desc: "", icon: "" }] })}>
-                <Icon name="plus" size={15} />إضافة نقطة
-              </button>
-            )}
-            <Field label="أيقونة زر «تنزيل التطبيق للأندرويد»" hint="تظهر جنب النص في أسفل البنر — PNG بدون خلفية. الزر يحمّل التطبيق مباشرة.">
-              <LogoPicker value={icon} onChange={setAppIcon} />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <button className="btn btn-primary flex-1" disabled={busy} onClick={() => save({ texts: t, logo: lg ?? null, app_icon: icon }, "تم حفظ النصوص والشعار")}>حفظ</button>
-              <button className="btn btn-ghost" disabled={busy} onClick={async () => (await askConfirm({ title: "استرجاع النصوص الافتراضية؟", message: "ترجع النصوص الأصلية وينشال الشعار.", confirmLabel: "استرجاع الافتراضي" })) && save({ texts: null, logo: null }, "رجعت النصوص الافتراضية")}><Icon name="refresh" size={15} />النصوص الافتراضية</button>
-            </div>
-          </div>
-        </Card>
-      </div>
-      <Card title="المعاينة">
-        <p className="muted mb-3 text-xs">معاينة مباشرة بالتعديلات قبل الحفظ.</p>
-        <div className="space-y-5">
-          <div>
-            <div className="muted mb-1.5 text-xs font-bold">الكمبيوتر</div>
-            <div className="relative mx-auto h-[450px] w-[320px] overflow-hidden rounded-2xl ring-1 ring-[var(--border)]">
-              <div className="pointer-events-none absolute right-0 top-0 h-[900px] w-[640px] origin-top-right scale-50">
-                <DesktopBanner className="flex h-full w-full" image={desktopImg} texts={t} logo={lg ?? null} download={data.app_download_url ? { url: "#", icon } : null} />
-              </div>
-            </div>
-          </div>
-          <div>
-            <div className="muted mb-1.5 text-xs font-bold">الجوال</div>
-            <div className="mx-auto w-[320px] overflow-hidden rounded-2xl bg-[var(--bg)] ring-1 ring-[var(--border)]">
-              <MobileBanner image={mobileImg} texts={t} logo={lg ?? null} />
-              <div className="space-y-2 p-4"><div className="h-3 w-24 rounded bg-[var(--border)]" /><div className="h-9 rounded-xl bg-[var(--surface)]" /><div className="h-9 rounded-xl bg-[var(--surface)]" /></div>
-            </div>
-          </div>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-/** A small transparent PNG for a banner point (96px, kept as PNG so the transparency stays). */
-async function pointPng(file: File): Promise<string> {
-  if (file.type !== "image/png") throw new Error("الأيقونة لازم تكون PNG");
-  if (file.size > 5 * 1024 * 1024) throw new Error("الصورة كبيرة جدًا");
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = () => rej(new Error("تعذّر قراءة الصورة"));
-      i.src = url;
-    });
-    const scale = Math.min(1, 96 / img.width, 96 / img.height);
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.width * scale));
-    c.height = Math.max(1, Math.round(img.height * scale));
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/png");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** One banner point: title, description, and its icon (built-in / uploaded PNG / Remix Icon name). */
-function PointEditor({ i, point, count, onChange, onRemove, onMove }: { i: number; point: BannerTexts["points"][number]; count: number; onChange: (p: BannerTexts["points"][number]) => void; onRemove: () => void; onMove: (d: -1 | 1) => void }) {
-  const icon = point.icon ?? "";
-  const kind = icon.startsWith("data:") ? "png" : icon.startsWith("ri:") ? "remix" : "default";
-  const [name, setName] = useState(kind === "remix" ? icon.slice(3) : "");
-  const [bad, setBad] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const applyName = async (v: string) => {
-    setName(v);
-    const n = remixName(v);
-    if (!n) return setBad(false);
-    const ok = /^[a-z0-9-]{1,60}$/.test(n) && (await remixExists(n));
-    setBad(!ok);
-    if (ok) onChange({ ...point, icon: `ri:${n}` });
-  };
-  return (
-    <div className="space-y-2 rounded-2xl border border-[var(--border)] p-3">
-      <div className="flex items-center gap-2">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ background: "linear-gradient(160deg,#4c1d95,#86198f)" }}><PointIcon icon={icon} i={i} size={20} /></span>
-        <b className="flex-1 text-sm">النقطة {i + 1}</b>
-        <button type="button" className="btn btn-ghost min-h-8 px-2 text-xs" disabled={i === 0} onClick={() => onMove(-1)} aria-label="لفوق">▲</button>
-        <button type="button" className="btn btn-ghost min-h-8 px-2 text-xs" disabled={i === count - 1} onClick={() => onMove(1)} aria-label="لتحت">▼</button>
-        <button type="button" className="btn btn-ghost min-h-8 px-2 text-xs text-red-600" disabled={count <= 1} onClick={onRemove}>حذف</button>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr]">
-        <input className="input" value={point.title} onChange={(e) => onChange({ ...point, title: e.target.value })} maxLength={60} aria-label={`عنوان النقطة ${i + 1}`} />
-        <input className="input" value={point.desc} onChange={(e) => onChange({ ...point, desc: e.target.value })} maxLength={120} aria-label={`وصف النقطة ${i + 1}`} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="muted">الأيقونة:</span>
-        <button type="button" className={`rounded-lg border px-2.5 py-1 font-bold ${kind === "default" ? "border-violet-500 bg-violet-500/10" : "border-[var(--border)] muted"}`} onClick={() => onChange({ ...point, icon: "" })}>الأساسية</button>
-        <button type="button" className={`rounded-lg border px-2.5 py-1 font-bold ${kind === "png" ? "border-violet-500 bg-violet-500/10" : "border-[var(--border)] muted"}`} onClick={() => fileRef.current?.click()}>رفع PNG</button>
-        <input ref={fileRef} type="file" accept="image/png" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { onChange({ ...point, icon: await pointPng(f) }); } catch (err: any) { toast(err.message, "bad"); } }} />
-        <input className={`input min-h-8 max-w-[210px] py-1 text-xs ${bad ? "border-red-500" : ""}`} dir="ltr" value={name} onChange={(e) => applyName(e.target.value)} placeholder="Remix Icon: rocket-line" aria-label="اسم أيقونة Remix Icon" />
-        <a className="font-semibold text-violet-700 underline dark:text-violet-300" href="https://remixicon.com" target="_blank" rel="noopener">تصفّح الأيقونات</a>
-      </div>
-      {bad && <p className="text-xs text-red-600">ما لقينا أيقونة بهذا الاسم — انسخ الاسم من remixicon.com (مثل rocket-line)</p>}
-    </div>
-  );
-}
-
 /** A notice to every active customer's bell — in plain words, without technical details. */
-function BroadcastCard() {
+function BroadcastButton({ onSent }: { onSent: () => void }) {
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState("/");
   const [days, setDays] = useState(7);
@@ -1580,6 +1386,7 @@ function BroadcastCard() {
     try {
       const r = await api<{ sent: number }>("/api/owner/broadcast", { body: { title, body: body || undefined, link, days } });
       toast(`وصل لـ ${r.sent} عميل`);
+      onSent();
       setOpen(false);
       setTitle("");
       setBody("");
@@ -1590,10 +1397,10 @@ function BroadcastCard() {
     }
   };
   return (
-    <Card title="📢 إشعار لكل العملاء" action={!open && <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setOpen(true)}>إشعار جديد</button>}>
-      {!open ? (
-        <p className="muted text-sm">لصيانة أو توقف مؤقت أو رجوع الخدمة — يوصل في جرس «الإشعارات المهمة» عند كل العملاء النشطين، بكلام بسيط بدون تفاصيل تقنية.</p>
-      ) : (
+    <>
+      <button type="button" className="btn btn-ghost px-3" title="إشعار لكل العملاء" aria-label="إشعار لكل العملاء" onClick={() => setOpen(true)}><Icon name="bell" size={18} /></button>
+      <Modal open={open} onClose={() => setOpen(false)} title="📢 إشعار لكل العملاء">
+        <p className="muted mb-3 text-sm">لصيانة أو توقف مؤقت أو رجوع الخدمة — يوصل في جرس «الإشعارات المهمة» عند كل العملاء النشطين، بكلام بسيط بدون تفاصيل تقنية.</p>
         <div className="space-y-3">
           <TemplateBar kind="notice" current={{ title, body, link, days }} onPick={(t) => { setTitle(t.title); setBody(t.body); setLink(t.link); setDays(t.days); }} />
           <input className="input" placeholder="العنوان" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -1605,8 +1412,8 @@ function BroadcastCard() {
             <button className="btn btn-ghost" onClick={() => setOpen(false)}>إلغاء</button>
           </div>
         </div>
-      )}
-    </Card>
+      </Modal>
+    </>
   );
 }
 
@@ -1842,8 +1649,9 @@ function CouponsTab() {
 const LINK_LABEL = Object.fromEntries(MESSAGE_LINKS.map((l) => [l.to, l.label]));
 
 /** Messages and notices already sent: who read them, opened the link; remind (rings again), delete. */
-function SentMessages() {
-  const { data, reload, loading } = useAsync(() => api<any[]>("/api/owner/messages"), []);
+function SentMessages({ refresh }: { refresh: number }) {
+  const { data: sent, reload, loading } = useAsync(() => api<any[]>("/api/owner/messages"), [refresh]);
+  const data = sent ?? [];
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   // While the list is open it refreshes itself every 30 seconds (read / opened the link).
@@ -1853,25 +1661,24 @@ function SentMessages() {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  if (!data || !data.length) return null;
   const clearAll = async () => {
     if (!(await askConfirm({ title: "حذف كل الرسائل المرسلة؟", message: `تنحذف ${data.length} رسالة من سجلك ومن إشعارات كل العملاء. ما يمكن التراجع.`, confirmLabel: "حذف الكل", danger: true }))) return;
     await api("/api/owner/messages", { method: "DELETE" }).then(() => toast("تم حذف كل الرسائل")).catch((e) => toast(e.message, "bad"));
     reload();
   };
   return (
-    <Card
-      title={`📨 الرسائل المرسلة (${data.length})`}
-      action={
-        <div className="flex flex-wrap gap-2">
+    <>
+      <button type="button" className="btn btn-ghost relative px-3" title="الرسائل المرسلة" aria-label={`الرسائل المرسلة (${data.length})`} onClick={() => { setOpen(true); reload(); }}>
+        <Icon name="mail" size={18} />
+        {data.length > 0 && <span className="absolute -left-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-violet-600 px-1 text-[10.5px] font-bold text-white">{data.length}</span>}
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`📨 الرسائل المرسلة (${data.length})`}>
+        <div className="mb-3 flex flex-wrap gap-2">
           <button className="btn btn-ghost min-h-9 text-xs" disabled={loading} onClick={reload}><Icon name="refresh" size={14} />{loading ? "…" : "تحديث"}</button>
-          {open && <button className="btn btn-ghost min-h-9 text-xs text-red-600" onClick={clearAll}>حذف الكل</button>}
-          <button className="btn btn-ghost min-h-9 text-xs" onClick={() => setOpen(!open)}>{open ? "إخفاء" : "عرض"}</button>
+          <button className="btn btn-ghost min-h-9 text-xs text-red-600" disabled={!data.length} onClick={clearAll}>حذف الكل</button>
         </div>
-      }
-    >
-      {open && <p className="muted mb-2 text-[11px]">🟠 ما قرأها · 🟢 قرأها · 🔵 فتح الرابط · ⚪ حذفها من عنده — كل مرحلة تنحفظ عندك حتى لو حذفها. اضغط على أي رسالة لتفاصيلها. تتحدث تلقائيًا كل 30 ثانية.</p>}
-      {!open ? <p className="muted text-sm">رسائلك السابقة للعملاء: تقدر تذكّرهم فيها مرة ثانية (يوصلهم صوت ووميض) أو تحذفها من عندهم.</p> : (
+        <p className="muted mb-2 text-[11px]">🟠 ما قرأها · 🟢 قرأها · 🔵 فتح الرابط · ⚪ حذفها من عنده — كل مرحلة تنحفظ عندك حتى لو حذفها. اضغط على أي رسالة لتفاصيلها، ومنها تقدر تذكّرهم أو تحذفها من عندهم. تتحدث تلقائيًا كل 30 ثانية.</p>
+        {!data.length && <Empty title={loading ? "جارٍ التحميل…" : "ما أرسلت رسائل بعد"} />}
         <div className="divide-y divide-[var(--border)]">
           {data.map((m) => (
             <div key={m.id} className="py-3">
@@ -1892,8 +1699,8 @@ function SentMessages() {
             </div>
           ))}
         </div>
-      )}
-    </Card>
+      </Modal>
+    </>
   );
 }
 
