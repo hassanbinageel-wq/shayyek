@@ -52,7 +52,9 @@ jobs:
           const end = new Date(); const start = new Date(end - h * 3600e3);
           const q = `query($a:String!,$db:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){
             total:d1AnalyticsAdaptiveGroups(limit:1000,filter:{databaseId:$db,datetimeHour_geq:$s,datetimeHour_leq:$e},orderBy:[datetimeHour_ASC]){sum{readQueries rowsRead rowsWritten} dimensions{datetimeHour}}
-            top:d1QueriesAdaptiveGroups(limit:25,filter:{databaseId:$db,datetime_geq:$s,datetime_leq:$e},orderBy:[sum_rowsRead_DESC]){sum{rowsRead rowsWritten} count dimensions{query}}
+            writes:d1QueriesAdaptiveGroups(limit:40,filter:{databaseId:$db,datetime_geq:$s,datetime_leq:$e},orderBy:[sum_rowsWritten_DESC]){sum{rowsRead rowsWritten} count dimensions{query}}
+            requests:workersInvocationsAdaptive(limit:100,filter:{datetime_geq:$s,datetime_leq:$e}){sum{requests subrequests errors} dimensions{date status}}
+            top:d1QueriesAdaptiveGroups(limit:60,filter:{databaseId:$db,datetime_geq:$s,datetime_leq:$e},orderBy:[sum_rowsRead_DESC]){sum{rowsRead rowsWritten} count dimensions{query}}
           }}}`;
           const r = await fetch("https://api.cloudflare.com/client/v4/graphql", { method: "POST", headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
             body: JSON.stringify({ query: q, variables: { a: process.env.CLOUDFLARE_ACCOUNT_ID, db: process.env.D1_DATABASE_ID, s: start.toISOString(), e: end.toISOString() } }) });
@@ -61,6 +63,9 @@ jobs:
           const acc = j.data?.viewer?.accounts?.[0] ?? {};
           console.log("== per hour (UTC): queries / rows read / rows written");
           for (const g of acc.total ?? []) console.log(g.dimensions.datetimeHour, g.sum.readQueries, g.sum.rowsRead, g.sum.rowsWritten);
+          console.log("== worker requests"); for (const g of acc.requests ?? []) console.log("REQ", g.dimensions.date, g.dimensions.status, g.sum.requests, g.sum.errors);
+          console.log("== top queries by rows written");
+          for (const g of acc.writes ?? []) console.log("W", String(g.sum.rowsWritten).padStart(9), String(g.count).padStart(7), "|", g.dimensions.query.replace(/\s+/g, " ").slice(0, 230));
           console.log("== top queries by rows read");
           for (const g of acc.top ?? []) console.log(String(g.sum.rowsRead).padStart(10), String(g.count).padStart(7), "|", g.dimensions.query.replace(/\s+/g, " ").slice(0, 300));
           JS
