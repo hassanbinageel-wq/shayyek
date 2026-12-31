@@ -1,3 +1,4 @@
+import { cachedRead, MANY } from "../lib/readcache";
 import type { Env } from "../env";
 import { first, getSetting, OWNER_TENANT, setSetting } from "../lib/db";
 import type { CfUsage } from "./cfusage";
@@ -24,11 +25,16 @@ export interface UsageEstimate {
  * the Worker itself). Good enough to warn well before a limit; the exact figures are in the Cloudflare dashboard.
  */
 export async function estimateUsage(db: D1Database, now = Date.now()): Promise<UsageEstimate> {
+  // Counting a busy day reads a row for every event: once in ten minutes is enough.
+  return cachedRead(db, `usage:${Math.floor(now / 86_400_000)}`, 10 * 60_000, () => countUsage(db, now), (u) => u.counts.events + u.counts.jobs > MANY, now);
+}
+
+async function countUsage(db: D1Database, now: number): Promise<UsageEstimate> {
   const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
   const n = async (sql: string) => (await first<{ n: number }>(db, sql, dayStart))?.n ?? 0;
   const [events, jobs, attempts, flows, followChecks, messages, clicks, insights, publishRows] = await Promise.all([
     n("SELECT COUNT(*) AS n FROM webhook_events WHERE received_at >= ?"),
-    n("SELECT COUNT(*) AS n FROM action_jobs WHERE created_at >= ?"),
+    n("SELECT (SELECT COUNT(*) FROM action_jobs WHERE account_id IS NULL AND created_at >= ?1) + (SELECT COUNT(*) FROM action_jobs WHERE account_id IN (SELECT id FROM instagram_accounts) AND created_at >= ?1) AS n"),
     n("SELECT COUNT(*) AS n FROM action_attempts WHERE started_at >= ?"),
     n("SELECT COUNT(*) AS n FROM conversation_flows WHERE created_at >= ?"),
     n("SELECT COUNT(*) AS n FROM follow_checks WHERE checked_at >= ?"),

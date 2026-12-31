@@ -1,3 +1,4 @@
+import { cachedRead, MANY } from "./lib/readcache";
 import { fullRun } from "./lib/turns";
 import { checkKeys } from "./services/keycheck";
 import { facebookAnalytics } from "./services/fbanalytics";
@@ -2534,7 +2535,7 @@ export function createApp() {
               (SELECT w.webhook_status FROM whatsapp_accounts w WHERE w.tenant_id = t.id AND w.status = 'active' ORDER BY w.updated_at DESC LIMIT 1) AS wa_status,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL) AS campaigns,
               (SELECT COUNT(*) FROM campaigns c WHERE c.tenant_id = t.id AND c.deleted_at IS NULL AND c.status = 'active') AS active_campaigns,
-              (SELECT COUNT(*) FROM conversation_flows f WHERE f.is_demo = 0 AND f.created_at > ? AND f.account_id IN (SELECT id FROM instagram_accounts WHERE tenant_id = t.id)) AS flows_30d,
+              COALESCE(fl.n, 0) AS flows_30d,
               (SELECT MAX(s.last_seen_at) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id) AS last_seen_at,
               (SELECT COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) FROM sessions s JOIN admin_users u ON u.id = s.user_id WHERE u.tenant_id = t.id ORDER BY s.last_seen_at DESC LIMIT 1) AS last_seen_kind,
               (SELECT COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) FROM sessions s JOIN admin_users u ON u.id = s.user_id
@@ -2545,11 +2546,15 @@ export function createApp() {
                 WHERE u.tenant_id = t.id AND COALESCE(s.client, CASE s.kind WHEN 'device' THEN 'app' ELSE 'web' END) = 'app'
                   AND s.last_seen_at > (CAST(strftime('%s','now') AS INTEGER) - 30 * 86400) * 1000
                 ORDER BY s.last_seen_at DESC LIMIT 1) AS app_version
-         FROM tenants t ORDER BY t.is_owner DESC, t.id DESC`,
+         FROM tenants t
+         -- counted once for everyone, not again for each customer
+         LEFT JOIN (SELECT a.tenant_id, SUM(x.n) AS n FROM (SELECT account_id, COUNT(*) AS n FROM conversation_flows WHERE is_demo = 0 AND created_at > ? GROUP BY account_id) x
+                      JOIN instagram_accounts a ON a.id = x.account_id GROUP BY a.tenant_id) fl ON fl.tenant_id = t.id
+        ORDER BY t.is_owner DESC, t.id DESC`,
       Date.now(),
       Date.now(),
-      since,
       Date.now() - ONLINE_MS,
+      since,
     );
     // Instagram accounts that already used the free plan with another customer.
     const dup = await duplicateIgFlags(c.env.DB);
@@ -3452,7 +3457,9 @@ export function createApp() {
     // Daily series (UTC days) for the activity chart, best campaigns and the latest activity.
     const [sComments, sDelivered, top, recent] = await Promise.all([
       all<{ d: number; n: number }>(db, `SELECT CAST(received_at / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM webhook_events WHERE account_ig_id IN ${TENANT_IG_IDS} AND is_demo = 0 AND event_type IN ('comment','story_reply','story_mention') AND received_at > ? GROUP BY d`, t, since),
-      all<{ d: number; n: number }>(db, `SELECT CAST(updated_at / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM action_jobs WHERE account_id IN ${TENANT_ACCOUNTS} AND is_demo = 0 AND kind = 'send_message' AND purpose = 'content' AND status = 'accepted' AND created_at > ? GROUP BY d`, t, since),
+      cachedRead(db, `t${t}:delivered:${Math.round((Date.now() - since) / 86_400_000)}`, 10 * 60_000, () =>
+        all<{ d: number; n: number }>(db, `SELECT CAST(updated_at / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM action_jobs INDEXED BY action_jobs_account_created WHERE account_id IN ${TENANT_ACCOUNTS} AND is_demo = 0 AND kind = 'send_message' AND purpose = 'content' AND status = 'accepted' AND created_at > ? GROUP BY d`, t, since),
+        (v) => v.reduce((a, x) => a + x.n, 0) > MANY / 4),
       all(
         db,
         `SELECT c.id, c.name, c.type, c.status, COUNT(f.id) AS triggers, SUM(f.state = 'content_sent') AS delivered

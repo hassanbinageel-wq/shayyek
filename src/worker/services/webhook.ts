@@ -64,8 +64,9 @@ export async function storeEvents(
     );
   }
   const ids = opts.touchAccount === false ? [] : [...new Set(events.map((e) => e.accountIgId))];
+  // «آخر حدث»: to within five minutes, not a write with every comment
   for (const id of ids) {
-    stmts.push(db.prepare("UPDATE instagram_accounts SET last_webhook_at = ? WHERE ig_user_id = ?").bind(now, id));
+    stmts.push(db.prepare("UPDATE instagram_accounts SET last_webhook_at = ? WHERE ig_user_id = ? AND COALESCE(last_webhook_at, 0) < ?").bind(now, id, now - 5 * 60_000));
   }
   await db.batch(stmts);
   return events.length;

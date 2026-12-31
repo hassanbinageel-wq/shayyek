@@ -494,7 +494,7 @@ async function execLinkReminder(ctx: EngineContext, job: JobRow, owner: string):
   // A wheel link only works while its wheel is on.
   if (flow.link_url?.startsWith(ctx.publicBaseUrl) && !(await activeWheel(ctx.db, c.id, now))) return cancel("wheel off");
   // Once per person, and never to someone who opened the link (also from an earlier comment on the same automation).
-  const seen = await first(ctx.db, "SELECT 1 AS x FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND (link_clicks > 0 OR link_reminded_at IS NOT NULL) LIMIT 1", c.id, participant.id);
+  const seen = await first(ctx.db, "SELECT 1 AS x FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND (link_clicks > 0 OR link_reminded_at IS NOT NULL) LIMIT 1", c.id, participant.id);
   if (seen) return cancel("link opened or already reminded");
   // The store is talking to them itself: an automatic line would cut into it.
   const human = await first(ctx.db, "SELECT 1 AS x FROM messages WHERE participant_id = ? AND direction = 'out' AND source IN ('manual', 'app') AND created_at > ? LIMIT 1", participant.id, flow.content_delivered_at ?? 0);
@@ -556,7 +556,7 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
     if (l.campaign.max_deliveries_per_user > 0) {
       const d = await first<{ n: number }>(
         ctx.db,
-        "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
+        "SELECT COUNT(*) AS n FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
         l.campaign.id,
         l.participant.id,
         (l.campaign.lamma && l.campaign.lamma_started_at) || 0,

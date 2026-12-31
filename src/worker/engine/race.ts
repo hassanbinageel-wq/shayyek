@@ -16,7 +16,7 @@ export async function joinRace(ctx: EngineContext, c: CampaignRow, flow: FlowRow
   let code: string | null = null;
   if (!demo) {
     // Their message failed before: they keep the place and the code they had.
-    const had = await first<{ r: number; code: string | null }>(ctx.db, "SELECT race_rank AS r, race_code AS code FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND is_demo = 0 AND race_rank IS NOT NULL ORDER BY id LIMIT 1", c.id, flow.participant_id);
+    const had = await first<{ r: number; code: string | null }>(ctx.db, "SELECT race_rank AS r, race_code AS code FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND is_demo = 0 AND race_rank IS NOT NULL ORDER BY id LIMIT 1", c.id, flow.participant_id);
     rank = had?.r;
     code = had?.code ?? null;
     if (!rank) {

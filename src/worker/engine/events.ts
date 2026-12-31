@@ -317,7 +317,7 @@ async function triggerCampaign(
     const maxDeliveries = clampDeliveries(chosen.max_deliveries_per_user);
     const delivered = await first<{ n: number }>(
       ctx.db,
-      "SELECT COUNT(*) AS n FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
+      "SELECT COUNT(*) AS n FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?",
       chosen.id,
       participant.id,
       // A new round of a «لمّة» counts from its own start.
@@ -331,7 +331,7 @@ async function triggerCampaign(
   if (!chosen.lamma && !chosen.race) {
     const recent = await first(
       ctx.db,
-      "SELECT id FROM conversation_flows WHERE campaign_id = ? AND participant_id = ? AND created_at > ? LIMIT 1",
+      "SELECT id FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND created_at > ? LIMIT 1",
       chosen.id,
       participant.id,
       now - clampCooldown(chosen.per_user_cooldown_hours) * 3_600_000,

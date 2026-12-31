@@ -1,3 +1,4 @@
+import { cachedRead } from "../src/worker/lib/readcache";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DB, makeCtx, MockMeta, resetDb, TEST_ENV } from "./helpers";
 import { arrive, comment, seedMany } from "./many";
@@ -152,5 +153,26 @@ describe("many customers at once", () => {
     expect((await systemIssues(DB, now)).map((i) => i.key)).toContain("late");
     await DB.prepare("UPDATE instagram_accounts SET send_hold_until = ? WHERE id = ?").bind(now + 60_000, account.get(2)!).run();
     expect((await systemIssues(DB, now)).map((i) => i.key)).not.toContain("late");
+  });
+});
+
+describe("figures kept for a while", () => {
+  beforeEach(resetDb);
+  it("a costly count is kept for its time and per customer; a small one is always counted again", async () => {
+    await DB.prepare("DELETE FROM read_cache").run();
+    let n = 0;
+    const get = (key: string, keep: boolean, now: number) => cachedRead(DB, key, 1000, async () => ++n, () => keep, now);
+    expect(await get("t2:x", true, 10_000)).toBe(1);
+    expect(await get("t2:x", true, 10_500)).toBe(1);
+    expect(await get("t3:x", true, 10_500)).toBe(2);
+    expect(await get("t2:x", true, 11_500)).toBe(3);
+    expect(await get("t4:x", false, 10_000)).toBe(4);
+    expect(await get("t4:x", false, 10_001)).toBe(5);
+    await DB.prepare("DELETE FROM read_cache").run();
+  });
+
+  it("looks a person up by the person, not through everyone the automation ever answered", async () => {
+    const plan = (await DB.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) AS n FROM conversation_flows WHERE +campaign_id = ? AND participant_id = ? AND state = 'content_sent' AND created_at >= ?").bind(1, 1, 1).all<any>()).results.map((r) => r.detail).join();
+    expect(plan).toContain("flows_participant");
   });
 });

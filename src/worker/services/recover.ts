@@ -34,7 +34,7 @@ async function requeueHeld(ctx: EngineContext, tenantId: number, igUserId: strin
   if (left <= 0) return 0;
   const rows = await all<{ id: number; dedup_key: string; processed_at: number | null }>(
     ctx.db,
-    `SELECT id, dedup_key, processed_at FROM webhook_events
+    `SELECT id, dedup_key, processed_at FROM webhook_events INDEXED BY webhook_events_held
       WHERE account_ig_id = ? AND event_type = 'comment' AND is_demo = 0 AND status = 'ignored' AND reason IN (${HELD_REASONS.map(() => "?").join(",")})
         AND event_time >= ? ORDER BY event_time DESC LIMIT ?`,
     igUserId, ...HELD_REASONS, since, Math.min(100, left),

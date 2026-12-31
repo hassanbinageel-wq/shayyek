@@ -1,3 +1,4 @@
+import { cachedRead, MANY } from "../lib/readcache";
 import { all, first } from "../lib/db";
 import { analyticsHeatmap, type AnalyticsFilter } from "./analytics";
 import { normalizeUrl, NOT_COUNTED, storeAnalytics, summarize, type OrderRow, type Product } from "./store";
@@ -330,11 +331,15 @@ export async function valueReportRange(db: D1Database, t: number, tzOffsetMin: n
       t, from, to,
     ),
     // Automatic messages and public replies accepted by Instagram (one indexed read per account).
-    first<{ n: number }>(
-      db,
-      `SELECT COUNT(*) AS n FROM action_jobs WHERE account_id IN ${ACC} AND created_at >= ? AND created_at < ? AND is_demo = 0 AND status = 'accepted'
+    cachedRead(
+      db, `t${t}:sends:${from}:${to}`, 30 * 60_000,
+      () => first<{ n: number }>(
+        db,
+        `SELECT COUNT(*) AS n FROM action_jobs INDEXED BY action_jobs_account_created WHERE account_id IN ${ACC} AND created_at >= ? AND created_at < ? AND is_demo = 0 AND status = 'accepted'
           AND kind IN ('send_message','public_reply','menu_send','order_reply')`,
-      t, from, to,
+        t, from, to,
+      ),
+      (v) => (v?.n ?? 0) > MANY,
     ),
     first<{ people: number; replies: number }>(
       db,

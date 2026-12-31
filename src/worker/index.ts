@@ -147,6 +147,7 @@ export async function runDaily(env: Env, minute: number): Promise<void> {
   await step("cleanup", cleanup(env.DB, Date.now(), minute));
   await step("store tokens", refreshStoreTokens(env, undefined, undefined, minute));
   if (minute !== 17) return;
+  await step("read cache", run(env.DB, "DELETE FROM read_cache WHERE at < ?", Date.now() - 86_400_000));
   await step("schedule files", cleanupScheduledFiles(env));
   await step("support files", cleanupSupportFiles(env));
   await step("expiry reminders", remindExpiringSubscriptions(env));
