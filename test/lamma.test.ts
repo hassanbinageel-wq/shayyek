@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { commentPayload, DB, deliver, drain, flowsOf, IG_ID, makeCtx, messagePayload, MockMeta, resetDb, seedAccount, seedCampaign, setCtxExtra } from "./helpers";
 import { lammaStatus, withCode } from "../src/shared/lamma";
 import { campaignInputSchema } from "../src/shared/schemas";
-import { runLammas, startLamma } from "../src/worker/engine/lamma";
+import { lammaCodesShort, runLammas, startLamma } from "../src/worker/engine/lamma";
 import { stopCampaignWork } from "../src/worker/services/undo";
 
 const BASE = "https://hsn.example.workers.dev";
@@ -90,6 +90,57 @@ describe("«لمّة»", () => {
     await tick(3 * DAY);
     expect(dms().map((d) => d.msg!.linkButton!.text)).toEqual(["ما اكتمل\nكود الخصم: SMALL5", "ما اكتمل\nكود الخصم: SMALL5"]);
     await tick(60_000);
+    expect((await row(id)).status).toBe("paused");
+  });
+
+  it("several codes: one person each, never again in a later round", async () => {
+    const codes = ["A1", "B2", "C3"];
+    const id = await lamma({ lamma_target: 4, lamma_fallback: 1, lamma_fallback_text: "ما اكتمل", lamma_fallback_code: "A1", lamma_fallback_codes: JSON.stringify(codes) });
+    await join(1);
+    await join(2);
+    clock.t += 3 * DAY;
+    // two runs at the same time
+    await Promise.all([runLammas(makeCtx(meta, clock)), runLammas(makeCtx(meta, clock))]);
+    await drain(meta, clock);
+    expect(dms().map((d) => d.msg!.linkButton!.text).sort()).toEqual(["ما اكتمل\nكود الخصم: A1", "ما اكتمل\nكود الخصم: B2"]);
+    await tick(60_000);
+    const over = await row(id);
+    expect(over).toMatchObject({ status: "paused", lamma_fallback_used: '["A1","B2"]' });
+    expect(publics()).toHaveLength(0);
+    expect(lammaCodesShort(over)).toBe(2); // 3 needed, only C3 is left
+    expect(lammaCodesShort({ ...over, lamma_fallback_codes: null })).toBe(0);
+
+    await DB.prepare("DELETE FROM conversation_flows").run(); // old conversations cleaned
+    await DB.prepare("UPDATE campaigns SET status = 'active', activated_at = ? WHERE id = ?").bind(clock.t, id).run();
+    await startLamma(DB, id, clock.t);
+    await join(5);
+    await join(6);
+    await tick(3 * DAY);
+    expect(dms().slice(2).map((d) => d.msg!.linkButton!.text)).toEqual(["ما اكتمل\nكود الخصم: C3"]);
+    expect((await flowsOf("p6"))[0]).toMatchObject({ state: "expired", state_reason: "lamma_no_code" });
+  });
+
+  it("completed: a public reply under each comment after its message, also under one that has «وصلنا كم»", async () => {
+    const id = await lamma({ lamma_target: 3, lamma_public: 1, lamma_done_public: 1 });
+    for (let i = 1; i <= 2; i++) await join(i);
+    expect(publics()).toHaveLength(2);
+    await join(3);
+    expect(dms()).toHaveLength(3);
+    expect(publics().slice(2).map((p) => p.text)).toEqual(Array(3).fill("اكتملت اللمّة 🎉 شيّك على الخاص"));
+    await DB.prepare("UPDATE campaigns SET lamma_done_public_text = 'مبروك عليكم 🎉' WHERE id = ?").bind(id).run();
+    await join(4); // after it completed, before its time ends
+    expect(publics().at(-1)!.text).toBe("مبروك عليكم 🎉");
+    expect(publics()).toHaveLength(6);
+  });
+
+  it("completed in the last minute: it closes only after the public replies went out", async () => {
+    const id = await lamma({ lamma_target: 2, lamma_done_public: 1 });
+    await join(1);
+    clock.t += 3 * DAY - 3000;
+    await join(2);
+    await tick(5000);
+    await tick(60_000);
+    expect(publics()).toHaveLength(2);
     expect((await row(id)).status).toBe("paused");
   });
 
@@ -190,6 +241,15 @@ describe("saving a «لمّة»", () => {
     for (const bad of [{ media_ids: [] }, { media_ids: ["a", "b"] }, { lamma_target: 1 }, { lamma_days: 7 }, { lamma_days: null }, { lamma_price: 150 }, { store_coupon: "" }, { final_text: " " }, { type: "story_reply" }, { lamma_fallback: true }, { lamma_fallback: true, lamma_fallback_text: "x" }])
       expect(campaignInputSchema.safeParse({ ...body, ...bad }).success, JSON.stringify(bad)).toBe(false);
     expect(campaignInputSchema.safeParse({ ...body, lamma: 1, lamma_public: 0, lamma_fallback: 0 }).success).toBe(true); // an older app
+    const small = { ...body, lamma_target: 4, lamma_fallback: true, lamma_fallback_text: "شكرا" };
+    const ok = (o: object) => campaignInputSchema.safeParse({ ...small, ...o }).success;
+    expect(ok({ lamma_fallback_codes: ["one"] })).toBe(true); // the same for everybody
+    expect(ok({ lamma_fallback_codes: ["a", "b", "c"] })).toBe(true);
+    expect(ok({ lamma_fallback_codes: '["A","B","C"]', lamma_fallback_code: "A" })).toBe(true); // an older app
+    expect(ok({ lamma_fallback_codes: ["a", "b"] })).toBe(false); // up to 3 people can miss it
+    expect(ok({ lamma_fallback_codes: ["a", "b", "A"] })).toBe(false);
+    expect(ok({ lamma_fallback_codes: ["xx1", "xx2", "xx3"], lamma_fallback_text: "كودك xx1" })).toBe(false);
+    expect(campaignInputSchema.safeParse({ ...body, lamma_done_public: true, lamma_done_public_text: "الكود LAMMA99" }).success).toBe(false);
     expect(withCode("كودك LAMMA99 🎉", "lamma99")).toBe("كودك LAMMA99 🎉");
   });
 
@@ -217,6 +277,20 @@ describe("saving a «لمّة»", () => {
     const backup = (await call("/api/settings/backup", "GET", undefined, auth)).body;
     expect((await call("/api/settings/restore", "POST", { ...backup, campaigns: backup.campaigns.filter((c: any) => c.id === id) }, auth)).body.campaigns).toBe(1);
     expect(await DB.prepare("SELECT * FROM campaigns ORDER BY id DESC LIMIT 1").first<any>()).toMatchObject({ status: "draft", lamma: 1, lamma_target: 50, lamma_days: 5, lamma_price: 99, lamma_started_at: null });
+    // one code each: used ones block a new round, a copy starts without codes, a backup keeps what was used
+    const own = { ...body, lamma_target: 4, lamma_fallback: true, lamma_fallback_text: "شكرا", lamma_fallback_codes: ["a1", "b2", "c3"], lamma_done_public: true, lamma_done_public_text: "خلصنا" };
+    const each = (await call("/api/campaigns", "POST", own, auth)).body.id;
+    expect(await row(each)).toMatchObject({ lamma_fallback_code: "A1", lamma_fallback_codes: '["A1","B2","C3"]', lamma_done_public: 1, lamma_done_public_text: "خلصنا" });
+    await DB.prepare("UPDATE campaigns SET lamma_fallback_used = '[\"A1\"]' WHERE id = ?").bind(each).run();
+    expect(await call(`/api/campaigns/${each}/status`, "POST", { status: "active" }, auth)).toMatchObject({ status: 400 });
+    expect(await row((await call(`/api/campaigns/${each}/duplicate`, "POST", {}, auth)).body.id)).toMatchObject({ lamma_fallback_codes: null, lamma_fallback_used: null, lamma_done_public: 1 });
+    const b2 = (await call("/api/settings/backup", "GET", undefined, auth)).body;
+    await call("/api/settings/restore", "POST", { ...b2, campaigns: b2.campaigns.filter((c: any) => c.id === each) }, auth);
+    expect(await DB.prepare("SELECT * FROM campaigns ORDER BY id DESC LIMIT 1").first<any>()).toMatchObject({ lamma_fallback_codes: '["A1","B2","C3"]', lamma_fallback_used: '["A1"]', lamma_done_public: 1 });
+    await call(`/api/campaigns/${each}`, "PUT", { ...own, lamma_fallback_codes: ["b2", "c3", "d4"] }, auth);
+    expect((await call(`/api/campaigns/${each}/status`, "POST", { status: "active" }, auth)).status).toBe(200);
+    await call(`/api/campaigns/${each}`, "PUT", { ...own, lamma_fallback_codes: ["one"] }, auth);
+    expect(await row(each)).toMatchObject({ lamma_fallback_code: "ONE", lamma_fallback_codes: null });
     // the simulator shows the final message at once and does not count
     const sim = (await call("/api/simulate", "POST", { campaign_id: id, event: "comment", text: "معكم", participant: "t" }, auth)).body;
     expect(JSON.stringify(sim.jobs)).toContain("LAMMA99");

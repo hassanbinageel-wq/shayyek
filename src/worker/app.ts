@@ -126,7 +126,8 @@ import { planChangeBlock, quoteUpgrade } from "./services/upgrades";
 import { allPacks, applyTopup, startTopup, topupHistory, topupSettings, topupState } from "./services/topups";
 import { autoOfferLog, autoOfferRule, clickOffer, renewOfferRule, discounted, listOffers, markViewed, offerDiscount, offersFor, offerStats } from "./services/offers";
 import { DEFAULT_OFFER_TEMPLATES, isOfferLink, OFFER_THEMES, topupSettingsOf, type OfferTemplate } from "../shared/promos";
-import { LAMMA_COUNT_SQL, startLamma } from "./engine/lamma";
+import { LAMMA_COUNT_SQL, lammaCodesShort, startLamma } from "./engine/lamma";
+import { codeList } from "../shared/lamma";
 import { raceFull } from "./engine/race";
 import { codesOfPlaces, parseTiers, racePlaces } from "../shared/race";
 import { campaignSnapshot, drawSnapshots, listUndo, recordUndo, stopCampaignWork, undoOperation, UndoError } from "./services/undo";
@@ -5134,6 +5135,10 @@ export function createApp() {
         d.lamma_public = false;
         warnings.push("الرد العام غير متاح في باقتك — حُفظت اللمّة بدون «وصلنا كم».");
       }
+      if (d.lamma_done_public && !ent.limits.public_reply) {
+        d.lamma_done_public = false;
+        warnings.push("الرد العام غير متاح في باقتك — حُفظت اللمّة بدون الرد لما تكتمل.");
+      }
     }
     // «الأسرع يكسب»: the same, by order of commenting.
     if (d.race) {
@@ -5293,6 +5298,12 @@ export function createApp() {
     if (rest.lamma && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "lamma", "اختر منشور واحد للمّة");
     if (rest.race && p.data.media_ids && p.data.media_ids.length !== 1) return apiError(c, 400, "race", "اختر منشور واحد لـ«الأسرع يكسب»");
     rest.race_count = 0;
+    if (rest.lamma && codeList(rest.lamma_fallback_codes).length) {
+      if (p.data.activate && rest.lamma_fallback) return apiError(c, 400, "lamma", "انسخها كمسودة، واكتب أكواد جديدة قبل التفعيل");
+      rest.lamma_fallback_codes = null;
+      rest.lamma_fallback_code = null;
+    }
+    rest.lamma_fallback_used = null;
     if (rest.race) {
       // Each code is for one person: the copy waits for new ones.
       const tiers = parseTiers(rest.race_tiers);
@@ -5346,6 +5357,9 @@ export function createApp() {
       if (blocked) return blocked;
       const race = await first<Parameters<typeof raceFull>[0]>(c.env.DB, "SELECT * FROM campaigns WHERE id = ? AND race = 1", id);
       if (race && raceFull(race)) return apiError(c, 400, "race_full", "خلصت جوائزها. زد عدد الفايزين من التعديل، أو انسخها وابدأ من جديد.");
+      const lamma = await first<Parameters<typeof lammaCodesShort>[0]>(c.env.DB, "SELECT * FROM campaigns WHERE id = ? AND lamma = 1", id);
+      const short = lamma ? lammaCodesShort(lamma) : 0;
+      if (short) return apiError(c, 400, "lamma_codes", `أكواد الخصم الأصغر انرسلت لناس قبل. أضف ${short} كود جديد من التعديل، أو خل كود واحد للكل.`);
     }
     const now = Date.now();
     // activated_at is reset on every (re)activation so events that arrived while paused are not replayed.
@@ -6715,7 +6729,7 @@ export function createApp() {
         require_follow: bool(raw.require_follow), follow_invite: bool(raw.follow_invite), public_reply_enabled: bool(raw.public_reply_enabled), process_old_events: bool(raw.process_old_events),
         // Saved in the database as 0/1 (or JSON text): without this the whole campaign fails the check and is skipped.
         track_clicks: raw.track_clicks === undefined || bool(raw.track_clicks), utm: raw.utm === undefined || bool(raw.utm), auto_new_media: bool(raw.auto_new_media),
-        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), lamma: bool(raw.lamma), lamma_public: bool(raw.lamma_public), lamma_fallback: bool(raw.lamma_fallback), race: bool(raw.race), race_public: bool(raw.race_public), race_rest: bool(raw.race_rest), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
+        auto_new_reels_only: bool(raw.auto_new_reels_only), next_media_only: bool(raw.next_media_only), send_menu: bool(raw.send_menu), lamma: bool(raw.lamma), lamma_public: bool(raw.lamma_public), lamma_fallback: bool(raw.lamma_fallback), lamma_done_public: bool(raw.lamma_done_public), race: bool(raw.race), race_public: bool(raw.race_public), race_rest: bool(raw.race_rest), menu_root: parseMenuRoot(raw.menu_root as string | null | undefined),
       });
       if (!parsed.success) continue;
       const d = parsed.data;
@@ -6741,7 +6755,9 @@ export function createApp() {
         +d.send_menu, d.send_menu && d.menu_root ? JSON.stringify(d.menu_root) : null,
         d.link_reminder_minutes, d.link_reminder_text || null, d.link_ask_text || null, d.link_ask_button || null, r!.id, T(c),
       );
-      const lc = { ...lammaCols(d), ...raceCols(d) };
+      // The codes already handed out come back too, so they are not given again.
+      const used = codeList(raw.lamma_fallback_used).slice(0, 5000);
+      const lc = { ...lammaCols(d), lamma_fallback_used: used.length ? JSON.stringify(used) : null, ...raceCols(d) };
       await run(c.env.DB, `UPDATE campaigns SET ${Object.keys(lc).map((k) => `${k} = ?`).join(", ")} WHERE id = ? AND tenant_id = ?`, ...Object.values(lc), r!.id, T(c));
       const children = [
         ...d.keywords.map((k) => c.env.DB.prepare("INSERT INTO campaign_keywords (campaign_id, keyword, kind, match_type) VALUES (?, ?, ?, ?)").bind(r!.id, k.keyword, k.kind, k.match_type)),

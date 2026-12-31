@@ -1,4 +1,4 @@
-import { lammaMissing } from "./lamma";
+import { LAMMA_MAX_TARGET, lammaMissing, codeList } from "./lamma";
 import { parseTiers, RACE_MAX_PEOPLE, RACE_PRIZE_MAX, raceMissing } from "./race";
 import { reminderMissing } from "./linkreminder";
 import { z } from "zod";
@@ -115,6 +115,10 @@ export const campaignInputSchema = z
     lamma_fallback: flag,
     lamma_fallback_text: optText(900),
     lamma_fallback_code: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "كود الخصم: حروف إنجليزية وأرقام فقط").nullable().optional(),
+    /** One per person. JSON text when an older app sends back what it loaded. */
+    lamma_fallback_codes: z.preprocess(codeList, z.array(z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9_-]+$/, "كود الخصم: حروف إنجليزية وأرقام فقط").toUpperCase()).max(LAMMA_MAX_TARGET)),
+    lamma_done_public: flag,
+    lamma_done_public_text: publicVariants,
     /** «الأسرع يكسب»: prizes by order of commenting. JSON text when an older app sends back what it loaded. */
     race: flag,
     race_tiers: z.preprocess(
@@ -385,7 +389,11 @@ export function lammaOnly(d: CampaignInput): void {
 export const lammaCols = (d: CampaignInput) => ({
   lamma: d.lamma ? 1 : 0, lamma_target: d.lamma_target ?? null, lamma_days: d.lamma_days ?? null, lamma_price_now: d.lamma_price_now ?? null, lamma_price: d.lamma_price ?? null,
   lamma_public: d.lamma_public ? 1 : 0, lamma_public_text: d.lamma_public_text || null,
-  lamma_fallback: d.lamma_fallback ? 1 : 0, lamma_fallback_text: d.lamma_fallback_text || null, lamma_fallback_code: d.lamma_fallback_code?.toUpperCase() || null,
+  lamma_fallback: d.lamma_fallback ? 1 : 0, lamma_fallback_text: d.lamma_fallback_text || null, 
+  // A single code is the same for everybody. The first of a list is kept there too, for apps that do not know lists.
+  lamma_fallback_code: (d.lamma_fallback_codes[0] ?? d.lamma_fallback_code)?.toUpperCase() || null,
+  lamma_fallback_codes: d.lamma_fallback_codes.length > 1 ? JSON.stringify(d.lamma_fallback_codes) : null,
+  lamma_done_public: d.lamma_done_public ? 1 : 0, lamma_done_public_text: d.lamma_done_public_text || null,
 });
 
 /** «الأسرع يكسب» is the same: one post (chosen, or the next one), one message each. */

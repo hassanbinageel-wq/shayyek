@@ -7,7 +7,8 @@ import { claimTurn, dueTurns } from "../src/worker/engine/jobs";
 import { countedDb, hourTurn, pickTurn } from "../src/worker/lib/turns";
 import { autoRecover } from "../src/worker/services/recover";
 import { setSetting } from "../src/worker/lib/db";
-import worker, { ALERT_CRONS, DAILY_CRON, QUEUE_CRONS, runQueueOnly } from "../src/worker/index";
+import worker, { runQueueOnly } from "../src/worker/index";
+import { ALERT_CRONS, DAILY_CRON, QUEUE_CRONS } from "../src/worker/lib/turns";
 import { DEFAULT_NOTIFY, runNotifications } from "../src/worker/services/notify";
 import { systemIssues } from "../src/worker/services/watch";
 

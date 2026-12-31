@@ -5,7 +5,7 @@ import { api, ApiError } from "../api";
 import { navigate } from "../App";
 import { renderTemplate, claimsDelivery, claimsFollowRequired, contentLinkButton, LINK_BUTTON_TITLE, publicReplyVariants, pickVariant, SAFE_PUBLIC_REPLIES, MAX_PUBLIC_VARIANTS, TEMPLATE_VARIABLES } from "../../shared/template";
 import { asksBeforeLink, LINK_ASK_BUTTON, LINK_ASK_TEXT, LINK_REMINDER_OPTIONS, LINK_REMINDER_TEXT, reminderMissing } from "../../shared/linkreminder";
-import { LAMMA_BUTTON, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaMissing, lammaProgress, lammaReplyEvery, withCode } from "../../shared/lamma";
+import { LAMMA_BUTTON, LAMMA_DONE_PUBLIC_TEXT, LAMMA_FALLBACK_TEXT, LAMMA_MAX_DAYS, LAMMA_PUBLIC_TEXT, lammaCodesNeeded, lammaMissing, lammaProgress, lammaReplyEvery, codeList, withCode } from "../../shared/lamma";
 import { parseTiers, RACE_BUTTON, RACE_MAX_PEOPLE, RACE_MAX_TIERS, RACE_PRIZE_MAX, RACE_PRIZES, RACE_REST_TEXT, RACE_TEXT, RACE_TEXT_MAX, raceAnnounce, raceMessage, raceMissing, racePlaces, splitCodes, tierOf, type RaceTier } from "../../shared/race";
 import { LammaExample, RaceExample } from "../components/LammaExample";
 import { AR_LABELS } from "../../shared/states";
@@ -78,6 +78,9 @@ type Form = {
   lamma_fallback: boolean;
   lamma_fallback_text: string;
   lamma_fallback_code: string;
+  lamma_fallback_codes: string[];
+  lamma_done_public: boolean;
+  lamma_done_public_text: string;
   race: boolean;
   race_tiers: RaceTier[];
   race_public: boolean;
@@ -143,6 +146,9 @@ const EMPTY: Form = {
   lamma_fallback: false,
   lamma_fallback_text: "",
   lamma_fallback_code: "",
+  lamma_fallback_codes: [],
+  lamma_done_public: true,
+  lamma_done_public_text: "",
   race: false,
   race_tiers: [{ count: null, prize: "", codes: [] }],
   race_public: true,
@@ -561,15 +567,48 @@ function LammaOffer({ form, setForm }: LammaStep) {
         <NumberBox label="السعر الحين" unit="ريال" placeholder="150" value={form.lamma_price_now} onChange={(v) => set("lamma_price_now", v)} />
         <NumberBox label="سعر اللمّة" unit="ريال" placeholder="99" value={form.lamma_price} onChange={(v) => set("lamma_price", v)} />
       </div>
+      <Alert tone="info">
+        <b>ليش أقصى مدة {LAMMA_MAX_DAYS} أيام؟</b> إنستقرام يسمح لك ترسل للي علّق رسالة خاصة وحدة خلال 7 أيام من تعليقه. اللمّة ترسل للكل في النهاية، فخلينا اليوم السابع للإرسال عشان ما يفوت أحد. ولو اكتمل العدد قبل الوقت، نرسل لهم على طول.
+      </Alert>
       <JoinWord form={form} setForm={setForm} label="كلمة الانضمام (اختياري)" placeholder="معكم" />
     </div>
+  );
+}
+
+/** The smaller discount: one code = the same for everybody, several = one person each. The box says which one it is. */
+function FallbackCodes({ form, setForm }: LammaStep) {
+  const codes = codeList(form.lamma_fallback_codes);
+  const [text, setText] = useState(codes.join("\n"));
+  const have = codes.length;
+  const need = lammaCodesNeeded(form.lamma_target);
+  const ok = have === 1 || (!!form.lamma_target && have >= need);
+  return (
+    <Field label="كود الخصم الأصغر">
+      <ul className="muted mb-2 list-inside list-disc text-[13px] leading-relaxed">
+        <li><b className="text-[var(--text-2)]">كود واحد:</b> يوصل نفسه للكل.</li>
+        <li><b className="text-[var(--text-2)]">أكثر من كود (كل كود في سطر):</b> كل شخص يوصله كود لحاله، وما يتكرر.</li>
+      </ul>
+      <textarea className="input min-h-[104px] font-mono" dir="ltr" spellCheck={false} autoCapitalize="characters" placeholder={"THANKS-A1\nTHANKS-B2\nTHANKS-C3"} value={text} onChange={(e) => {
+        const list = splitCodes(e.target.value);
+        setText(e.target.value);
+        setForm((f) => ({ ...f, lamma_fallback_codes: list, lamma_fallback_code: list[0] ?? "" }));
+      }} />
+      {have > 0 && (
+        <div className="mt-1.5 text-[13px]" aria-live="polite">
+          <b className={ok ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
+            {have === 1 ? <>كود واحد ✓ <bdi dir="ltr">{codes[0]}</bdi> يوصل للكل</> : !form.lamma_target ? `${have} كود. اكتب عدد أشخاص اللمّة أول` : have < need ? `${have} من ${need} كود، باقي ${need - have}` : `${need} كود ✓ كل شخص له كود لحاله${have > need ? `، والزيادة (${have - need}) احتياط` : ""}`}
+          </b>
+          <span className="muted block">{have === 1 ? "في متجرك خلّ استخدامه مرة وحدة للعميل." : form.lamma_target ? `ليش ${need}؟ لو وصلوا ${form.lamma_target} اكتملت اللمّة، فأكثر عدد ممكن ياخذ الخصم الأصغر هو ${need}.` : ""}</span>
+        </div>
+      )}
+    </Field>
   );
 }
 
 /** «لمّة», what goes out: the code and message at the end, «وصلنا كم» on the way, and what if it is not reached. */
 function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: any[] }) {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const example = (k: "final_text" | "lamma_fallback_text" | "lamma_public_text", t: string) =>
+  const example = (k: "final_text" | "lamma_fallback_text" | "lamma_done_public_text", t: string) =>
     !form[k].trim() && <button type="button" className="mt-1 min-h-8 text-sm font-bold text-violet-700 underline dark:text-violet-300" onClick={() => set(k, t)}>استخدم المثال</button>;
   return (
     <div className="space-y-4">
@@ -582,11 +621,11 @@ function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: a
       </Field>
       <StoreLink form={form} setForm={setForm} storeItems={storeItems} label="رابط المنتج (اختياري)" hint="يطلع زر «اطلب الحين» تحت الرسالة." />
       <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
-        <Toggle checked={form.lamma_public} onChange={(v) => set("lamma_public", v)} label="اكتب «وصلنا كم» في التعليقات" description={form.lamma_target ? `رد عام تحت تعليق واحد من كل ${lammaReplyEvery(form.lamma_target)}، مو تحت الكل.` : "رد عام تحت بعض التعليقات، مو تحت الكل."} />
+        <Toggle checked={form.lamma_public} onChange={(v) => set("lamma_public", v)} label="اكتب «وصلنا كم» في التعليقات" description={form.lamma_target && lammaReplyEvery(form.lamma_target) === 1 ? "رد عام تحت كل تعليق، لأن العدد صغير." : form.lamma_target ? `رد عام تحت تعليق واحد من كل ${lammaReplyEvery(form.lamma_target)}، مو تحت الكل.` : "رد عام تحت بعض التعليقات، مو تحت الكل."} />
         {form.lamma_public && (
           <div className="pb-2">
             <div className="flex items-center gap-2">
-              <span className="muted shrink-0 text-sm">وصلنا 31 من {form.lamma_target || 50}،</span>
+              <span className="muted shrink-0 text-sm">وصلنا {Math.max(1, Math.round((form.lamma_target || 50) * 0.6))} من {form.lamma_target || 50}،</span>
               <input className="input min-w-0 flex-1" maxLength={200} placeholder={LAMMA_PUBLIC_TEXT} aria-label="بقية الرد العام" value={form.lamma_public_text} onChange={(e) => set("lamma_public_text", e.target.value)} />
             </div>
             <p className="muted mt-1.5 text-xs">خلها جملة عادية: إنستقرام يقلل وصول المنشورات اللي تلح على الناس يعلقون أو ينادون أصحابهم.</p>
@@ -594,12 +633,20 @@ function LammaMessage({ form, setForm, storeItems }: LammaStep & { storeItems: a
         )}
       </div>
       <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
+        <Toggle checked={form.lamma_done_public} onChange={(v) => set("lamma_done_public", v)} label="رد تحت التعليقات لما تكتمل" description="رد عام تحت تعليق كل شخص بعد ما توصله رسالته بالخاص." />
+        {form.lamma_done_public && (
+          <div className="pb-2">
+            <textarea className="input min-h-[64px]" maxLength={900} placeholder={LAMMA_DONE_PUBLIC_TEXT} aria-label="الرد العام لما تكتمل اللمّة" value={form.lamma_done_public_text} onChange={(e) => set("lamma_done_public_text", e.target.value)} />
+            {example("lamma_done_public_text", LAMMA_DONE_PUBLIC_TEXT)}
+            <p className="muted mt-1 text-xs">لو تركتها فاضية نرسل الجملة الرمادية. وتقدر تكتب أكثر من صيغة، كل صيغة في سطر، ونبدّل بينها عشان ما تتكرر.</p>
+          </div>
+        )}
+      </div>
+      <div className="rounded-2xl border border-[var(--border)] px-4 py-2">
         <Toggle checked={form.lamma_fallback} onChange={(v) => set("lamma_fallback", v)} label="لو ما اكتمل العدد، أرسل خصم أصغر" description="مطفي = ما ينرسل لهم شي لما ينتهي الوقت." />
         {form.lamma_fallback && (
           <div className="space-y-3 pb-2">
-            <Field label="كود الخصم الأصغر">
-              <input className="input" dir="ltr" maxLength={60} placeholder="THANKS10" value={form.lamma_fallback_code} onChange={(e) => set("lamma_fallback_code", code(e.target.value))} />
-            </Field>
+            <FallbackCodes form={form} setForm={setForm} />
             <Field label="الرسالة">
               <textarea className="input min-h-[84px]" maxLength={800} placeholder={LAMMA_FALLBACK_TEXT} value={form.lamma_fallback_text} onChange={(e) => set("lamma_fallback_text", e.target.value)} />
               {example("lamma_fallback_text", LAMMA_FALLBACK_TEXT)}
@@ -746,6 +793,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
             lamma: !!c.lamma,
             lamma_public: !!c.lamma_public,
             lamma_fallback: !!c.lamma_fallback,
+            lamma_fallback_codes: codeList(c.lamma_fallback_codes).length ? codeList(c.lamma_fallback_codes) : c.lamma_fallback_code ? [c.lamma_fallback_code] : [],
+            lamma_done_public: !!c.lamma_done_public,
             race: !!c.race,
             race_public: !!c.race_public,
             race_rest: !!c.race_rest,
@@ -1296,7 +1345,8 @@ export function CampaignWizard({ id }: { id: number | null }) {
                   <div><span className="muted">اللمّة: </span>{form.lamma_target ?? "—"} شخص خلال {daysText(form.lamma_days)}</div>
                   <div><span className="muted">السعر: </span>من {form.lamma_price_now ?? "—"} إلى {form.lamma_price ?? "—"} ريال</div>
                   <div><span className="muted">الكود: </span><span dir="ltr">{form.store_coupon || "—"}</span></div>
-                  <div><span className="muted">لو ما اكتمل العدد: </span>{form.lamma_fallback ? <>يوصلهم كود <span dir="ltr">{form.lamma_fallback_code || "—"}</span></> : "ما ينرسل شي"}</div>
+                  <div><span className="muted">لو ما اكتمل العدد: </span>{!form.lamma_fallback ? "ما ينرسل شي" : codeList(form.lamma_fallback_codes).length > 1 ? `كل شخص يوصله كود لحاله (${codeList(form.lamma_fallback_codes).length} كود)` : <>يوصل للكل كود <span dir="ltr">{form.lamma_fallback_code || "—"}</span></>}</div>
+                  <div><span className="muted">الرد تحت التعليقات لما تكتمل: </span>{form.lamma_done_public ? publicReplyVariants(form.lamma_done_public_text)[0] ?? LAMMA_DONE_PUBLIC_TEXT : "مطفي"}</div>
                 </div>
                 {lammaLeft.length > 0 ? (
                   <Alert tone="warn"><b>باقي قبل التفعيل:</b><ul className="list-inside list-disc">{lammaLeft.map(([k, m]) => <li key={k}>{m}</li>)}</ul></Alert>
@@ -1425,6 +1475,7 @@ export function CampaignWizard({ id }: { id: number | null }) {
         { username: "noura_t", text: "أنا معكم 🙋‍♀️" },
         { username: "fahad.x", text: "معكم" },
         ...(form.lamma_public ? [{ username: account?.username ?? "your_account", isOwner: true, text: lammaProgress(Math.max(1, Math.round(goal * 0.6)), goal, form.lamma_public_text) }] : []),
+        ...(form.lamma_done_public ? [{ username: account?.username ?? "your_account", isOwner: true, text: publicReplyVariants(form.lamma_done_public_text)[0] ?? LAMMA_DONE_PUBLIC_TEXT }] : []),
       ]
     : isComment
     ? [

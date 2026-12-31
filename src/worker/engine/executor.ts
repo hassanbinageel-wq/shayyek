@@ -1,4 +1,4 @@
-import { LAMMA_BUTTON, lammaProgress, withCode } from "../../shared/lamma";
+import { LAMMA_BUTTON, LAMMA_DONE_PUBLIC_TEXT, lammaProgress, withCode } from "../../shared/lamma";
 import { parseTiers, RACE_BUTTON, raceAnnounce, raceMessage, tierOf } from "../../shared/race";
 import { lammaCount } from "./lamma";
 import { renderTemplate, claimsDelivery, contentLinkButton, LINK_BUTTON_TITLE, pickVariant, publicReplyVariants, SAFE_PUBLIC_REPLIES, withUtm } from "../../shared/template";
@@ -141,7 +141,7 @@ export function buildMessage(
       // «لمّة»: its message with the code; the smaller discount if the time ended first (the simulator shows the first).
       const missed = !!c.lamma && !c.lamma_completed_at && !l.flow.is_demo;
       let body = c.final_text?.trim() ? c.final_text : "تفضل 🎁 {{content_url}}";
-      if (c.lamma) body = withCode(missed ? c.lamma_fallback_text ?? "" : body, missed ? c.lamma_fallback_code : c.store_coupon);
+      if (c.lamma) body = withCode(missed ? c.lamma_fallback_text ?? "" : body, missed ? (c.lamma_fallback_codes ? l.flow.race_code : c.lamma_fallback_code) : c.store_coupon);
       // «الأسرع يكسب»: the person's place and its prize.
       const rank = l.flow.race_rank ?? 1;
       if (c.race) body = raceMessage(c, rank, l.flow.race_code);
@@ -671,6 +671,11 @@ async function execSendMessage(ctx: EngineContext, job: JobRow, owner: string): 
         await ctx.notify(l.account.tenant_id, "delivery", `✅ استلم ${l.participant.username ? "@" + l.participant.username : "شخص"} محتوى أتمتة «${l.campaign.name}»`);
       }
     }
+    // «اكتملت اللمّة، شيّك على الخاص»: only after the person's message really went out. Its own key: the comment may
+    // already have «وصلنا كم» under it.
+    if (isContent && l.campaign.lamma && l.campaign.lamma_done_public && (l.campaign.lamma_completed_at || l.flow.is_demo) && l.flow.source_comment_id) {
+      await enqueue(ctx.db, { kind: "public_reply", purpose: "lamma_done", accountId: l.account.id, flowId: l.flow.id, campaignId: l.campaign.id, isDemo: l.flow.is_demo === 1, dedupKey: `lamma_done:${l.flow.source_comment_id}` }, now);
+    }
     if (channel === "private_reply" && l.campaign.public_reply_enabled && l.flow.source_comment_id) {
       await enqueue(ctx.db, { kind: "public_reply", purpose: "success", accountId: l.account.id, flowId: l.flow.id, campaignId: l.campaign.id, isDemo: l.flow.is_demo === 1, dedupKey: `public_reply:${l.flow.source_comment_id}` }, now);
     }
@@ -738,6 +743,9 @@ async function execPublicReply(ctx: EngineContext, job: JobRow, owner: string): 
     const c = l.campaign;
     const count = c.lamma_completed_at || c.lamma_closed_at ? Infinity : await lammaCount(ctx.db, c.id);
     text = c.lamma_target && count < c.lamma_target ? lammaProgress(count, c.lamma_target, c.lamma_public_text) : "";
+  } else if (job.purpose === "lamma_done") {
+    const pool = publicReplyVariants(l.campaign.lamma_done_public_text);
+    text = renderTemplate(pickVariant(pool.length ? pool : [LAMMA_DONE_PUBLIC_TEXT], l.flow.id), vars);
   } else if (job.purpose === "race") {
     text = raceAnnounce(parseTiers(l.campaign.race_tiers), l.flow.race_rank ?? 0);
   } else {

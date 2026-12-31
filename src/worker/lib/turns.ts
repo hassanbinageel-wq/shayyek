@@ -37,3 +37,9 @@ export function fullRun<C>(env: Env, context: (env: Env, onRequest?: () => void)
   const ctx = context({ ...env, DB: db }, () => requests++);
   return { ctx, queries: used, budget: { used: () => Math.max(requests / REQUESTS_PER_RUN, used() / QUERIES_PER_RUN) * 1000, limit: 1004 } };
 }
+
+/** The crons of wrangler.jsonc: every minute the chores (default); the queue alone, twice every minute; the daily hour. */
+export const QUEUE_CRONS = ["*/2 * * * *", "1-59/2 * * * *", "*/3 * * * *", "1-59/3 * * * *", "2-59/3 * * * *"];
+/** Together: once every minute. */
+export const ALERT_CRONS = ["*/4 * * * *", "1-59/4 * * * *", "2-59/4 * * * *", "3-59/4 * * * *"];
+export const DAILY_CRON = "* 3 * * *";

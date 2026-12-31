@@ -127,7 +127,7 @@ function CardMenu({ c, act, onCopy }: { c: any; act: (fn: () => Promise<unknown>
             <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/status`, { body: { status: "active" } }), "تم التفعيل")}>▶️ تشغيل</button>
           )}
           {c.type === "comment" && !c.lamma && !c.race && <button role="menuitem" className={item} onClick={() => { setOpen(false); onCopy(); }}>🎬 نسخ لريل جديد</button>}
-          <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), c.race && parseTiers(c.race_tiers).some((t) => t.codes?.length) ? "تم النسخ كمسودة. اكتب لها أكواد جديدة" : "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
+          <button role="menuitem" className={item} onClick={() => act(() => api(`/api/campaigns/${c.id}/duplicate`, { body: {} }), (c.race && parseTiers(c.race_tiers).some((t) => t.codes?.length)) || (c.lamma && c.lamma_fallback_codes) ? "تم النسخ كمسودة. اكتب لها أكواد جديدة" : "تم النسخ كمسودة")}>📄 نسخ كمسودة</button>
           <button role="menuitem" className={`${item} text-red-600`} onClick={async () => { setOpen(false); (await askConfirm({ title: `حذف «${c.name}»؟`, message: "تنحذف الأتمتة وتُلغى رسائلها المعلّقة.", confirmLabel: "حذف الأتمتة", danger: true })) && act(() => api(`/api/campaigns/${c.id}`, { method: "DELETE" }), "تم الحذف"); }}>🗑️ حذف</button>
         </div>
       )}

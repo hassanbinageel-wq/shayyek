@@ -20,7 +20,7 @@ import { refreshDisposableDomains } from "./lib/disposable";
 import { runLammas } from "./engine/lamma";
 import { closeRaces } from "./engine/race";
 import { cfPlan } from "./services/usage";
-import { fullRun } from "./lib/turns";
+import { ALERT_CRONS, DAILY_CRON, fullRun, QUEUE_CRONS } from "./lib/turns";
 import { runMonthlyReports } from "./services/monthlyreport";
 
 const app = createApp();
@@ -108,12 +108,6 @@ async function cleanupTenant(db: D1Database, tenantId: number, now: number): Pro
     db.prepare("DELETE FROM whatsapp_replies WHERE tenant_id = ? AND created_at < ?").bind(tenantId, deleteBefore),
   ]);
 }
-
-/** The crons of wrangler.jsonc: every minute the chores (default); the queue alone, twice every minute; the daily hour. */
-export const QUEUE_CRONS = ["*/2 * * * *", "1-59/2 * * * *", "*/3 * * * *", "1-59/3 * * * *", "2-59/3 * * * *"];
-/** Together: once every minute. */
-export const ALERT_CRONS = ["*/4 * * * *", "1-59/4 * * * *", "2-59/4 * * * *", "3-59/4 * * * *"];
-export const DAILY_CRON = "* 3 * * *";
 
 /** One run for the queue only: several accounts at once, stopping well inside a run's limits (time, queries, requests). */
 export async function runQueueOnly(env: Env, o: { deadlineMs?: number; context?: typeof engineContext } = {}): Promise<{ processed: number; queries: number }> {

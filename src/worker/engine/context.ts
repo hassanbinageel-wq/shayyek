@@ -108,6 +108,10 @@ export interface CampaignRow {
   lamma_fallback: number;
   lamma_fallback_text: string | null;
   lamma_fallback_code: string | null;
+  lamma_fallback_codes: string | null;
+  lamma_fallback_used: string | null;
+  lamma_done_public: number;
+  lamma_done_public_text: string | null;
   lamma_started_at: number | null;
   lamma_ends_at: number | null;
   lamma_completed_at: number | null;
