@@ -55,6 +55,7 @@ const CampaignStatsPage = lazyPage(() => import("./pages/CampaignStats"), "Campa
 const InboxPage = lazyPage(() => import("./pages/Inbox"), "InboxPage");
 const QuickRepliesPage = lazyPage(() => import("./pages/Inbox"), "QuickRepliesPage");
 const DrawsHomePage = lazyPage(() => import("./pages/Draws"), "DrawsHomePage");
+const VideoStylePage = lazyPage(() => import("./components/VideoStyle"), "VideoStylePage");
 const DrawPage = lazyPage(() => import("./pages/Draws"), "DrawPage");
 const CardDesignsPage = lazyPage(() => import("./pages/CardDesigns"), "CardDesignsPage");
 const WheelsPage = lazyPage(() => import("./pages/Wheels"), "WheelsPage");
@@ -430,6 +431,7 @@ export function App() {
       case "/draws": page = <DrawsHomePage />; break;
       case "/draws/designs": page = <CardDesignsPage />; break;
       case "/store/wheel": // old link: «عجلة الحظ» moved under «السحوبات»
+      case "/draws/video": page = <VideoStylePage />; break;
       case "/draws/wheel": page = <WheelsPage />; break;
       case "/store/orders": page = <OrderTrackingPage />; break;
       case "/inbox": page = <InboxPage />; break;
@@ -466,7 +468,7 @@ export function App() {
 
   const current = NAV.find((n) => isActive(n.to));
   // A distinct tab title per screen (browser tabs, history, screen-reader page announcements).
-  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws" ? "القرعة" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/templates/whatsapp" ? "قوالب واتساب" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
+  const pageTitle = m ? (m[1] === "new" ? "أتمتة جديدة" : "تعديل الأتمتة") : ms ? "إحصائيات الأتمتة" : mdr ? "السحب" : route === "/draws" ? "القرعة" : route === "/draws/designs" ? "تصاميم البطاقات" : route === "/draws/video" ? "شكل فيديو الفائز" : route === "/draws/wheel" || route === "/store/wheel" ? "عجلة الحظ" : route === "/store/orders" ? "تتبّع الطلبات" : route === "/templates/whatsapp" ? "قوالب واتساب" : route === "/store" ? "تحليل المتجر" : current?.label ?? "الصفحة غير موجودة";
   if (document.title !== `${pageTitle} · شيّك`) document.title = `${pageTitle} · شيّك`;
   // Sections a customer's plan does not include: the menu item shows a lock.
   const lockedFeature = (to: string): string | null => {

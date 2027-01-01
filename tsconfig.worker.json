@@ -4,5 +4,6 @@
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types"]
   },
-  "include": ["src/worker/**/*.ts", "src/shared/**/*.ts", "test/**/*.ts"]
+  "include": ["src/worker/**/*.ts", "src/shared/**/*.ts", "test/**/*.ts"],
+  "exclude": ["test/draw-scenes.test.ts"]
 }

@@ -13,7 +13,7 @@ import { compressBackground, compressLogo, loadCardFont, renderCard } from "../l
  * customer has; under «القرعة» a small switch between its log and the congratulation designs, with the page's action
  * button beside it, and the page's longer note under them.
  */
-export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws" | "designs"; children?: ReactNode; note?: ReactNode }) {
+export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws" | "designs" | "video"; children?: ReactNode; note?: ReactNode }) {
   const { data: wheels } = useAsync(() => api<{ wheels: unknown[] }>("/api/wheels").then((r) => r.wheels.length).catch(() => null), []);
   const { data: draws } = useAsync(() => api<unknown[]>("/api/draws").then((r) => r.length).catch(() => null), []);
   // «عجلة وحدة» · «عجلتين» · «5 عجلات» · «15 عجلة»
@@ -47,6 +47,7 @@ export function DrawsTabs({ active, children, note }: { active: "wheel" | "draws
           <div className="surface-2 inline-flex rounded-full p-1">
             {sub("/draws", active === "draws", "📋 السجل")}
             {sub("/draws/designs", active === "designs", "🎨 تصاميم التهنئة")}
+            {sub("/draws/video", active === "video", "🎬 شكل الفيديو")}
           </div>
         ) : <span />}
         {children}

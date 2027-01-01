@@ -11,7 +11,8 @@ import { canvasesToPdf, renderPages, saveBlob, type PdfLine } from "../lib/pdf";
 import { DrawStage } from "../components/DrawStage";
 import { UserAvatar } from "../components/UserAvatar";
 import { Icon } from "../components/Icon";
-import { styleFor } from "../lib/reel";
+import { VideoStylePicker } from "../components/VideoStyle";
+import { MODEL_LABEL, PALETTE_LABEL, paletteOf, parseVideoStyle, type DrawVideoStyle } from "../../shared/drawvideo";
 import { saveFile } from "../lib/save";
 import { openExternal } from "../platform";
 import { DrawsTabs } from "./CardDesigns";
@@ -629,7 +630,9 @@ export function DrawPage({ id }: { id: number }) {
   const [form, setForm] = useState<DrawForm | null>(null);
   const [fetching, setFetching] = useState(false);
   const [running, setRunning] = useState(false);
-  const [anim, setAnim] = useState<{ title: string; winner: any; replayOf?: number } | null>(null);
+  const [anim, setAnim] = useState<{ title: string; winner: any; replayOf?: number; names?: string[] } | null>(null);
+  const [videoStyle, setVideoStyle] = useState<DrawVideoStyle | null>(null); // just changed here
+  const [pickStyle, setPickStyle] = useState(false);
   const [recordVideo, setRecordVideo] = useState(() => {
     try {
       return localStorage.getItem("hsn_draw_record") !== "0";
@@ -783,6 +786,14 @@ export function DrawPage({ id }: { id: number }) {
     }
   };
 
+  const video = videoStyle ?? parseVideoStyle(data.video);
+  // «جدار الأسماء» shows many more names than the page carries: they are asked for right before it plays.
+  const play = async (a: { title: string; winner: any; replayOf?: number }) => {
+    let names: string[] | undefined;
+    if (video.model === "wall" && (pv.unique_people ?? 0) > (pv.names?.length ?? 0)) names = await api<{ names: string[] }>(`/api/draws/${id}/names`).then((r) => r.names).catch(() => undefined);
+    setAnim({ ...a, names });
+  };
+
   // Picks the next winner on the server (the same request id is reused until it succeeds, so a retry never picks twice).
   const pickNextWinner = async (position: number) => {
     setRunning(true);
@@ -790,7 +801,7 @@ export function DrawPage({ id }: { id: number }) {
       const r = await api(`/api/draws/${id}/next`, { body: { request_id: reqId.current } });
       reqId.current = newRequestId();
       const winner = (r.winners as any[]).find((w) => w.id === r.winner_id);
-      setAnim({ title: `الفائز ${ordinal(position)}`, winner });
+      await play({ title: `الفائز ${ordinal(position)}`, winner });
     } catch (e: any) {
       toast(e.message, "bad");
       if (e.status !== 0) reqId.current = newRequestId();
@@ -866,16 +877,18 @@ export function DrawPage({ id }: { id: number }) {
   return (
     <div className="space-y-4">
       {anim && (() => {
-        const names: string[] = pv.names ?? [];
+        const names: string[] = anim.names ?? pv.names ?? [];
         return (
           <DrawStage
             title={anim.title}
             drawName={d.name}
             account={account?.username ?? null}
             names={names}
-            total={Math.max(names.length, 1)}
+            total={pv.unique_people || names.length}
             winner={anim.winner}
-            style={styleFor(anim.winner.position, d.id)}
+            style={video}
+            seed={d.id * 7 + anim.winner.position}
+            plain={drawFb}
             record={anim.replayOf ? true : recordVideo}
             replayOf={anim.replayOf ?? null}
             onVideo={(blob, name) => setLastVideo({ blob, name })}
@@ -1072,7 +1085,7 @@ export function DrawPage({ id }: { id: number }) {
           <div className="space-y-2">
             {Array.from({ length: d.winners_count }, (_, i) => i + 1).map((pos) => {
               const w = byPosition.get(pos);
-              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={drawFb ? undefined : () => setCardFor(w)} onReplay={() => setAnim({ title: `الفائز ${ordinal(w.position)}`, winner: w, replayOf: w.created_at })} />;
+              if (w) return <WinnerCard key={w.id} w={w} onReplace={() => setReplaceFor(w)} onCard={drawFb ? undefined : () => setCardFor(w)} onReplay={() => play({ title: `الفائز ${ordinal(w.position)}`, winner: w, replayOf: w.created_at })} />;
               if (pos === nextPosition)
                 return (
                   <button key={pos} className="btn btn-primary w-full py-4 text-lg" disabled={running || !firstPickOk} onClick={() => pickNextWinner(pos)}>
@@ -1097,8 +1110,11 @@ export function DrawPage({ id }: { id: number }) {
                   /* ignore */
                 }
               }}
-              label="🎥 تسجيل فيديو لحظة الاختيار (بمقاس الستوري)"
+              label="🎥 تسجيل فيديو لحظة الاختيار"
             />
+            <button className="btn btn-ghost text-sm" onClick={() => setPickStyle(true)}>
+              🎬 شكل الفيديو: {MODEL_LABEL[video.model]} · {PALETTE_LABEL[paletteOf(video)]}
+            </button>
             {lastVideo && (
               <button className="btn btn-ghost text-sm" onClick={() => saveFile(lastVideo.blob, lastVideo.name, "فيديو السحب").catch(() => undefined)}>
                 ⬇️ حفظ فيديو آخر اختيار
@@ -1123,6 +1139,19 @@ export function DrawPage({ id }: { id: number }) {
           )}
         </div>
       </Card>
+
+      {pickStyle && (
+        <Modal open onClose={() => setPickStyle(false)} title="شكل فيديو الفائز">
+          <VideoStylePicker
+            initial={video}
+            account={account?.username ?? null}
+            onSaved={(v) => {
+              setVideoStyle(v);
+              setPickStyle(false);
+            }}
+          />
+        </Modal>
+      )}
 
       {cardFor && (
         <WinnerCardModal

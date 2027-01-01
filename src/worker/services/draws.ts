@@ -445,6 +445,17 @@ function maxWinners(d: DrawRow, c: Counts): number {
   return effectiveAllowRepeat(settingsOf(d)) ? c.eligible : c.people;
 }
 
+/** Names of eligible people (each person once) for the winner video; the index is read only as far as `limit`. */
+export async function eligibleNames(db: D1Database, drawId: number, limit: number): Promise<string[]> {
+  const rows = await all<{ u: string }>(
+    db,
+    "SELECT MIN(author_username) AS u FROM draw_entries WHERE draw_id = ? AND eligible = 1 AND author_username IS NOT NULL GROUP BY person_key LIMIT ?",
+    drawId,
+    limit,
+  );
+  return rows.map((r) => r.u);
+}
+
 /**
  * The draw page's summary: counts only (the entries come page by page from `entriesPage`), plus up to 400 eligible
  * names for the picking animation. While a big draw is still being worked out it answers `preparing` with progress.
@@ -456,13 +467,7 @@ export async function preview(db: D1Database, d: DrawRow, budgetMs = 3000) {
   }
   const c = await countsOf(db, d.id);
   const frozen = d.status !== "draft";
-  const names = (
-    await all<{ u: string }>(
-      db,
-      "SELECT MIN(author_username) AS u FROM draw_entries WHERE draw_id = ? AND eligible = 1 AND author_username IS NOT NULL GROUP BY person_key LIMIT 400",
-      d.id,
-    )
-  ).map((r) => r.u);
+  const names = await eligibleNames(db, d.id, 400);
   return {
     preparing: false,
     processed: c.total,

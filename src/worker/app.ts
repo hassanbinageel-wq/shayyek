@@ -92,7 +92,7 @@ import { commentsOf, FB_RULES_MAX, replyToComments, ruleKeywords, rulePosts, typ
 import { LIMITS, hasPublishScope, isImage, isVideo, optionalScopes, removeFiles, signedMediaUrl, validatePost, verifyMediaUrl, wantsPublishScope, withSchedulingNotice, type PostKind } from "./services/publish";
 import { captureInsights, insightsAccount, insightsScopeMode, insightsSummary, mediaInsightsSeries, wantsInsightsScope } from "./services/insights";
 import { analyticsByCampaign, analyticsByPost, analyticsDevices, analyticsFollow, analyticsHeatmap, analyticsOverview, analyticsRetention, osFamily, tzOffsetMinutes, type AnalyticsFilter, type EventType, type HeatKind } from "./services/analytics";
-import { deleteDraws, DrawFailure, entriesPage, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, prepareEligibility, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
+import { deleteDraws, DrawFailure, eligibleNames, entriesPage, EXCLUDE_LABELS, fetchBatch, loadDraw, pickNext, prepareEligibility, preview, replaceWinner, runDraw, settingsOf, winnersOf } from "./services/draws";
 import { instagramShortcode } from "../shared/draw";
 import { cardDesignInputSchema } from "../shared/card";
 import { cardByToken, planFor, publicReplyToWinner, sendCard, storeCard } from "./services/cards";
@@ -102,6 +102,7 @@ import { toCsv } from "../shared/csv";
 import { DEFAULT_RATES, EVENT_LABELS, FEATURE_LABELS, formatPrice, MESSAGE_LINKS, normalizeCode, orderFeatures, type ExchangeRates, type PlanLimits } from "../shared/plans";
 import { diagnoseTenant } from "./services/diagnose";
 import { parsePerms, parsePlatforms } from "./services/staff";
+import { drawVideoSchema, parseVideoStyle, VIDEO_SETTING, WALL_NAMES } from "../shared/drawvideo";
 import { MAX_PINS, MENU_PAGES, parsePins } from "../shared/nav";
 import { STAFF_PLATFORMS, permsFor, type StaffPlatform } from "../shared/staff";
 
@@ -5673,6 +5674,22 @@ export function createApp() {
     );
     return c.json(rows);
   });
+  // «شكل فيديو الفائز»: the motion and colours of the winner video, one choice per customer for all their draws.
+  api.get("/draws/video-style", async (c) => c.json(parseVideoStyle(await getSetting(c.env.DB, T(c), VIDEO_SETTING, null))));
+  api.put("/draws/video-style", async (c) => {
+    const p = await parseBody(c, drawVideoSchema);
+    if (!p.ok) return p.res;
+    await setSetting(c.env.DB, T(c), VIDEO_SETTING, p.data);
+    await audit(c.env.DB, T(c), c.get("session").username, "draw.video_style", undefined, { model: p.data.model, palette: p.data.palette });
+    return c.json({ ok: true });
+  });
+  // More names for «جدار الأسماء», asked only when that video is about to play.
+  api.get("/draws/:id/names", async (c) => {
+    const id = idParam(c);
+    const d = id && (await loadDraw(c.env.DB, id));
+    if (!d) return apiError(c, 404, "not_found", "السحب غير موجود");
+    return c.json({ names: await eligibleNames(c.env.DB, d.id, WALL_NAMES) });
+  });
   api.post("/draws/:id/next", async (c) => {
     const id = idParam(c);
     const p = await parseBody(c, z.object({ request_id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) }));
@@ -5778,13 +5795,14 @@ export function createApp() {
     const id = idParam(c);
     const d = id && (await loadDraw(c.env.DB, id));
     if (!d) return apiError(c, 404, "not_found", "السحب غير موجود");
-    const [pv, winners, campaign] = await Promise.all([
+    const [pv, video, winners, campaign] = await Promise.all([
       preview(c.env.DB, d),
+      getSetting(c.env.DB, T(c), VIDEO_SETTING, null).then(parseVideoStyle),
       winnersOf(c.env.DB, d.id),
       first<{ id: number; name: string }>(c.env.DB, "SELECT id, name FROM campaigns WHERE id = ?", d.campaign_id).then((x) => (x && isDrawsHolder(x.name) ? null : x)),
     ]);
     const { fetch_state: _fs, ...draw } = d;
-    return c.json({ draw: { ...draw, excluded_accounts: settingsOf(d).excluded_accounts }, campaign, preview: pv, winners, labels: EXCLUDE_LABELS });
+    return c.json({ draw: { ...draw, excluded_accounts: settingsOf(d).excluded_accounts }, campaign, preview: pv, winners, labels: EXCLUDE_LABELS, video });
   });
   // The entries of a draw, a page at a time (filter: all | eligible | excluded; q searches the account and the text).
   api.get("/draws/:id/entries", async (c) => {
